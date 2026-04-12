@@ -10,6 +10,13 @@ const mockCommand = {
   name: "alpha",
   getPathString: () => "alpha",
   getDescShort: () => "Alpha command",
+  getArguments: () => [{ name: "user" }],
+};
+const mockRaidCommand = {
+  name: "war find raid",
+  getPathString: () => "war find raid",
+  getDescShort: () => "Raid finder",
+  getArguments: () => [{ name: "targets" }, { name: "numResults" }, { name: "weakground" }],
 };
 
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -98,9 +105,11 @@ vi.mock("@/components/cmd/CmdList", () => ({
 
 vi.mock("@/components/cmd/CommandDialogForm", () => ({
   default: ({
+    initialValues,
     onRequestBack,
     onOutputChange,
   }: {
+    initialValues?: Record<string, string>;
     onRequestBack?: () => void;
     onOutputChange?: (output: Record<string, string | string[]>) => void;
   }) => {
@@ -114,6 +123,7 @@ vi.mock("@/components/cmd/CommandDialogForm", () => ({
 
     return (
       <div>
+        <div data-testid="command-initial-values">{JSON.stringify(initialValues ?? {})}</div>
         <button type="button" onClick={handleRequestBack}>request shell back</button>
       </div>
     );
@@ -130,11 +140,19 @@ vi.mock("@/components/cmd/commandLaunchUtils", async (importOriginal) => {
 
 vi.mock("@/utils/Command", () => ({
   CM: {
-    getCommands: () => [mockCommand],
+    getCommands: () => [mockCommand, mockRaidCommand],
+    get: (path: string[]) => {
+      const joined = path.join(" ");
+      if (joined === "war find raid") {
+        return mockRaidCommand;
+      }
+      return mockCommand;
+    },
   },
 }));
 
 import CommandLauncher from "./CommandLauncher";
+import CommandLauncherButton from "./CommandLauncherButton";
 import Navbar from "@/components/layout/navbar";
 import { CommandLauncherProvider } from "./CommandLauncherContext";
 
@@ -243,5 +261,27 @@ describe("CommandLauncher", () => {
     fireEvent.click(screen.getByRole("button", { name: /open \/alpha page/i }));
 
     expect(navigateMock).toHaveBeenCalledWith({ pathname: "/command/alpha", search: "?user=demo" });
+  });
+
+  it("seeds the shared command modal with launcher button initial values", () => {
+    renderLauncher(
+      <>
+        <CommandLauncherButton
+          commandPath={["war", "find", "raid"]}
+          initialValues={{ nations: ["Rose", "Eclipse"], num_results: "25", nation: "Borg", weak_ground: "true", ignored: undefined }}
+          argAliases={{ nations: "targets", num_results: "numResults", weak_ground: "weakground" }}
+          aria-label="Open seeded raid command"
+        >
+          open seeded raid command
+        </CommandLauncherButton>
+        <CommandLauncher />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /open seeded raid command/i }));
+
+    expect(screen.getByTestId("command-initial-values").textContent).toBe(
+      JSON.stringify({ targets: "Rose,Eclipse", numResults: "25", weakground: "true" }),
+    );
   });
 });

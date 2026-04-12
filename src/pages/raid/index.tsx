@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import EndpointWrapper from "@/components/api/bulkwrapper";
+import CommandLauncherButton from "@/components/cmd/CommandLauncherButton";
+import type { CommandInitialValueAliases } from "@/components/cmd/commandInitialValues";
 import { DefinedEndpointArgValues, EndpointArgValues, normalizeEndpointArgValues } from "@/components/api/endpointArgValues";
 import { Button } from "@/components/ui/button.tsx";
+import LazyIcon from "@/components/ui/LazyIcon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { CommonEndpoint } from "@/lib/BulkQuery";
 import { bulkQueryOptions } from "@/lib/queries";
 import { useNavigate, useParams } from "react-router-dom";
 import { commafy, formatDuration, formatSi } from "@/utils/StringUtil.ts";
+import type { AnyCommandPath } from "@/utils/Command";
 import { COMMANDS } from "@/lib/commands.ts";
 import { WebTarget, WebTargets } from "@/lib/apitypes";
 import { RAID, UNPROTECTED } from "../../lib/endpoints";
@@ -23,14 +27,33 @@ type RaidQueryArgs = DefinedEndpointArgValues;
 
 type RaidOption<TEndpoint extends RaidEndpoint = RaidEndpoint> = {
     endpoint: TEndpoint;
+    commandPath: AnyCommandPath;
+    commandArgAliases?: CommandInitialValueAliases;
     label: string;
     description: string;
     defaultValues: EndpointDefaultValuesOf<TEndpoint>;
 };
 
+const RAID_COMMAND_PATH: ["war", "find", "raid"] = ["war", "find", "raid"];
+const UNPROTECTED_COMMAND_PATH: ["war", "find", "unprotected"] = ["war", "find", "unprotected"];
+const RAID_COMMAND_ARG_ALIASES: CommandInitialValueAliases = {
+    nations: "targets",
+    num_results: "numResults",
+    time_inactive: "activeTimeCutoff",
+    weak_ground: "weakground",
+    beige_turns: "beigeTurns",
+};
+const UNPROTECTED_COMMAND_ARG_ALIASES: CommandInitialValueAliases = {
+    nation: "nationsToBlitzWith",
+    nations: "targets",
+    num_results: "numResults",
+};
+
 const RAID_OPTIONS = {
     app_7d: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Applicants 7d",
         defaultValues: {
             nations: "*,#position<=1",
@@ -40,6 +63,8 @@ const RAID_OPTIONS = {
     },
     members: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Members",
         defaultValues: {
             nations: "*",
@@ -49,6 +74,8 @@ const RAID_OPTIONS = {
     },
     beige: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Beige",
         defaultValues: {
             nations: "*",
@@ -59,6 +86,8 @@ const RAID_OPTIONS = {
     },
     ground: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Weak Ground",
         defaultValues: {
             nations: "#tankpct<0.2,#soldierpct<0.4,*",
@@ -70,6 +99,8 @@ const RAID_OPTIONS = {
     },
     ground_2d: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Weak Ground 2d",
         defaultValues: {
             nations: "#tankpct<0.2,#soldierpct<0.4,*",
@@ -81,6 +112,8 @@ const RAID_OPTIONS = {
     },
     losing: {
         endpoint: RAID,
+        commandPath: RAID_COMMAND_PATH,
+        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
         label: "Losing Wars",
         defaultValues: {
             nations: "#def>0,#RelativeStrength<1,*",
@@ -92,6 +125,8 @@ const RAID_OPTIONS = {
     },
     unprotected: {
         endpoint: UNPROTECTED,
+        commandPath: UNPROTECTED_COMMAND_PATH,
+        commandArgAliases: UNPROTECTED_COMMAND_ARG_ALIASES,
         label: "Unprotected",
         defaultValues: {
             nations: "*",
@@ -233,21 +268,34 @@ export default function RaidSection() {
                             onValueChange={handleSelectedOptionChange}
                             preloadStrategy="none"
                         >
-                            <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-transparent p-0">
-                                {RAID_OPTION_KEYS.map((key) => {
-                                    const option = RAID_OPTIONS[key];
+                            <div className="flex flex-wrap items-center gap-1">
+                                <TabsList className="h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
+                                    {RAID_OPTION_KEYS.map((key) => {
+                                        const option = RAID_OPTIONS[key];
 
-                                    return (
-                                        <TabsTrigger
-                                            key={key}
-                                            value={key}
-                                            className="border border-primary/20 bg-black/10 text-primary/80 data-[state=active]:border-primary/40 data-[state=active]:bg-background data-[state=active]:text-foreground"
-                                        >
-                                            {option.label}
-                                        </TabsTrigger>
-                                    );
-                                })}
-                            </TabsList>
+                                        return (
+                                            <TabsTrigger
+                                                key={key}
+                                                value={key}
+                                                className="border border-primary/20 bg-black/10 text-primary/80 data-[state=active]:border-primary/40 data-[state=active]:bg-background data-[state=active]:text-foreground"
+                                            >
+                                                {option.label}
+                                            </TabsTrigger>
+                                        );
+                                    })}
+                                </TabsList>
+                                <CommandLauncherButton
+                                    commandPath={selectedOption.commandPath}
+                                    initialValues={raidQueryArgsByKey[selectedOptionKey]}
+                                    argAliases={selectedOption.commandArgAliases}
+                                    variant="ghost"
+                                    className="h-auto shrink-0 rounded-sm border border-primary/20 px-2 py-1 text-sm text-primary/80 before:bg-black/10 hover:text-foreground hover:before:bg-background"
+                                    aria-label={`Open ${selectedOption.label} settings`}
+                                    title={`Open ${selectedOption.label} settings`}
+                                >
+                                    <LazyIcon name="Settings" size={13} />
+                                </CommandLauncherButton>
+                            </div>
 
                             <div className="mt-2 rounded-sm border border-primary/15 bg-primary/5 px-2 py-1 text-sm text-primary/90">
                                 {selectedOption.description}

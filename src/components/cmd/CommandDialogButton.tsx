@@ -1,14 +1,20 @@
 import { useCallback } from "react";
 
 import CommandDialogForm from "@/components/cmd/CommandDialogForm";
+import {
+  resolveKnownCommandInitialValues,
+  type CommandInitialValueAliases,
+  type CommandInitialValuesInput,
+} from "@/components/cmd/commandInitialValues";
 import { useDialog, type ShowDialogArg } from "@/components/layout/DialogContext";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import type { AnyCommandPath } from "@/utils/Command";
 
-type CommandDialogButtonProps<P extends AnyCommandPath> = Omit<ButtonProps, "children"> & {
+type CommandDialogButtonProps = Omit<ButtonProps, "children"> & {
   title: string;
-  commandPath: P;
-  initialValues?: Record<string, string>;
+  commandPath: AnyCommandPath;
+  initialValues?: CommandInitialValuesInput;
+  argAliases?: CommandInitialValueAliases;
   description?: string;
   runLabel?: string;
   actionsLayout?: "flow" | "sticky";
@@ -22,10 +28,11 @@ const DEFAULT_DIALOG_OPTIONS: ShowDialogArg = {
   replaceActive: false,
 };
 
-export default function CommandDialogButton<P extends AnyCommandPath>({
+export default function CommandDialogButton({
   title,
   commandPath,
   initialValues,
+  argAliases,
   description,
   runLabel,
   actionsLayout = "sticky",
@@ -34,7 +41,7 @@ export default function CommandDialogButton<P extends AnyCommandPath>({
   type = "button",
   onClick,
   ...buttonProps
-}: CommandDialogButtonProps<P>) {
+}: CommandDialogButtonProps) {
   const { showDialog } = useDialog();
 
   const handleClick = useCallback<NonNullable<ButtonProps["onClick"]>>((event) => {
@@ -47,7 +54,7 @@ export default function CommandDialogButton<P extends AnyCommandPath>({
       title,
       <CommandDialogForm
         commandPath={commandPath}
-        initialValues={initialValues ?? {}}
+        initialValues={resolveKnownCommandInitialValues(commandPath, initialValues, argAliases)}
         description={description}
         runLabel={runLabel}
         actionsLayout={actionsLayout}
@@ -55,7 +62,7 @@ export default function CommandDialogButton<P extends AnyCommandPath>({
       />,
       dialogOptions,
     );
-  }, [actionsLayout, commandPath, description, dialogOptions, initialValues, onClick, runLabel, showDialog, title]);
+  }, [actionsLayout, argAliases, commandPath, description, dialogOptions, initialValues, onClick, runLabel, showDialog, title]);
 
   return (
     <Button type={type} onClick={handleClick} {...buttonProps}>

@@ -46,6 +46,13 @@ describe("appRoutes shared header metadata", () => {
     expect(tabs.find((tab) => tab.active)?.to).toBe("/tax_expenses/by_time");
   });
 
+  it("builds war tabs from visible war routes", () => {
+    const tabs = buildSectionHeaderTabs(routeConfigs, "/damage/demo-nation");
+
+    expect(tabs.map((tab) => tab.label)).toEqual(["Raid Finder", "Damage Finder"]);
+    expect(tabs.find((tab) => tab.active)?.to).toBe("/damage");
+  });
+
   it("keeps the settings route in the recent-page cache", () => {
     expect(resolveAppRouteConfig(routeConfigs, "/settings")?.cachePolicy).toEqual(
       expect.objectContaining({ mode: "recent" }),
@@ -79,6 +86,7 @@ describe("appRoutes shared header metadata", () => {
       "Tax Expenses",
       "By Time",
       "Raid Finder",
+      "Damage Finder",
       "Tables",
       "Conflicts",
       "Server Settings",

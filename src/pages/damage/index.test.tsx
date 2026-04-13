@@ -1,0 +1,122 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import DamageSection from "./index";
+
+const prefetchQueryMock = vi.fn(() => Promise.resolve(undefined));
+const commandLauncherButtonMock = vi.fn(({
+  commandPath,
+  initialValues,
+  argAliases,
+  children,
+  ...props
+}: {
+  commandPath: string[];
+  initialValues?: Record<string, string>;
+  argAliases?: Record<string, string>;
+  children: React.ReactNode;
+  [key: string]: unknown;
+}) => (
+  <button
+    type="button"
+    aria-label={props["aria-label"] as string | undefined}
+    data-command-path={commandPath.join(" ")}
+    data-initial-values={JSON.stringify(initialValues ?? {})}
+    data-arg-aliases={JSON.stringify(argAliases ?? {})}
+  >
+    {children}
+  </button>
+));
+
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({
+    prefetchQuery: prefetchQueryMock,
+  }),
+}));
+
+vi.mock("@/components/api/bulkwrapper", () => ({
+  default: () => <div data-testid="damage-endpoint-wrapper" />,
+}));
+
+vi.mock("@/components/api/SessionContext", () => ({
+  useSession: () => ({
+    session: null,
+  }),
+}));
+
+vi.mock("@/components/cmd/CommandLauncherButton", () => ({
+  default: (props: Parameters<typeof commandLauncherButtonMock>[0]) => commandLauncherButtonMock(props),
+}));
+
+function renderDamagePage(initialEntry = "/damage/demo-nation") {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/damage/:nation" element={<DamageSection />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function readButtonInitialValues(button: HTMLElement): Record<string, string> {
+  return JSON.parse(button.getAttribute("data-initial-values") ?? "{}");
+}
+
+function readButtonArgAliases(button: HTMLElement): Record<string, string> {
+  return JSON.parse(button.getAttribute("data-arg-aliases") ?? "{}");
+}
+
+describe("DamageSection settings button", () => {
+  beforeEach(() => {
+    prefetchQueryMock.mockClear();
+    commandLauncherButtonMock.mockClear();
+  });
+
+  it("opens the damage command for the default active tab", () => {
+    renderDamagePage();
+
+    const button = screen.getByRole("button", { name: /open active settings/i });
+    const initialValues = readButtonInitialValues(button);
+    const argAliases = readButtonArgAliases(button);
+
+    expect(button.getAttribute("data-command-path")).toBe("war find damage");
+    expect(initialValues).toMatchObject({
+      nation: "demo-nation",
+      nations: "~enemies",
+    });
+    expect(argAliases).toEqual({});
+  });
+
+  it("keeps shared damage command args when switching presets", async () => {
+    renderDamagePage();
+
+    fireEvent.click(screen.getByRole("tab", { name: /weak/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open weak settings/i })).toBeTruthy();
+    });
+
+    const weakButton = screen.getByRole("button", { name: /open weak settings/i });
+    expect(readButtonInitialValues(weakButton)).toMatchObject({
+      nation: "demo-nation",
+      nations: "~enemies",
+      includeApps: "True",
+      includeInactives: "True",
+      filterWeak: "True",
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /no vds \+ id/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open no vds \+ id settings/i })).toBeTruthy();
+    });
+
+    const combinedButton = screen.getByRole("button", { name: /open no vds \+ id settings/i });
+    expect(readButtonInitialValues(combinedButton)).toMatchObject({
+      nation: "demo-nation",
+      nations: "~enemies,#hasProject(iron_dome)=0,#hasProject(vital_defense_system)=0",
+    });
+    expect(readButtonArgAliases(combinedButton)).toEqual({});
+  });
+});

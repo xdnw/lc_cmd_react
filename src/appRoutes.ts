@@ -666,6 +666,18 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
+  defineRoute(["/damage", "/damage/:nation"] as const, {
+    label: "Damage Finder",
+    navigation: {
+      sidebarLabel: "Damage Finder",
+    },
+    element: () => import("./pages/damage"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: {
+      section: "War",
+    },
+  }),
+
   defineRoute("/custom_table", {
     label: "Tables",
     navigation: {

@@ -51,4 +51,26 @@ describe("resolveKnownCommandInitialValues", () => {
       ignoreODP: "true",
     });
   });
+
+  it("keeps direct damage command args and drops the endpoint-only actor arg", () => {
+    expect(
+      resolveKnownCommandInitialValues(
+        ["war", "find", "damage"],
+        {
+          nation: "189573",
+          nations: "~enemies",
+          includeApps: "true",
+          includeInactives: "true",
+          filterWeak: "true",
+          noNavy: "true",
+        },
+      ),
+    ).toEqual({
+      nations: "~enemies",
+      includeApps: "true",
+      includeInactives: "true",
+      filterWeak: "true",
+      noNavy: "true",
+    });
+  });
 });

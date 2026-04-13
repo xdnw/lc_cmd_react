@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveKnownCommandInitialValues } from "@/components/cmd/commandInitialValues";
+
 import RaidSection from "./index";
 
 const prefetchQueryMock = vi.fn(() => Promise.resolve(undefined));
@@ -12,7 +14,7 @@ const commandLauncherButtonMock = vi.fn(({
   children,
   ...props
 }: {
-  commandPath: string[];
+  commandPath: Parameters<typeof resolveKnownCommandInitialValues>[0];
   initialValues?: Record<string, string>;
   argAliases?: Record<string, string>;
   children: React.ReactNode;
@@ -22,7 +24,7 @@ const commandLauncherButtonMock = vi.fn(({
     type="button"
     aria-label={props["aria-label"] as string | undefined}
     data-command-path={commandPath.join(" ")}
-    data-initial-values={JSON.stringify(initialValues ?? {})}
+    data-initial-values={JSON.stringify(resolveKnownCommandInitialValues(commandPath, initialValues, argAliases))}
     data-arg-aliases={JSON.stringify(argAliases ?? {})}
   >
     {children}
@@ -82,9 +84,8 @@ describe("RaidSection settings button", () => {
 
     expect(button.getAttribute("data-command-path")).toBe("war find raid");
     expect(initialValues).toMatchObject({
-      nation: "demo-nation",
-      nations: "*,#position<=1",
-      num_results: "25",
+      targets: "*,#position<=1",
+      numResults: "25",
     });
     expect(argAliases).toMatchObject({
       nations: "targets",
@@ -107,8 +108,9 @@ describe("RaidSection settings button", () => {
 
     expect(button.getAttribute("data-command-path")).toBe("war find unprotected");
     expect(initialValues).toMatchObject({
-      nation: "demo-nation",
-      nations: "*",
+      nationsToBlitzWith: "demo-nation",
+      targets: "*",
+      numResults: "25",
       ignoreODP: "True",
       includeAllies: "True",
       maxRelativeCounterStrength: "90",

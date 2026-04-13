@@ -1,12 +1,11 @@
 import { DAMAGE } from "@/lib/endpoints";
 import WarFinderPage, { type WarFinderOption, type WarFinderPageConfig } from "@/pages/war_finder/WarFinderPage";
-
-const DAMAGE_COMMAND_PATH: ["war", "find", "damage"] = ["war", "find", "damage"];
+import { DAMAGE_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
 
 const DAMAGE_OPTIONS = {
     active: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "Active",
         defaultValues: {
             nations: "~enemies",
@@ -15,7 +14,7 @@ const DAMAGE_OPTIONS = {
     },
     weak: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "Weak",
         defaultValues: {
             nations: "~enemies",
@@ -27,7 +26,7 @@ const DAMAGE_OPTIONS = {
     },
     no_navy: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "No Navy",
         defaultValues: {
             nations: "~enemies",
@@ -37,7 +36,7 @@ const DAMAGE_OPTIONS = {
     },
     no_vds: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "No VDS",
         defaultValues: {
             nations: "~enemies,#hasProject(vital_defense_system)=0",
@@ -46,7 +45,7 @@ const DAMAGE_OPTIONS = {
     },
     no_id: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "No ID",
         defaultValues: {
             nations: "~enemies,#hasProject(iron_dome)=0",
@@ -55,7 +54,7 @@ const DAMAGE_OPTIONS = {
     },
     no_vds_id: {
         endpoint: DAMAGE,
-        commandPath: DAMAGE_COMMAND_PATH,
+        commandPath: DAMAGE_FINDER_COMMAND.commandPath,
         label: "No VDS + ID",
         defaultValues: {
             nations: "~enemies,#hasProject(iron_dome)=0,#hasProject(vital_defense_system)=0",

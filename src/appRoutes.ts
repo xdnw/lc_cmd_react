@@ -654,6 +654,18 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
+  defineRoute(["/war", "/war/:nation"] as const, {
+    label: "War Finder",
+    navigation: {
+      sidebarLabel: "War Finder",
+    },
+    element: () => import("./pages/war"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: {
+      section: "War",
+    },
+  }),
+
   defineRoute(["/raid", "/raid/:nation"] as const, {
     label: "Raid Finder",
     navigation: {

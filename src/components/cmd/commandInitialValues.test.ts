@@ -73,4 +73,29 @@ describe("resolveKnownCommandInitialValues", () => {
       noNavy: "true",
     });
   });
+
+  it("remaps war endpoint target filters to the enemy finder command shape", () => {
+    expect(
+      resolveKnownCommandInitialValues(
+        ["war", "find", "enemy"],
+        {
+          nation: "189573",
+          nations: "~enemies,#fighting(~allies)",
+          includeInactives: "true",
+          includeApplicants: "true",
+          onlyPriority: "true",
+          onlyEasy: "true",
+        },
+        {
+          nations: "targets",
+        },
+      ),
+    ).toEqual({
+      targets: "~enemies,#fighting(~allies)",
+      includeInactives: "true",
+      includeApplicants: "true",
+      onlyPriority: "true",
+      onlyEasy: "true",
+    });
+  });
 });

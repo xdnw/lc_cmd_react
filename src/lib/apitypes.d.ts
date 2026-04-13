@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-10 05:48:07.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-14 09:32:44.
 
 export interface WebError {
     error: string;
@@ -342,6 +342,16 @@ export interface WebPermission {
     success: boolean;
 }
 
+export interface WebRankingResult {
+    responseKey: string;
+    title: string;
+    querySummary: WebRankingQueryField[];
+    rowCount: number;
+    asOfMs: number;
+    emptySectionPolicy: string;
+    sections: WebRankingSection[];
+}
+
 export interface MultiResult {
     network: { [index: string]: NetworkRow };
     trade: SameNetworkTrade[];
@@ -635,6 +645,23 @@ export interface WebTaxBracket {
     rssRate: number;
 }
 
+export interface WebRankingQueryField {
+    key: string;
+    label: string;
+    value: string;
+}
+
+export interface WebRankingSection {
+    sectionKey: string;
+    title: string;
+    entityType: string;
+    metrics: WebRankingMetricDescriptor[];
+    sort: WebRankingSort;
+    notes: string[];
+    rows: WebRankingRow[];
+    rowCount: number;
+}
+
 export interface WebTreatyChange {
     timestamp: number;
     action: string;
@@ -667,10 +694,48 @@ export interface ConditionalRole {
     role_id: number;
 }
 
+export interface WebRankingMetricDescriptor {
+    metricKey: string;
+    label: string;
+    numericType: string;
+    valueFormat: string;
+}
+
+export interface WebRankingSort {
+    metricKey: string;
+    direction: string;
+    tieBreaker: string;
+}
+
+export interface WebRankingRow {
+    entity: WebRankingEntityRef;
+    metricValues: WebRankingMetricValue[];
+    sortValue: WebRankingNumericValue;
+    highlighted: boolean;
+    annotation: string;
+}
+
 export interface WebCoalitionMember {
     id: number;
     name: string;
     deleted: boolean;
+}
+
+export interface WebRankingEntityRef {
+    entityKey: string;
+    entityType: string;
+    entityId: number;
+    displayHint: string;
+}
+
+export interface WebRankingMetricValue {
+    metricKey: string;
+    value: WebRankingNumericValue;
+}
+
+export interface WebRankingNumericValue {
+    exactValue: string;
+    numericType: string;
 }
 
 export type CacheType = "None" | "Cookie" | "LocalStorage" | "SessionStorage" | "Memory";

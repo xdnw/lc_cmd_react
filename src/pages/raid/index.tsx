@@ -1,27 +1,12 @@
-import type { CommandInitialValueAliases } from "@/components/cmd/commandInitialValues";
 import { RAID, UNPROTECTED } from "@/lib/endpoints";
 import WarFinderPage, { type WarFinderOption, type WarFinderPageConfig } from "@/pages/war_finder/WarFinderPage";
-
-const RAID_COMMAND_PATH: ["war", "find", "raid"] = ["war", "find", "raid"];
-const UNPROTECTED_COMMAND_PATH: ["war", "find", "unprotected"] = ["war", "find", "unprotected"];
-const RAID_COMMAND_ARG_ALIASES: CommandInitialValueAliases = {
-    nations: "targets",
-    num_results: "numResults",
-    time_inactive: "activeTimeCutoff",
-    weak_ground: "weakground",
-    beige_turns: "beigeTurns",
-};
-const UNPROTECTED_COMMAND_ARG_ALIASES: CommandInitialValueAliases = {
-    nation: "nationsToBlitzWith",
-    nations: "targets",
-    num_results: "numResults",
-};
+import { RAID_FINDER_COMMAND, UNPROTECTED_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
 
 const RAID_OPTIONS = {
     app_7d: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Applicants 7d",
         defaultValues: {
             nations: "*,#position<=1",
@@ -31,8 +16,8 @@ const RAID_OPTIONS = {
     },
     members: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Members",
         defaultValues: {
             nations: "*",
@@ -42,8 +27,8 @@ const RAID_OPTIONS = {
     },
     beige: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Beige",
         defaultValues: {
             nations: "*",
@@ -54,8 +39,8 @@ const RAID_OPTIONS = {
     },
     ground: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Weak Ground",
         defaultValues: {
             nations: "#tankpct<0.2,#soldierpct<0.4,*",
@@ -67,8 +52,8 @@ const RAID_OPTIONS = {
     },
     ground_2d: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Weak Ground 2d",
         defaultValues: {
             nations: "#tankpct<0.2,#soldierpct<0.4,*",
@@ -80,8 +65,8 @@ const RAID_OPTIONS = {
     },
     losing: {
         endpoint: RAID,
-        commandPath: RAID_COMMAND_PATH,
-        commandArgAliases: RAID_COMMAND_ARG_ALIASES,
+        commandPath: RAID_FINDER_COMMAND.commandPath,
+        commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
         label: "Losing Wars",
         defaultValues: {
             nations: "#def>0,#RelativeStrength<1,*",
@@ -93,8 +78,8 @@ const RAID_OPTIONS = {
     },
     unprotected: {
         endpoint: UNPROTECTED,
-        commandPath: UNPROTECTED_COMMAND_PATH,
-        commandArgAliases: UNPROTECTED_COMMAND_ARG_ALIASES,
+        commandPath: UNPROTECTED_FINDER_COMMAND.commandPath,
+        commandArgAliases: UNPROTECTED_FINDER_COMMAND.commandArgAliases,
         label: "Unprotected",
         defaultValues: {
             nations: "*",

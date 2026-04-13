@@ -49,7 +49,7 @@ describe("appRoutes shared header metadata", () => {
   it("builds war tabs from visible war routes", () => {
     const tabs = buildSectionHeaderTabs(routeConfigs, "/damage/demo-nation");
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["Raid Finder", "Damage Finder"]);
+    expect(tabs.map((tab) => tab.label)).toEqual(["War Finder", "Raid Finder", "Damage Finder"]);
     expect(tabs.find((tab) => tab.active)?.to).toBe("/damage");
   });
 
@@ -85,6 +85,7 @@ describe("appRoutes shared header metadata", () => {
       "Ledger",
       "Tax Expenses",
       "By Time",
+      "War Finder",
       "Raid Finder",
       "Damage Finder",
       "Tables",

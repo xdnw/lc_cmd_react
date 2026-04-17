@@ -1,3 +1,4 @@
+/* eslint-disable react/jsx-no-bind */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,27 @@ import { resolveKnownCommandInitialValues } from "@/components/cmd/commandInitia
 import RaidSection from "./index";
 
 const prefetchQueryMock = vi.fn(() => Promise.resolve(undefined));
+const argInputMock = vi.fn(({
+  argName,
+  initialValue,
+  setOutputValue,
+}: {
+  argName: string;
+  initialValue: string;
+  setOutputValue: (name: string, value: string) => void;
+}) => {
+  function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
+    setOutputValue(argName, event.target.value);
+  }
+
+  return (
+    <input
+      aria-label={`war-finder-${argName}`}
+      value={initialValue}
+      onChange={handleChange}
+    />
+  );
+});
 const commandLauncherButtonMock = vi.fn(({
   commandPath,
   initialValues,
@@ -51,10 +73,15 @@ vi.mock("@/components/cmd/CommandLauncherButton", () => ({
   default: (props: Parameters<typeof commandLauncherButtonMock>[0]) => commandLauncherButtonMock(props),
 }));
 
+vi.mock("@/components/cmd/ArgInput", () => ({
+  default: (props: Parameters<typeof argInputMock>[0]) => argInputMock(props),
+}));
+
 function renderRaidPage(initialEntry = "/raid/demo-nation") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
+        <Route path="/raid" element={<RaidSection />} />
         <Route path="/raid/:nation" element={<RaidSection />} />
       </Routes>
     </MemoryRouter>,
@@ -71,6 +98,7 @@ function readButtonArgAliases(button: HTMLElement): Record<string, string> {
 
 describe("RaidSection settings button", () => {
   beforeEach(() => {
+    argInputMock.mockClear();
     prefetchQueryMock.mockClear();
     commandLauncherButtonMock.mockClear();
   });
@@ -119,6 +147,23 @@ describe("RaidSection settings button", () => {
       nation: "nationsToBlitzWith",
       nations: "targets",
       num_results: "numResults",
+    });
+  });
+
+  it("replaces the selector token in place for raid filters that put * at the end", async () => {
+    renderRaidPage("/raid/demo-nation?selector=~enemies");
+
+    fireEvent.click(screen.getByRole("tab", { name: /^weak ground$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open weak ground settings/i })).toBeTruthy();
+    });
+
+    const button = screen.getByRole("button", { name: /open weak ground settings/i });
+    expect(readButtonInitialValues(button)).toMatchObject({
+      targets: "#tankpct<0.2,#soldierpct<0.4,~enemies",
+      numResults: "25",
+      weakground: "True",
     });
   });
 });

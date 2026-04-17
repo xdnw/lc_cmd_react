@@ -8,6 +8,7 @@ import {
   resolveAppRouteConfig,
   routeConfigs,
 } from "@/appRoutes";
+import { WAR_FINDER_ROUTE_SEARCH_PARAMS } from "@/pages/war_finder/warFinderState";
 
 describe("appRoutes shared header metadata", () => {
   it("uses explicit route labels for canonical, alias, and detail routes", () => {
@@ -56,6 +57,27 @@ describe("appRoutes shared header metadata", () => {
   it("keeps the settings route in the recent-page cache", () => {
     expect(resolveAppRouteConfig(routeConfigs, "/settings")?.cachePolicy).toEqual(
       expect.objectContaining({ mode: "recent" }),
+    );
+  });
+
+  it("ignores war finder url state when caching raid, war, and damage pages", () => {
+    expect(resolveAppRouteConfig(routeConfigs, "/war/189573")?.cachePolicy).toEqual(
+      expect.objectContaining({
+        mode: "recent",
+        ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
+      }),
+    );
+    expect(resolveAppRouteConfig(routeConfigs, "/raid/189573")?.cachePolicy).toEqual(
+      expect.objectContaining({
+        mode: "recent",
+        ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
+      }),
+    );
+    expect(resolveAppRouteConfig(routeConfigs, "/damage/189573")?.cachePolicy).toEqual(
+      expect.objectContaining({
+        mode: "recent",
+        ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
+      }),
     );
   });
 

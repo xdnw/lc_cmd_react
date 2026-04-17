@@ -73,6 +73,10 @@ export default function EndpointWrapper<T, A extends Record<string, string | str
       })
       : {}
   );
+  const resetKey = useMemo(
+    () => `${endpoint.endpoint.name}|${stableSerialize(stableQuery)}`,
+    [endpoint.endpoint.name, stableQuery],
+  );
 
   const fallbackRender = useCallback(
     (fallbackProps: { error: unknown; resetErrorBoundary: () => void }) =>
@@ -96,7 +100,7 @@ export default function EndpointWrapper<T, A extends Record<string, string | str
   );
 
   return (
-    <ErrorBoundary fallbackRender={fallbackRender} onError={handle_error ?? console.error}>
+    <ErrorBoundary fallbackRender={fallbackRender} onError={handle_error ?? console.error} resetKeys={[resetKey]}>
       <Suspense fallback={<Loading variant="ripple" />}>
         <BulkQueryWrapper
           endpoint={endpoint.endpoint}

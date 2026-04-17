@@ -126,20 +126,6 @@ export const SET_GUILD: CommonEndpoint<ApiTypes.SetGuild, {guild?: string}, {gui
     )
 };
 
-export const SET_OAUTH_CODE: CommonEndpoint<ApiTypes.WebSuccess, {code?: string}, {code?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
-        "set_oauth_code",
-        "set_oauth_code",
-        {"code":{"name":"code","type":"String"}},
-        (data: unknown) => data as ApiTypes.WebSuccess,
-        2592000,
-        'None',
-        "WebSuccess",
-        `Exchange OAuth code for an auth token and set session cookie`,
-        true
-    )
-};
-
 export const UNSET_GUILD: CommonEndpoint<ApiTypes.WebSuccess, Record<string, never>, Record<string, never>> = {
     endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
         "unset_guild",
@@ -165,6 +151,20 @@ export const INPUT_OPTIONS: CommonEndpoint<ApiTypes.WebOptions, {type?: string},
         "WebOptions",
         `Fetch UI options for an input type based on current user/guild/nation context`,
         false
+    )
+};
+
+export const SET_OAUTH_CODE: CommonEndpoint<ApiTypes.WebSuccess, {code?: string}, {code?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
+        "set_oauth_code",
+        "set_oauth_code",
+        {"code":{"name":"code","type":"String"}},
+        (data: unknown) => data as ApiTypes.WebSuccess,
+        2592000,
+        'None',
+        "WebSuccess",
+        `Exchange OAuth code for an auth token and set session cookie`,
+        true
     )
 };
 
@@ -224,20 +224,6 @@ export const RECORDS: CommonEndpoint<ApiTypes.WebTable, {nation?: string}, {nati
     )
 };
 
-export const WITHDRAW: CommonEndpoint<ApiTypes.WebTransferResult, {receiver?: string, amount?: string, note?: string}, {receiver?: string, amount?: string, note?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebTransferResult>(
-        "withdraw",
-        "withdraw",
-        {"receiver":{"name":"receiver","type":"NationOrAlliance"},"amount":{"name":"amount","type":"Map\u003cResourceType,Double\u003e"},"note":{"name":"note","type":"DepositType"}},
-        (data: unknown) => data as ApiTypes.WebTransferResult,
-        2592000,
-        'None',
-        "WebTransferResult",
-        `Withdraw funds from a nation bank account to another entity`,
-        true
-    )
-};
-
 export const BALANCE: CommonEndpoint<ApiTypes.WebBalance, {nation?: string}, {nation?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebBalance>(
         "balance",
@@ -249,6 +235,20 @@ export const BALANCE: CommonEndpoint<ApiTypes.WebBalance, {nation?: string}, {na
         "WebBalance",
         `Get bank balance breakdown for a nation`,
         false
+    )
+};
+
+export const WITHDRAW: CommonEndpoint<ApiTypes.WebTransferResult, {receiver?: string, amount?: string, note?: string}, {receiver?: string, amount?: string, note?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebTransferResult>(
+        "withdraw",
+        "withdraw",
+        {"receiver":{"name":"receiver","type":"NationOrAlliance"},"amount":{"name":"amount","type":"Map\u003cResourceType,Double\u003e"},"note":{"name":"note","type":"DepositType"}},
+        (data: unknown) => data as ApiTypes.WebTransferResult,
+        2592000,
+        'None',
+        "WebTransferResult",
+        `Withdraw funds from a nation bank account to another entity`,
+        true
     )
 };
 
@@ -280,20 +280,6 @@ export const MY_AUDITS: CommonEndpoint<ApiTypes.WebAudits, Record<string, never>
     )
 };
 
-export const AUTOROLE: CommonEndpoint<ApiTypes.AutoRoleResult, {member?: string, force?: string}, {member?: string, force?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.AutoRoleResult>(
-        "autorole",
-        "autorole",
-        {"member":{"name":"member","type":"Member"},"force":{"name":"force","optional":true,"flag":"f","type":"boolean"}},
-        (data: unknown) => data as ApiTypes.AutoRoleResult,
-        2592000,
-        'None',
-        "AutoRoleResult",
-        `Preview or execute autorole for a guild member`,
-        true
-    )
-};
-
 export const MY_WARS: CommonEndpoint<ApiTypes.WebMyWars, Record<string, never>, Record<string, never>> = {
     endpoint: new ApiEndpoint<ApiTypes.WebMyWars>(
         "my_wars",
@@ -308,17 +294,31 @@ export const MY_WARS: CommonEndpoint<ApiTypes.WebMyWars, Record<string, never>, 
     )
 };
 
-export const VIEW_ANNOUNCEMENT: CommonEndpoint<ApiTypes.WebAnnouncement, {ann_id?: string}, {ann_id?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebAnnouncement>(
-        "view_announcement",
-        "view_announcement",
-        {"ann_id":{"name":"ann_id","type":"int"}},
-        (data: unknown) => data as ApiTypes.WebAnnouncement,
+export const AUTOROLE: CommonEndpoint<ApiTypes.AutoRoleResult, {member?: string, force?: string}, {member?: string, force?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.AutoRoleResult>(
+        "autorole",
+        "autorole",
+        {"member":{"name":"member","type":"Member"},"force":{"name":"force","optional":true,"flag":"f","type":"boolean"}},
+        (data: unknown) => data as ApiTypes.AutoRoleResult,
         2592000,
-        'SessionStorage',
-        "WebAnnouncement",
-        `View a specific announcement and mark it read`,
-        false
+        'None',
+        "AutoRoleResult",
+        `Preview or execute autorole for a guild member`,
+        true
+    )
+};
+
+export const MARK_ALL_READ: CommonEndpoint<ApiTypes.WebSuccess, Record<string, never>, Record<string, never>> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
+        "mark_all_read",
+        "mark_all_read",
+        {},
+        (data: unknown) => data as ApiTypes.WebSuccess,
+        2592000,
+        'None',
+        "WebSuccess",
+        `Mark all announcements as read`,
+        true
     )
 };
 
@@ -350,17 +350,17 @@ export const BANK_ACCESS: CommonEndpoint<ApiTypes.WebBankAccess, Record<string, 
     )
 };
 
-export const MARK_ALL_READ: CommonEndpoint<ApiTypes.WebSuccess, Record<string, never>, Record<string, never>> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
-        "mark_all_read",
-        "mark_all_read",
-        {},
-        (data: unknown) => data as ApiTypes.WebSuccess,
+export const VIEW_ANNOUNCEMENT: CommonEndpoint<ApiTypes.WebAnnouncement, {ann_id?: string}, {ann_id?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebAnnouncement>(
+        "view_announcement",
+        "view_announcement",
+        {"ann_id":{"name":"ann_id","type":"int"}},
+        (data: unknown) => data as ApiTypes.WebAnnouncement,
         2592000,
-        'None',
-        "WebSuccess",
-        `Mark all announcements as read`,
-        true
+        'SessionStorage',
+        "WebAnnouncement",
+        `View a specific announcement and mark it read`,
+        false
     )
 };
 
@@ -434,16 +434,16 @@ export const BOUNTY: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, onlyW
     )
 };
 
-export const TREASURE: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, onlyWeaker?: string, ignoreDNR?: string, numResults?: string}, {nation?: string, onlyWeaker?: string, ignoreDNR?: string, numResults?: string}> = {
+export const DAMAGE: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, nations?: string, includeApps?: string, includeInactives?: string, filterWeak?: string, noNavy?: string, targetMeanInfra?: string, targetCityMax?: string, targetBeigeMax?: string, includeBeige?: string, relativeNavalStrength?: string, warRange?: string, numResults?: string}, {nation?: string, nations?: string, includeApps?: string, includeInactives?: string, filterWeak?: string, noNavy?: string, targetMeanInfra?: string, targetCityMax?: string, targetBeigeMax?: string, includeBeige?: string, relativeNavalStrength?: string, warRange?: string, numResults?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebTargets>(
-        "treasure",
-        "treasure",
-        {"nation":{"name":"nation","optional":true,"type":"DBNation"},"onlyWeaker":{"name":"onlyWeaker","optional":true,"flag":"r","type":"boolean"},"ignoreDNR":{"name":"ignoreDNR","optional":true,"flag":"d","type":"boolean"},"numResults":{"name":"numResults","optional":true,"type":"int","def":"5"}},
+        "damage",
+        "damage",
+        {"nation":{"name":"nation","optional":true,"type":"DBNation"},"nations":{"name":"nations","optional":true,"type":"Set\u003cDBNation\u003e","def":"*"},"includeApps":{"name":"includeApps","optional":true,"flag":"a","type":"boolean"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"filterWeak":{"name":"filterWeak","optional":true,"flag":"w","type":"boolean"},"noNavy":{"name":"noNavy","optional":true,"flag":"n","type":"boolean"},"targetMeanInfra":{"name":"targetMeanInfra","optional":true,"flag":"m","type":"boolean"},"targetCityMax":{"name":"targetCityMax","optional":true,"flag":"c","type":"boolean"},"targetBeigeMax":{"name":"targetBeigeMax","optional":true,"flag":"tb","type":"boolean"},"includeBeige":{"name":"includeBeige","optional":true,"flag":"b","type":"boolean"},"relativeNavalStrength":{"name":"relativeNavalStrength","optional":true,"flag":"r","type":"Double"},"warRange":{"name":"warRange","optional":true,"flag":"s","type":"Double"},"numResults":{"name":"numResults","optional":true,"type":"int","def":"15"}},
         (data: unknown) => data as ApiTypes.WebTargets,
         2592000,
         'None',
         "WebTargets",
-        `Find nations in war range that have a treasure`,
+        `Find damage targets with infra-based sorting`,
         false
     )
 };
@@ -462,16 +462,16 @@ export const RAID: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, nations
     )
 };
 
-export const DAMAGE: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, nations?: string, includeApps?: string, includeInactives?: string, filterWeak?: string, noNavy?: string, targetMeanInfra?: string, targetCityMax?: string, targetBeigeMax?: string, includeBeige?: string, relativeNavalStrength?: string, warRange?: string, numResults?: string}, {nation?: string, nations?: string, includeApps?: string, includeInactives?: string, filterWeak?: string, noNavy?: string, targetMeanInfra?: string, targetCityMax?: string, targetBeigeMax?: string, includeBeige?: string, relativeNavalStrength?: string, warRange?: string, numResults?: string}> = {
+export const TREASURE: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, onlyWeaker?: string, ignoreDNR?: string, numResults?: string}, {nation?: string, onlyWeaker?: string, ignoreDNR?: string, numResults?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebTargets>(
-        "damage",
-        "damage",
-        {"nation":{"name":"nation","optional":true,"type":"DBNation"},"nations":{"name":"nations","optional":true,"type":"Set\u003cDBNation\u003e","def":"*"},"includeApps":{"name":"includeApps","optional":true,"flag":"a","type":"boolean"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"filterWeak":{"name":"filterWeak","optional":true,"flag":"w","type":"boolean"},"noNavy":{"name":"noNavy","optional":true,"flag":"n","type":"boolean"},"targetMeanInfra":{"name":"targetMeanInfra","optional":true,"flag":"m","type":"boolean"},"targetCityMax":{"name":"targetCityMax","optional":true,"flag":"c","type":"boolean"},"targetBeigeMax":{"name":"targetBeigeMax","optional":true,"flag":"tb","type":"boolean"},"includeBeige":{"name":"includeBeige","optional":true,"flag":"b","type":"boolean"},"relativeNavalStrength":{"name":"relativeNavalStrength","optional":true,"flag":"r","type":"Double"},"warRange":{"name":"warRange","optional":true,"flag":"s","type":"Double"},"numResults":{"name":"numResults","optional":true,"type":"int","def":"15"}},
+        "treasure",
+        "treasure",
+        {"nation":{"name":"nation","optional":true,"type":"DBNation"},"onlyWeaker":{"name":"onlyWeaker","optional":true,"flag":"r","type":"boolean"},"ignoreDNR":{"name":"ignoreDNR","optional":true,"flag":"d","type":"boolean"},"numResults":{"name":"numResults","optional":true,"type":"int","def":"5"}},
         (data: unknown) => data as ApiTypes.WebTargets,
         2592000,
         'None',
         "WebTargets",
-        `Find damage targets with infra-based sorting`,
+        `Find nations in war range that have a treasure`,
         false
     )
 };
@@ -486,6 +486,20 @@ export const UNPROTECTED: CommonEndpoint<ApiTypes.WebTargets, {nation?: string, 
         'None',
         "WebTargets",
         `List unprotected counter targets with various filters`,
+        false
+    )
+};
+
+export const SETTINGS_VALIDATION_CHEAPNESS: CommonEndpoint<ApiTypes.WebSettingValidationCheapness, {settings?: string}, {settings?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebSettingValidationCheapness>(
+        "settings_validation_cheapness",
+        "settings_validation_cheapness",
+        {"settings":{"name":"settings","type":"Set\u003cGuildSetting\u003e"}},
+        (data: unknown) => data as ApiTypes.WebSettingValidationCheapness,
+        2592000,
+        'None',
+        "WebSettingValidationCheapness",
+        `Report whether selected guild settings can be revalidated without expensive remote calls`,
         false
     )
 };
@@ -528,20 +542,6 @@ export const SETTINGS_VALIDATION_ERRORS: CommonEndpoint<ApiTypes.WebSettingValid
         'None',
         "WebSettingValidationErrors",
         `Validate the current local values for selected guild settings; missing keys are valid or unset`,
-        false
-    )
-};
-
-export const SETTINGS_VALIDATION_CHEAPNESS: CommonEndpoint<ApiTypes.WebSettingValidationCheapness, {settings?: string}, {settings?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebSettingValidationCheapness>(
-        "settings_validation_cheapness",
-        "settings_validation_cheapness",
-        {"settings":{"name":"settings","type":"Set\u003cGuildSetting\u003e"}},
-        (data: unknown) => data as ApiTypes.WebSettingValidationCheapness,
-        2592000,
-        'None',
-        "WebSettingValidationCheapness",
-        `Report whether selected guild settings can be revalidated without expensive remote calls`,
         false
     )
 };
@@ -602,20 +602,6 @@ export const CONFLICTPOSTS: CommonEndpoint<ApiTypes.ConflictPosts, {conflicts?: 
     )
 };
 
-export const VIRTUALCONFLICTINFO: CommonEndpoint<ApiTypes.WebVirtualConflict, {conflict?: string}, {conflict?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebVirtualConflict>(
-        "virtualconflictinfo",
-        "virtualConflictInfo",
-        {"conflict":{"name":"conflict","type":"Conflict"}},
-        (data: unknown) => data as ApiTypes.WebVirtualConflict,
-        2592000,
-        'None',
-        "WebVirtualConflict",
-        `Retrieve detailed information about a specific temporary conflict`,
-        false
-    )
-};
-
 export const REMOVEVIRTUALCONFLICT: CommonEndpoint<ApiTypes.WebSuccess, {conflict?: string}, {conflict?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
         "removevirtualconflict",
@@ -630,16 +616,16 @@ export const REMOVEVIRTUALCONFLICT: CommonEndpoint<ApiTypes.WebSuccess, {conflic
     )
 };
 
-export const GLOBALTIERSTATS: CommonEndpoint<ApiTypes.CoalitionGraphs, {metrics?: string, topX?: string, groupBy?: string, total?: string}, {metrics?: string, topX?: string, groupBy?: string, total?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.CoalitionGraphs>(
-        "globaltierstats",
-        "globalTierStats",
-        {"metrics":{"name":"metrics","type":"Set\u003cTypedFunction\u003cDBNation,Double\u003e\u003e"},"topX":{"name":"topX","type":"int"},"groupBy":{"name":"groupBy","optional":true,"type":"TypedFunction\u003cDBNation,Double\u003e","def":"getCities"},"total":{"name":"total","optional":true,"flag":"t","type":"boolean"}},
-        (data: unknown) => data as ApiTypes.CoalitionGraphs,
+export const VIRTUALCONFLICTINFO: CommonEndpoint<ApiTypes.WebVirtualConflict, {conflict?: string}, {conflict?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebVirtualConflict>(
+        "virtualconflictinfo",
+        "virtualConflictInfo",
+        {"conflict":{"name":"conflict","type":"Conflict"}},
+        (data: unknown) => data as ApiTypes.WebVirtualConflict,
         2592000,
         'None',
-        "CoalitionGraphs",
-        `Generate tiered coalition graphs with custom grouping for nation metrics`,
+        "WebVirtualConflict",
+        `Retrieve detailed information about a specific temporary conflict`,
         false
     )
 };
@@ -658,16 +644,16 @@ export const GLOBALSTATS: CommonEndpoint<ApiTypes.CoalitionGraphs, {metrics?: st
     )
 };
 
-export const ALLIANCESTATS: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string, start?: string, end?: string, coalition?: string}, {metrics?: string, start?: string, end?: string, coalition?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "alliancestats",
-        "allianceStats",
-        {"metrics":{"name":"metrics","type":"Set\u003cAllianceMetric\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","type":"long[Timestamp]"},"coalition":{"name":"coalition","type":"Set\u003cDBAlliance\u003e"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
+export const GLOBALTIERSTATS: CommonEndpoint<ApiTypes.CoalitionGraphs, {metrics?: string, topX?: string, groupBy?: string, total?: string}, {metrics?: string, topX?: string, groupBy?: string, total?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.CoalitionGraphs>(
+        "globaltierstats",
+        "globalTierStats",
+        {"metrics":{"name":"metrics","type":"Set\u003cTypedFunction\u003cDBNation,Double\u003e\u003e"},"topX":{"name":"topX","type":"int"},"groupBy":{"name":"groupBy","optional":true,"type":"TypedFunction\u003cDBNation,Double\u003e","def":"getCities"},"total":{"name":"total","optional":true,"flag":"t","type":"boolean"}},
+        (data: unknown) => data as ApiTypes.CoalitionGraphs,
         2592000,
         'None',
-        "WebGraph",
-        `Generate alliance-specific metric graph over a time range`,
+        "CoalitionGraphs",
+        `Generate tiered coalition graphs with custom grouping for nation metrics`,
         false
     )
 };
@@ -700,72 +686,30 @@ export const COMPARESTATS: CommonEndpoint<ApiTypes.WebGraph, {metric?: string, s
     )
 };
 
-export const TRADEPRICEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resources?: string, numDays?: string}, {resources?: string, numDays?: string}> = {
+export const ALLIANCESTATS: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string, start?: string, end?: string, coalition?: string}, {metrics?: string, start?: string, end?: string, coalition?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "tradepricebyday",
-        "tradePriceByDay",
-        {"resources":{"name":"resources","type":"Set\u003cResourceType\u003e"},"numDays":{"name":"numDays","type":"int"}},
+        "alliancestats",
+        "allianceStats",
+        {"metrics":{"name":"metrics","type":"Set\u003cAllianceMetric\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","type":"long[Timestamp]"},"coalition":{"name":"coalition","type":"Set\u003cDBAlliance\u003e"}},
         (data: unknown) => data as ApiTypes.WebGraph,
         2592000,
         'None',
         "WebGraph",
-        `Generate a graph of average buy and sell trade price by day`,
+        `Generate alliance-specific metric graph over a time range`,
         false
     )
 };
 
-export const RADIATIONBYTURN: CommonEndpoint<ApiTypes.WebGraph, {continents?: string, start?: string, end?: string}, {continents?: string, start?: string, end?: string}> = {
+export const CITYTIERGRAPH: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, includeInactives?: string, barGraph?: string, includeApplicants?: string, snapshotDate?: string}, {coalition1?: string, coalition2?: string, includeInactives?: string, barGraph?: string, includeApplicants?: string, snapshotDate?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "radiationbyturn",
-        "radiationByTurn",
-        {"continents":{"name":"continents","type":"Set\u003cContinent\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
+        "citytiergraph",
+        "cityTierGraph",
+        {"coalition1":{"name":"coalition1","type":"Set\u003cDBNation\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBNation\u003e"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"barGraph":{"name":"barGraph","optional":true,"flag":"b","type":"boolean"},"includeApplicants":{"name":"includeApplicants","optional":true,"flag":"a","type":"boolean"},"snapshotDate":{"name":"snapshotDate","optional":true,"flag":"s","type":"Long[Timestamp]"}},
         (data: unknown) => data as ApiTypes.WebGraph,
         2592000,
         'None',
         "WebGraph",
-        `Graph global and per continent radiation by turn over a specified time period`,
-        false
-    )
-};
-
-export const ALLIANCEMETRICAB: CommonEndpoint<ApiTypes.WebGraph, {metric?: string, coalition1?: string, coalition2?: string, start?: string, end?: string}, {metric?: string, coalition1?: string, coalition2?: string, start?: string, end?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "alliancemetricab",
-        "allianceMetricAB",
-        {"metric":{"name":"metric","type":"AllianceMetric"},"coalition1":{"name":"coalition1","type":"Set\u003cDBAlliance\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBAlliance\u003e"},"start":{"name":"start","desc":"Date to start from","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Graph an alliance metric over time for two coalitions`,
-        false
-    )
-};
-
-export const ORBISSTATBYDAY: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string, start?: string, end?: string}, {metrics?: string, start?: string, end?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "orbisstatbyday",
-        "orbisStatByDay",
-        {"metrics":{"name":"metrics","type":"Set\u003cOrbisMetric\u003e"},"start":{"name":"start","optional":true,"type":"Long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Get a game graph by day`,
-        false
-    )
-};
-
-export const TRADEVOLUMEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resource?: string, start?: string, end?: string}, {resource?: string, start?: string, end?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "tradevolumebyday",
-        "tradeVolumeByDay",
-        {"resource":{"name":"resource","type":"ResourceType"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Generate a graph of average trade buy and sell volume by day`,
+        `Generate a bar char comparing the nation at each city count (tiering) between two coalitions`,
         false
     )
 };
@@ -784,17 +728,30 @@ export const TRADETOTALBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resource?: stri
     )
 };
 
-export const SPYTIERGRAPH: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, includeInactives?: string, includeApplicants?: string, total?: string, barGraph?: string}, {coalition1?: string, coalition2?: string, includeInactives?: string, includeApplicants?: string, total?: string, barGraph?: string}> = {
+export const TRADEMARGINBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resources?: string, start?: string, end?: string, percent?: string}, {resources?: string, start?: string, end?: string, percent?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "spytiergraph",
-        "spyTierGraph",
-        {"coalition1":{"name":"coalition1","type":"Set\u003cDBNation\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBNation\u003e"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"includeApplicants":{"name":"includeApplicants","optional":true,"flag":"a","type":"boolean"},"total":{"name":"total","optional":true,"flag":"t","desc":"Graph the total spies instead of average per nation","type":"boolean"},"barGraph":{"name":"barGraph","optional":true,"flag":"b","type":"boolean"}},
+        "trademarginbyday",
+        "tradeMarginByDay",
+        {"resources":{"name":"resources","type":"Set\u003cResourceType\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"},"percent":{"name":"percent","optional":true,"desc":"Use the margin percent instead of absolute difference","type":"boolean","def":"true"}},
         (data: unknown) => data as ApiTypes.WebGraph,
         2592000,
         'None',
         "WebGraph",
-        `Generate a graph of spy counts by city count between two coalitions
-Nations which are applicants, in vacation mode or inactive (2 days) are excluded`,
+        `Generate a graph of average trade buy and sell margin by day`,
+        false
+    )
+};
+
+export const TRADEVOLUMEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resource?: string, start?: string, end?: string}, {resource?: string, start?: string, end?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "tradevolumebyday",
+        "tradeVolumeByDay",
+        {"resource":{"name":"resource","type":"ResourceType"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Generate a graph of average trade buy and sell volume by day`,
         false
     )
 };
@@ -809,6 +766,34 @@ export const SCORETIERGRAPH: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: str
         'None',
         "WebGraph",
         `Generate a graph of nation counts by score between two coalitions`,
+        false
+    )
+};
+
+export const WARATTACKSBYDAY: CommonEndpoint<ApiTypes.WebGraph, {nations?: string, cutoff?: string, allowedTypes?: string}, {nations?: string, cutoff?: string, allowedTypes?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "warattacksbyday",
+        "warAttacksByDay",
+        {"nations":{"name":"nations","optional":true,"type":"Set\u003cDBNation\u003e"},"cutoff":{"name":"cutoff","optional":true,"desc":"Period of time to graph","type":"Long[Timestamp]"},"allowedTypes":{"name":"allowedTypes","optional":true,"desc":"Restrict to a list of attack types","type":"Set\u003cAttackType\u003e"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Display a graph of the number of attacks by the specified nations per day over a time period`,
+        false
+    )
+};
+
+export const RADIATIONBYTURN: CommonEndpoint<ApiTypes.WebGraph, {continents?: string, start?: string, end?: string}, {continents?: string, start?: string, end?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "radiationbyturn",
+        "radiationByTurn",
+        {"continents":{"name":"continents","type":"Set\u003cContinent\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Graph global and per continent radiation by turn over a specified time period`,
         false
     )
 };
@@ -829,44 +814,17 @@ Effective score range is limited to 1.75x with a linear reduction of strength up
     )
 };
 
-export const TRADEMARGINBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resources?: string, start?: string, end?: string, percent?: string}, {resources?: string, start?: string, end?: string, percent?: string}> = {
+export const SPYTIERGRAPH: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, includeInactives?: string, includeApplicants?: string, total?: string, barGraph?: string}, {coalition1?: string, coalition2?: string, includeInactives?: string, includeApplicants?: string, total?: string, barGraph?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "trademarginbyday",
-        "tradeMarginByDay",
-        {"resources":{"name":"resources","type":"Set\u003cResourceType\u003e"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"},"percent":{"name":"percent","optional":true,"desc":"Use the margin percent instead of absolute difference","type":"boolean","def":"true"}},
+        "spytiergraph",
+        "spyTierGraph",
+        {"coalition1":{"name":"coalition1","type":"Set\u003cDBNation\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBNation\u003e"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"includeApplicants":{"name":"includeApplicants","optional":true,"flag":"a","type":"boolean"},"total":{"name":"total","optional":true,"flag":"t","desc":"Graph the total spies instead of average per nation","type":"boolean"},"barGraph":{"name":"barGraph","optional":true,"flag":"b","type":"boolean"}},
         (data: unknown) => data as ApiTypes.WebGraph,
         2592000,
         'None',
         "WebGraph",
-        `Generate a graph of average trade buy and sell margin by day`,
-        false
-    )
-};
-
-export const WARATTACKSBYDAY: CommonEndpoint<ApiTypes.WebGraph, {nations?: string, cutoff?: string, allowedTypes?: string}, {nations?: string, cutoff?: string, allowedTypes?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "warattacksbyday",
-        "warAttacksByDay",
-        {"nations":{"name":"nations","optional":true,"type":"Set\u003cDBNation\u003e"},"cutoff":{"name":"cutoff","optional":true,"desc":"Period of time to graph","type":"Long[Timestamp]"},"allowedTypes":{"name":"allowedTypes","optional":true,"desc":"Restrict to a list of attack types","type":"Set\u003cAttackType\u003e"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Display a graph of the number of attacks by the specified nations per day over a time period`,
-        false
-    )
-};
-
-export const WARCOSTSBYDAY: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, type?: string, time_start?: string, time_end?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}, {coalition1?: string, coalition2?: string, type?: string, time_start?: string, time_end?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "warcostsbyday",
-        "warCostsByDay",
-        {"coalition1":{"name":"coalition1","type":"Set\u003cNationOrAlliance\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cNationOrAlliance\u003e"},"type":{"name":"type","type":"WarCostByDayMode"},"time_start":{"name":"time_start","type":"long[Timestamp]"},"time_end":{"name":"time_end","optional":true,"type":"Long[Timestamp]"},"running_total":{"name":"running_total","optional":true,"flag":"o","type":"boolean"},"allowedWarStatus":{"name":"allowedWarStatus","optional":true,"flag":"s","type":"Set\u003cWarStatus\u003e"},"allowedWarTypes":{"name":"allowedWarTypes","optional":true,"flag":"w","type":"Set\u003cWarType\u003e"},"allowedAttackTypes":{"name":"allowedAttackTypes","optional":true,"flag":"a","type":"Set\u003cAttackType\u003e"},"allowedVictoryTypes":{"name":"allowedVictoryTypes","optional":true,"flag":"v","type":"Set\u003cSuccessType\u003e"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Get a line graph by day of the war stats between two coalitions`,
+        `Generate a graph of spy counts by city count between two coalitions
+Nations which are applicants, in vacation mode or inactive (2 days) are excluded`,
         false
     )
 };
@@ -886,6 +844,34 @@ If your metric does not relate to cities, set \`skipCityData\` to true to speed 
     )
 };
 
+export const ORBISSTATBYDAY: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string, start?: string, end?: string}, {metrics?: string, start?: string, end?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "orbisstatbyday",
+        "orbisStatByDay",
+        {"metrics":{"name":"metrics","type":"Set\u003cOrbisMetric\u003e"},"start":{"name":"start","optional":true,"type":"Long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Get a game graph by day`,
+        false
+    )
+};
+
+export const WARCOSTSBYDAY: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, type?: string, time_start?: string, time_end?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}, {coalition1?: string, coalition2?: string, type?: string, time_start?: string, time_end?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "warcostsbyday",
+        "warCostsByDay",
+        {"coalition1":{"name":"coalition1","type":"Set\u003cNationOrAlliance\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cNationOrAlliance\u003e"},"type":{"name":"type","type":"WarCostByDayMode"},"time_start":{"name":"time_start","type":"long[Timestamp]"},"time_end":{"name":"time_end","optional":true,"type":"Long[Timestamp]"},"running_total":{"name":"running_total","optional":true,"flag":"o","type":"boolean"},"allowedWarStatus":{"name":"allowedWarStatus","optional":true,"flag":"s","type":"Set\u003cWarStatus\u003e"},"allowedWarTypes":{"name":"allowedWarTypes","optional":true,"flag":"w","type":"Set\u003cWarType\u003e"},"allowedAttackTypes":{"name":"allowedAttackTypes","optional":true,"flag":"a","type":"Set\u003cAttackType\u003e"},"allowedVictoryTypes":{"name":"allowedVictoryTypes","optional":true,"flag":"v","type":"Set\u003cSuccessType\u003e"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Get a line graph by day of the war stats between two coalitions`,
+        false
+    )
+};
+
 export const MILITARIZATIONTIME: CommonEndpoint<ApiTypes.WebGraph, {alliance?: string, start_time?: string, end_time?: string}, {alliance?: string, start_time?: string, end_time?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
         "militarizationtime",
@@ -900,44 +886,16 @@ export const MILITARIZATIONTIME: CommonEndpoint<ApiTypes.WebGraph, {alliance?: s
     )
 };
 
-export const CITYTIERGRAPH: CommonEndpoint<ApiTypes.WebGraph, {coalition1?: string, coalition2?: string, includeInactives?: string, barGraph?: string, includeApplicants?: string, snapshotDate?: string}, {coalition1?: string, coalition2?: string, includeInactives?: string, barGraph?: string, includeApplicants?: string, snapshotDate?: string}> = {
+export const ALLIANCEMETRICAB: CommonEndpoint<ApiTypes.WebGraph, {metric?: string, coalition1?: string, coalition2?: string, start?: string, end?: string}, {metric?: string, coalition1?: string, coalition2?: string, start?: string, end?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "citytiergraph",
-        "cityTierGraph",
-        {"coalition1":{"name":"coalition1","type":"Set\u003cDBNation\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBNation\u003e"},"includeInactives":{"name":"includeInactives","optional":true,"flag":"i","type":"boolean"},"barGraph":{"name":"barGraph","optional":true,"flag":"b","type":"boolean"},"includeApplicants":{"name":"includeApplicants","optional":true,"flag":"a","type":"boolean"},"snapshotDate":{"name":"snapshotDate","optional":true,"flag":"s","type":"Long[Timestamp]"}},
+        "alliancemetricab",
+        "allianceMetricAB",
+        {"metric":{"name":"metric","type":"AllianceMetric"},"coalition1":{"name":"coalition1","type":"Set\u003cDBAlliance\u003e"},"coalition2":{"name":"coalition2","type":"Set\u003cDBAlliance\u003e"},"start":{"name":"start","desc":"Date to start from","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"}},
         (data: unknown) => data as ApiTypes.WebGraph,
         2592000,
         'None',
         "WebGraph",
-        `Generate a bar char comparing the nation at each city count (tiering) between two coalitions`,
-        false
-    )
-};
-
-export const COMPARESTOCKPILEVALUEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {stockpile1?: string, stockpile2?: string, numDays?: string}, {stockpile1?: string, stockpile2?: string, numDays?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "comparestockpilevaluebyday",
-        "compareStockpileValueByDay",
-        {"stockpile1":{"name":"stockpile1","type":"Map\u003cResourceType,Double\u003e"},"stockpile2":{"name":"stockpile2","type":"Map\u003cResourceType,Double\u003e"},"numDays":{"name":"numDays","type":"int","min":1.0,"max":3000.0}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Generate a graph comparing market values of two resource amounts by day`,
-        false
-    )
-};
-
-export const WARSCOSTRANKINGBYDAY: CommonEndpoint<ApiTypes.WebGraph, {type?: string, mode?: string, time_start?: string, time_end?: string, coalition1?: string, coalition2?: string, coalition3?: string, coalition4?: string, coalition5?: string, coalition6?: string, coalition7?: string, coalition8?: string, coalition9?: string, coalition10?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}, {type?: string, mode?: string, time_start?: string, time_end?: string, coalition1?: string, coalition2?: string, coalition3?: string, coalition4?: string, coalition5?: string, coalition6?: string, coalition7?: string, coalition8?: string, coalition9?: string, coalition10?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
-        "warscostrankingbyday",
-        "warsCostRankingByDay",
-        {"type":{"name":"type","type":"WarCostByDayMode"},"mode":{"name":"mode","type":"WarCostMode"},"time_start":{"name":"time_start","type":"long[Timestamp]"},"time_end":{"name":"time_end","optional":true,"type":"Long[Timestamp]"},"coalition1":{"name":"coalition1","optional":true,"flag":"c1","type":"Set\u003cNationOrAlliance\u003e"},"coalition2":{"name":"coalition2","optional":true,"flag":"c2","type":"Set\u003cNationOrAlliance\u003e"},"coalition3":{"name":"coalition3","optional":true,"flag":"c3","type":"Set\u003cNationOrAlliance\u003e"},"coalition4":{"name":"coalition4","optional":true,"flag":"c4","type":"Set\u003cNationOrAlliance\u003e"},"coalition5":{"name":"coalition5","optional":true,"flag":"c5","type":"Set\u003cNationOrAlliance\u003e"},"coalition6":{"name":"coalition6","optional":true,"flag":"c6","type":"Set\u003cNationOrAlliance\u003e"},"coalition7":{"name":"coalition7","optional":true,"flag":"c7","type":"Set\u003cNationOrAlliance\u003e"},"coalition8":{"name":"coalition8","optional":true,"flag":"c8","type":"Set\u003cNationOrAlliance\u003e"},"coalition9":{"name":"coalition9","optional":true,"flag":"c9","type":"Set\u003cNationOrAlliance\u003e"},"coalition10":{"name":"coalition10","optional":true,"flag":"c10","type":"Set\u003cNationOrAlliance\u003e"},"running_total":{"name":"running_total","optional":true,"flag":"o","type":"boolean"},"allowedWarStatus":{"name":"allowedWarStatus","optional":true,"flag":"s","type":"Set\u003cWarStatus\u003e"},"allowedWarTypes":{"name":"allowedWarTypes","optional":true,"flag":"w","type":"Set\u003cWarType\u003e"},"allowedAttackTypes":{"name":"allowedAttackTypes","optional":true,"flag":"a","type":"Set\u003cAttackType\u003e"},"allowedVictoryTypes":{"name":"allowedVictoryTypes","optional":true,"flag":"v","type":"Set\u003cSuccessType\u003e"}},
-        (data: unknown) => data as ApiTypes.WebGraph,
-        2592000,
-        'None',
-        "WebGraph",
-        `Graph of cost by day of each coalitions wars vs everyone`,
+        `Graph an alliance metric over time for two coalitions`,
         false
     )
 };
@@ -966,6 +924,34 @@ export const ALLIANCEMETRICBYTURN: CommonEndpoint<ApiTypes.WebGraph, {metric?: s
         'None',
         "WebGraph",
         `Graph the metric over time for a coalition`,
+        false
+    )
+};
+
+export const WARSCOSTRANKINGBYDAY: CommonEndpoint<ApiTypes.WebGraph, {type?: string, mode?: string, time_start?: string, time_end?: string, coalition1?: string, coalition2?: string, coalition3?: string, coalition4?: string, coalition5?: string, coalition6?: string, coalition7?: string, coalition8?: string, coalition9?: string, coalition10?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}, {type?: string, mode?: string, time_start?: string, time_end?: string, coalition1?: string, coalition2?: string, coalition3?: string, coalition4?: string, coalition5?: string, coalition6?: string, coalition7?: string, coalition8?: string, coalition9?: string, coalition10?: string, running_total?: string, allowedWarStatus?: string, allowedWarTypes?: string, allowedAttackTypes?: string, allowedVictoryTypes?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "warscostrankingbyday",
+        "warsCostRankingByDay",
+        {"type":{"name":"type","type":"WarCostByDayMode"},"mode":{"name":"mode","type":"WarCostMode"},"time_start":{"name":"time_start","type":"long[Timestamp]"},"time_end":{"name":"time_end","optional":true,"type":"Long[Timestamp]"},"coalition1":{"name":"coalition1","optional":true,"flag":"c1","type":"Set\u003cNationOrAlliance\u003e"},"coalition2":{"name":"coalition2","optional":true,"flag":"c2","type":"Set\u003cNationOrAlliance\u003e"},"coalition3":{"name":"coalition3","optional":true,"flag":"c3","type":"Set\u003cNationOrAlliance\u003e"},"coalition4":{"name":"coalition4","optional":true,"flag":"c4","type":"Set\u003cNationOrAlliance\u003e"},"coalition5":{"name":"coalition5","optional":true,"flag":"c5","type":"Set\u003cNationOrAlliance\u003e"},"coalition6":{"name":"coalition6","optional":true,"flag":"c6","type":"Set\u003cNationOrAlliance\u003e"},"coalition7":{"name":"coalition7","optional":true,"flag":"c7","type":"Set\u003cNationOrAlliance\u003e"},"coalition8":{"name":"coalition8","optional":true,"flag":"c8","type":"Set\u003cNationOrAlliance\u003e"},"coalition9":{"name":"coalition9","optional":true,"flag":"c9","type":"Set\u003cNationOrAlliance\u003e"},"coalition10":{"name":"coalition10","optional":true,"flag":"c10","type":"Set\u003cNationOrAlliance\u003e"},"running_total":{"name":"running_total","optional":true,"flag":"o","type":"boolean"},"allowedWarStatus":{"name":"allowedWarStatus","optional":true,"flag":"s","type":"Set\u003cWarStatus\u003e"},"allowedWarTypes":{"name":"allowedWarTypes","optional":true,"flag":"w","type":"Set\u003cWarType\u003e"},"allowedAttackTypes":{"name":"allowedAttackTypes","optional":true,"flag":"a","type":"Set\u003cAttackType\u003e"},"allowedVictoryTypes":{"name":"allowedVictoryTypes","optional":true,"flag":"v","type":"Set\u003cSuccessType\u003e"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Graph of cost by day of each coalitions wars vs everyone`,
+        false
+    )
+};
+
+export const COMPARESTOCKPILEVALUEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {stockpile1?: string, stockpile2?: string, numDays?: string}, {stockpile1?: string, stockpile2?: string, numDays?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "comparestockpilevaluebyday",
+        "compareStockpileValueByDay",
+        {"stockpile1":{"name":"stockpile1","type":"Map\u003cResourceType,Double\u003e"},"stockpile2":{"name":"stockpile2","type":"Map\u003cResourceType,Double\u003e"},"numDays":{"name":"numDays","type":"int","min":1.0,"max":3000.0}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Generate a graph comparing market values of two resource amounts by day`,
         false
     )
 };
@@ -999,6 +985,20 @@ Defaults`,
     )
 };
 
+export const TRADEPRICEBYDAY: CommonEndpoint<ApiTypes.WebGraph, {resources?: string, numDays?: string}, {resources?: string, numDays?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
+        "tradepricebyday",
+        "tradePriceByDay",
+        {"resources":{"name":"resources","type":"Set\u003cResourceType\u003e"},"numDays":{"name":"numDays","type":"int"}},
+        (data: unknown) => data as ApiTypes.WebGraph,
+        2592000,
+        'None',
+        "WebGraph",
+        `Generate a graph of average buy and sell trade price by day`,
+        false
+    )
+};
+
 export const METRICBYGROUP: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string, nations?: string, groupBy?: string, includeInactives?: string, includeApplicants?: string, total?: string, snapshotDate?: string}, {metrics?: string, nations?: string, groupBy?: string, includeInactives?: string, includeApplicants?: string, total?: string, snapshotDate?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebGraph>(
         "metricbygroup",
@@ -1013,72 +1013,30 @@ export const METRICBYGROUP: CommonEndpoint<ApiTypes.WebGraph, {metrics?: string,
     )
 };
 
-export const WARSTATUSRANKINGBYALLIANCE: CommonEndpoint<ApiTypes.WebRankingResult, {attackers?: string, defenders?: string, time?: string}, {attackers?: string, defenders?: string, time?: string}> = {
+export const RECRUITMENTRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {cutoff?: string, topX?: string}, {cutoff?: string, topX?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
-        "warstatusrankingbyalliance",
-        "warStatusRankingByAlliance",
-        {"attackers":{"name":"attackers","type":"Set\u003cDBNation\u003e"},"defenders":{"name":"defenders","type":"Set\u003cDBNation\u003e"},"time":{"name":"time","desc":"Date to start from","type":"long[Timestamp]"}},
+        "recruitmentranking",
+        "recruitmentRanking",
+        {"cutoff":{"name":"cutoff","desc":"Date to start from","type":"long[Timestamp]"},"topX":{"name":"topX","optional":true,"desc":"Top X alliances to show in the ranking","type":"int","def":"80","min":1.0,"max":150.0}},
         (data: unknown) => data as ApiTypes.WebRankingResult,
         2592000,
         'None',
         "WebRankingResult",
-        `Generate ranking of war status by Alliance`,
+        `Rank alliances by their new members over a timeframe`,
         false
     )
 };
 
-export const ALLIANCEMETRICDELTARANKING: CommonEndpoint<ApiTypes.WebRankingResult, {alliances?: string, metric?: string, timeStart?: string, timeEnd?: string, reverseOrder?: string, highlight?: string}, {alliances?: string, metric?: string, timeStart?: string, timeEnd?: string, reverseOrder?: string, highlight?: string}> = {
+export const PRODUCERRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {resources?: string, nationList?: string, ignoreMilitaryUpkeep?: string, ignoreTradeBonus?: string, ignoreNationBonus?: string, includeNegative?: string, includeInactive?: string, listByNation?: string, listAverage?: string, snapshotDate?: string, highlight?: string}, {resources?: string, nationList?: string, ignoreMilitaryUpkeep?: string, ignoreTradeBonus?: string, ignoreNationBonus?: string, includeNegative?: string, includeInactive?: string, listByNation?: string, listAverage?: string, snapshotDate?: string, highlight?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
-        "alliancemetricdeltaranking",
-        "allianceMetricDeltaRanking",
-        {"alliances":{"name":"alliances","optional":true,"type":"Set\u003cDBAlliance\u003e"},"metric":{"name":"metric","type":"AllianceMetric"},"timeStart":{"name":"timeStart","type":"long[Timestamp]"},"timeEnd":{"name":"timeEnd","type":"long[Timestamp]"},"reverseOrder":{"name":"reverseOrder","optional":true,"flag":"r","type":"boolean"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
+        "producerranking",
+        "producerRanking",
+        {"resources":{"name":"resources","desc":"The resources to rank production of","type":"Set\u003cResourceType\u003e"},"nationList":{"name":"nationList","optional":true,"desc":"Nations to include in the ranking","type":"Set\u003cDBNation\u003e"},"ignoreMilitaryUpkeep":{"name":"ignoreMilitaryUpkeep","optional":true,"flag":"m","desc":"Exclude military unit upkeep","type":"boolean"},"ignoreTradeBonus":{"name":"ignoreTradeBonus","optional":true,"flag":"t","desc":"Exclude color trade bloc bonus","type":"boolean"},"ignoreNationBonus":{"name":"ignoreNationBonus","optional":true,"flag":"b","desc":"Exclude the new nation bonus","type":"boolean"},"includeNegative":{"name":"includeNegative","optional":true,"flag":"n","desc":"Include negative resource revenue","type":"boolean"},"includeInactive":{"name":"includeInactive","optional":true,"flag":"i","desc":"Include inactive nations (2 days)","type":"boolean"},"listByNation":{"name":"listByNation","optional":true,"flag":"a","desc":"Rank by nation instead of alliances","type":"boolean"},"listAverage":{"name":"listAverage","optional":true,"flag":"s","desc":"Rank by average per nation instead of total","type":"boolean"},"snapshotDate":{"name":"snapshotDate","optional":true,"flag":"d","desc":"The date to use for the snapshot","type":"Long[Timestamp]"},"highlight":{"name":"highlight","optional":true,"flag":"h","desc":"Highlight specific entries in the result","type":"Set\u003cNationOrAlliance\u003e"}},
         (data: unknown) => data as ApiTypes.WebRankingResult,
         2592000,
         'None',
         "WebRankingResult",
-        `Rank alliances by a metric over a specified time period`,
-        false
-    )
-};
-
-export const ALLIANCEMETRICRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {metric?: string, alliances?: string, reverseOrder?: string, highlight?: string}, {metric?: string, alliances?: string, reverseOrder?: string, highlight?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
-        "alliancemetricranking",
-        "allianceMetricRanking",
-        {"metric":{"name":"metric","type":"AllianceMetric"},"alliances":{"name":"alliances","optional":true,"type":"Set\u003cDBAlliance\u003e"},"reverseOrder":{"name":"reverseOrder","optional":true,"flag":"r","type":"boolean"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
-        (data: unknown) => data as ApiTypes.WebRankingResult,
-        2592000,
-        'None',
-        "WebRankingResult",
-        `Rank alliances by a metric`,
-        false
-    )
-};
-
-export const WARSTATUSRANKINGBYNATION: CommonEndpoint<ApiTypes.WebRankingResult, {attackers?: string, defenders?: string, time?: string}, {attackers?: string, defenders?: string, time?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
-        "warstatusrankingbynation",
-        "warStatusRankingByNation",
-        {"attackers":{"name":"attackers","type":"Set\u003cDBNation\u003e"},"defenders":{"name":"defenders","type":"Set\u003cDBNation\u003e"},"time":{"name":"time","desc":"Date to start from","type":"long[Timestamp]"}},
-        (data: unknown) => data as ApiTypes.WebRankingResult,
-        2592000,
-        'None',
-        "WebRankingResult",
-        `Generate ranking of war status by Nation`,
-        false
-    )
-};
-
-export const ALLIANCELOOTRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {time?: string, showTotal?: string, minScore?: string, maxScore?: string, highlight?: string}, {time?: string, showTotal?: string, minScore?: string, maxScore?: string, highlight?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
-        "alliancelootranking",
-        "allianceLootRanking",
-        {"time":{"name":"time","type":"long[Timestamp]"},"showTotal":{"name":"showTotal","optional":true,"flag":"t","desc":"Display the estimated bank size instead of per score","type":"boolean"},"minScore":{"name":"minScore","optional":true,"flag":"min","desc":"Ignore alliances without nations above a certain score","type":"Double"},"maxScore":{"name":"maxScore","optional":true,"flag":"max","desc":"Ignore alliances without nations below a certain score","type":"Double"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
-        (data: unknown) => data as ApiTypes.WebRankingResult,
-        2592000,
-        'None',
-        "WebRankingResult",
-        `Get the largest alliance bank loot per score`,
+        `Get a ranking of alliances or nations by their net resource production`,
         false
     )
 };
@@ -1097,16 +1055,114 @@ export const ALLIANCEATTRIBUTERANKING: CommonEndpoint<ApiTypes.WebRankingResult,
     )
 };
 
-export const TAX_EXPENSE: CommonEndpoint<ApiTypes.TaxExpenses, {start?: string, end?: string, nationList?: string, dontRequireGrant?: string, dontRequireTagged?: string, dontRequireExpiry?: string, includeDeposits?: string}, {start?: string, end?: string, nationList?: string, dontRequireGrant?: string, dontRequireTagged?: string, dontRequireExpiry?: string, includeDeposits?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.TaxExpenses>(
-        "tax_expense",
-        "tax_expense",
-        {"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"},"nationList":{"name":"nationList","optional":true,"flag":"n","type":"Set\u003cDBNation\u003e"},"dontRequireGrant":{"name":"dontRequireGrant","optional":true,"flag":"g","type":"boolean"},"dontRequireTagged":{"name":"dontRequireTagged","optional":true,"flag":"t","type":"boolean"},"dontRequireExpiry":{"name":"dontRequireExpiry","optional":true,"flag":"e","type":"boolean"},"includeDeposits":{"name":"includeDeposits","optional":true,"flag":"d","type":"boolean"}},
-        (data: unknown) => data as ApiTypes.TaxExpenses,
+export const ALLIANCEMETRICRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {metric?: string, alliances?: string, reverseOrder?: string, highlight?: string}, {metric?: string, alliances?: string, reverseOrder?: string, highlight?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "alliancemetricranking",
+        "allianceMetricRanking",
+        {"metric":{"name":"metric","type":"AllianceMetric"},"alliances":{"name":"alliances","optional":true,"type":"Set\u003cDBAlliance\u003e"},"reverseOrder":{"name":"reverseOrder","optional":true,"flag":"r","type":"boolean"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
         2592000,
         'None',
-        "TaxExpenses",
-        `Show cumulative tax expenses over a period by nation/bracket`,
+        "WebRankingResult",
+        `Rank alliances by a metric`,
+        false
+    )
+};
+
+export const ALLIANCELOOTRANKING: CommonEndpoint<ApiTypes.WebRankingResult, {time?: string, showTotal?: string, minScore?: string, maxScore?: string, highlight?: string}, {time?: string, showTotal?: string, minScore?: string, maxScore?: string, highlight?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "alliancelootranking",
+        "allianceLootRanking",
+        {"time":{"name":"time","type":"long[Timestamp]"},"showTotal":{"name":"showTotal","optional":true,"flag":"t","desc":"Display the estimated bank size instead of per score","type":"boolean"},"minScore":{"name":"minScore","optional":true,"flag":"min","desc":"Ignore alliances without nations above a certain score","type":"Double"},"maxScore":{"name":"maxScore","optional":true,"flag":"max","desc":"Ignore alliances without nations below a certain score","type":"Double"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
+        2592000,
+        'None',
+        "WebRankingResult",
+        `Get the largest alliance bank loot per score`,
+        false
+    )
+};
+
+export const WARSTATUSRANKINGBYALLIANCE: CommonEndpoint<ApiTypes.WebRankingResult, {attackers?: string, defenders?: string, time?: string}, {attackers?: string, defenders?: string, time?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "warstatusrankingbyalliance",
+        "warStatusRankingByAlliance",
+        {"attackers":{"name":"attackers","type":"Set\u003cDBNation\u003e"},"defenders":{"name":"defenders","type":"Set\u003cDBNation\u003e"},"time":{"name":"time","desc":"Date to start from","type":"long[Timestamp]"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
+        2592000,
+        'None',
+        "WebRankingResult",
+        `Generate ranking of war status by Alliance`,
+        false
+    )
+};
+
+export const NATIONATTRIBUTERANKING: CommonEndpoint<ApiTypes.WebRankingResult, {nations?: string, attribute?: string, groupByAlliance?: string, reverseOrder?: string, snapshotDate?: string, total?: string, title?: string}, {nations?: string, attribute?: string, groupByAlliance?: string, reverseOrder?: string, snapshotDate?: string, total?: string, title?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "nationattributeranking",
+        "nationAttributeRanking",
+        {"nations":{"name":"nations","type":"Set\u003cDBNation\u003e"},"attribute":{"name":"attribute","type":"TypedFunction\u003cDBNation,Double\u003e"},"groupByAlliance":{"name":"groupByAlliance","optional":true,"flag":"a","type":"boolean"},"reverseOrder":{"name":"reverseOrder","optional":true,"flag":"r","type":"boolean"},"snapshotDate":{"name":"snapshotDate","optional":true,"flag":"s","type":"Long[Timestamp]"},"total":{"name":"total","optional":true,"flag":"t","desc":"Total value instead of average per nation","type":"boolean"},"title":{"name":"title","optional":true,"flag":"n","type":"String"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
+        2592000,
+        'None',
+        "WebRankingResult",
+        `Rank nations by an attribute`,
+        false
+    )
+};
+
+export const ALLIANCEMETRICDELTARANKING: CommonEndpoint<ApiTypes.WebRankingResult, {alliances?: string, metric?: string, timeStart?: string, timeEnd?: string, reverseOrder?: string, highlight?: string}, {alliances?: string, metric?: string, timeStart?: string, timeEnd?: string, reverseOrder?: string, highlight?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "alliancemetricdeltaranking",
+        "allianceMetricDeltaRanking",
+        {"alliances":{"name":"alliances","optional":true,"type":"Set\u003cDBAlliance\u003e"},"metric":{"name":"metric","type":"AllianceMetric"},"timeStart":{"name":"timeStart","type":"long[Timestamp]"},"timeEnd":{"name":"timeEnd","type":"long[Timestamp]"},"reverseOrder":{"name":"reverseOrder","optional":true,"flag":"r","type":"boolean"},"highlight":{"name":"highlight","optional":true,"flag":"h","type":"Set\u003cDBAlliance\u003e"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
+        2592000,
+        'None',
+        "WebRankingResult",
+        `Rank alliances by a metric over a specified time period`,
+        false
+    )
+};
+
+export const WARSTATUSRANKINGBYNATION: CommonEndpoint<ApiTypes.WebRankingResult, {attackers?: string, defenders?: string, time?: string}, {attackers?: string, defenders?: string, time?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebRankingResult>(
+        "warstatusrankingbynation",
+        "warStatusRankingByNation",
+        {"attackers":{"name":"attackers","type":"Set\u003cDBNation\u003e"},"defenders":{"name":"defenders","type":"Set\u003cDBNation\u003e"},"time":{"name":"time","desc":"Date to start from","type":"long[Timestamp]"}},
+        (data: unknown) => data as ApiTypes.WebRankingResult,
+        2592000,
+        'None',
+        "WebRankingResult",
+        `Generate ranking of war status by Nation`,
+        false
+    )
+};
+
+export const TAX_EXPENSE_BY_TIME_RESOURCES: CommonEndpoint<ApiTypes.TaxExpenseTimeResources, {datasetId?: string}, {datasetId?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.TaxExpenseTimeResources>(
+        "tax_expense_by_time_resources",
+        "tax_expense_by_time_resources",
+        {"datasetId":{"name":"datasetId","type":"int"}},
+        (data: unknown) => data as ApiTypes.TaxExpenseTimeResources,
+        2592000,
+        'None',
+        "TaxExpenseTimeResources",
+        `Get total tax expense resource series for a cached by-time dataset`,
+        false
+    )
+};
+
+export const TAX_EXPENSE_BY_TIME_BRACKET: CommonEndpoint<ApiTypes.TaxExpenseTimeBracket, {datasetId?: string, taxId?: string}, {datasetId?: string, taxId?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.TaxExpenseTimeBracket>(
+        "tax_expense_by_time_bracket",
+        "tax_expense_by_time_bracket",
+        {"datasetId":{"name":"datasetId","type":"int"},"taxId":{"name":"taxId","type":"int"}},
+        (data: unknown) => data as ApiTypes.TaxExpenseTimeBracket,
+        2592000,
+        'None',
+        "TaxExpenseTimeBracket",
+        `Get a cached by-time chart series for a single tax expense bracket`,
         false
     )
 };
@@ -1121,6 +1177,20 @@ export const TAX_EXPENSE_NATION: CommonEndpoint<ApiTypes.TaxExpenseNation, {data
         'None',
         "TaxExpenseNation",
         `Get merged detail and transaction data for a cached tax expense nation`,
+        false
+    )
+};
+
+export const TAX_EXPENSE: CommonEndpoint<ApiTypes.TaxExpenses, {start?: string, end?: string, nationList?: string, dontRequireGrant?: string, dontRequireTagged?: string, dontRequireExpiry?: string, includeDeposits?: string}, {start?: string, end?: string, nationList?: string, dontRequireGrant?: string, dontRequireTagged?: string, dontRequireExpiry?: string, includeDeposits?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.TaxExpenses>(
+        "tax_expense",
+        "tax_expense",
+        {"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"},"nationList":{"name":"nationList","optional":true,"flag":"n","type":"Set\u003cDBNation\u003e"},"dontRequireGrant":{"name":"dontRequireGrant","optional":true,"flag":"g","type":"boolean"},"dontRequireTagged":{"name":"dontRequireTagged","optional":true,"flag":"t","type":"boolean"},"dontRequireExpiry":{"name":"dontRequireExpiry","optional":true,"flag":"e","type":"boolean"},"includeDeposits":{"name":"includeDeposits","optional":true,"flag":"d","type":"boolean"}},
+        (data: unknown) => data as ApiTypes.TaxExpenses,
+        2592000,
+        'None',
+        "TaxExpenses",
+        `Show cumulative tax expenses over a period by nation/bracket`,
         false
     )
 };
@@ -1153,34 +1223,6 @@ export const TAX_EXPENSE_BRACKET_ROWS: CommonEndpoint<ApiTypes.TaxExpenseBracket
     )
 };
 
-export const TAX_EXPENSE_BY_TIME_BRACKET: CommonEndpoint<ApiTypes.TaxExpenseTimeBracket, {datasetId?: string, taxId?: string}, {datasetId?: string, taxId?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.TaxExpenseTimeBracket>(
-        "tax_expense_by_time_bracket",
-        "tax_expense_by_time_bracket",
-        {"datasetId":{"name":"datasetId","type":"int"},"taxId":{"name":"taxId","type":"int"}},
-        (data: unknown) => data as ApiTypes.TaxExpenseTimeBracket,
-        2592000,
-        'None',
-        "TaxExpenseTimeBracket",
-        `Get a cached by-time chart series for a single tax expense bracket`,
-        false
-    )
-};
-
-export const TAX_EXPENSE_BY_TIME_RESOURCES: CommonEndpoint<ApiTypes.TaxExpenseTimeResources, {datasetId?: string}, {datasetId?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.TaxExpenseTimeResources>(
-        "tax_expense_by_time_resources",
-        "tax_expense_by_time_resources",
-        {"datasetId":{"name":"datasetId","type":"int"}},
-        (data: unknown) => data as ApiTypes.TaxExpenseTimeResources,
-        2592000,
-        'None',
-        "TaxExpenseTimeResources",
-        `Get total tax expense resource series for a cached by-time dataset`,
-        false
-    )
-};
-
 export const LIST_COALITIONS: CommonEndpoint<ApiTypes.WebCoalitions, {filter?: string, ignoreDeleted?: string}, {filter?: string, ignoreDeleted?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebCoalitions>(
         "list_coalitions",
@@ -1192,6 +1234,20 @@ export const LIST_COALITIONS: CommonEndpoint<ApiTypes.WebCoalitions, {filter?: s
         "WebCoalitions",
         `List the bot coalitions`,
         false
+    )
+};
+
+export const ADD_CITY_ROLE: CommonEndpoint<ApiTypes.WebCityAutoRole, {range?: string}, {range?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebCityAutoRole>(
+        "add_city_role",
+        "add_city_role",
+        {"range":{"name":"range","type":"CityRanges"}},
+        (data: unknown) => data as ApiTypes.WebCityAutoRole,
+        2592000,
+        'None',
+        "WebCityAutoRole",
+        `Create or return the city autorole role`,
+        true
     )
 };
 
@@ -1234,20 +1290,6 @@ export const LIST_ROLE_ALIASES: CommonEndpoint<ApiTypes.WebRoleAliases, {roles_f
         "WebRoleAliases",
         `List the bot role aliases`,
         false
-    )
-};
-
-export const ADD_CITY_ROLE: CommonEndpoint<ApiTypes.WebCityAutoRole, {range?: string}, {range?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebCityAutoRole>(
-        "add_city_role",
-        "add_city_role",
-        {"range":{"name":"range","type":"CityRanges"}},
-        (data: unknown) => data as ApiTypes.WebCityAutoRole,
-        2592000,
-        'None',
-        "WebCityAutoRole",
-        `Create or return the city autorole role`,
-        true
     )
 };
 
@@ -1307,20 +1349,6 @@ export const LIST_AUTOROLE_ROLES: CommonEndpoint<ApiTypes.WebAutoRoleRoles, Reco
     )
 };
 
-export const MULTI_BUSTER: CommonEndpoint<ApiTypes.MultiResult, {nation?: string, forceUpdate?: string}, {nation?: string, forceUpdate?: string}> = {
-    endpoint: new ApiEndpoint<ApiTypes.MultiResult>(
-        "multi_buster",
-        "multi_buster",
-        {"nation":{"name":"nation","type":"DBNation"},"forceUpdate":{"name":"forceUpdate","optional":true,"type":"Boolean"}},
-        (data: unknown) => data as ApiTypes.MultiResult,
-        2592000,
-        'None',
-        "MultiResult",
-        `Get multi-buster data for a nation, updating if outdated`,
-        false
-    )
-};
-
 export const MULTI_V2: CommonEndpoint<ApiTypes.AdvMultiReport, {nation?: string, forceUpdate?: string}, {nation?: string, forceUpdate?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.AdvMultiReport>(
         "multi_v2",
@@ -1335,16 +1363,16 @@ export const MULTI_V2: CommonEndpoint<ApiTypes.AdvMultiReport, {nation?: string,
     )
 };
 
-export const CURRENT_TREATIES: CommonEndpoint<ApiTypes.WebCurrentTreaties, Record<string, never>, Record<string, never>> = {
-    endpoint: new ApiEndpoint<ApiTypes.WebCurrentTreaties>(
-        "current_treaties",
-        "current_treaties",
-        {},
-        (data: unknown) => data as ApiTypes.WebCurrentTreaties,
+export const MULTI_BUSTER: CommonEndpoint<ApiTypes.MultiResult, {nation?: string, forceUpdate?: string}, {nation?: string, forceUpdate?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.MultiResult>(
+        "multi_buster",
+        "multi_buster",
+        {"nation":{"name":"nation","type":"DBNation"},"forceUpdate":{"name":"forceUpdate","optional":true,"type":"Boolean"}},
+        (data: unknown) => data as ApiTypes.MultiResult,
         2592000,
         'None',
-        "WebCurrentTreaties",
-        `Get all current active treaties`,
+        "MultiResult",
+        `Get multi-buster data for a nation, updating if outdated`,
         false
     )
 };
@@ -1363,4 +1391,18 @@ export const TREATY_CHANGES: CommonEndpoint<ApiTypes.WebTreatyChanges, {start?: 
     )
 };
 
-export const ENDPOINTS = [ADD_ALLIANCE_ROLE, ADD_CITY_ROLE, ADD_TAX_ROLE, ALLIANCEATTRIBUTERANKING, ALLIANCELOOTRANKING, ALLIANCEMETRICAB, ALLIANCEMETRICBYTURN, ALLIANCEMETRICDELTARANKING, ALLIANCEMETRICRANKING, ALLIANCESDATABYDAY, ALLIANCESTATS, ANNOUNCEMENTS, ANNOUNCEMENT_TITLES, AUTOROLE, AUTOROLEALL, BALANCE, BANK_ACCESS, BOUNTY, CITYTIERGRAPH, COMMAND, COMPARESTATS, COMPARESTOCKPILEVALUEBYDAY, COMPARETIERDELTAGRAPH, COMPARETIERSTATS, CONFLICTALLIANCES, CONFLICTPOSTS, CURRENT_TREATIES, DAMAGE, GLOBALSTATS, GLOBALTIERSTATS, INPUT_OPTIONS, LIST_AUTOROLE_ROLES, LIST_COALITIONS, LIST_ROLE_ALIASES, LOCUTUS_TASK, LOCUTUS_TASKS, LOGIN_MAIL, LOGOUT, MARK_ALL_READ, METRICBYGROUP, METRIC_COMPARE_BY_TURN, MILITARIZATIONTIME, MULTI_BUSTER, MULTI_V2, MY_AUDITS, MY_WARS, NTHBEIGELOOTBYSCORERANGE, ORBISSTATBYDAY, PERMISSION, QUERY, RADIATIONBYTURN, RAID, READ_ANNOUNCEMENT, RECORDS, REGISTER, REMOVEVIRTUALCONFLICT, REMOVE_ALLIANCE_ROLE, REMOVE_CITY_ROLE, REMOVE_TAX_ROLE, SCORETIERGRAPH, SESSION, SETTINGS_VALIDATION_CHEAPNESS, SETTINGS_VALIDATION_ERRORS, SET_GUILD, SET_OAUTH_CODE, SET_TOKEN, SPYTIERGRAPH, STRENGTHTIERGRAPH, TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES, TAX_EXPENSE_NATION, TRADEMARGINBYDAY, TRADEPRICEBYDAY, TRADEPRICEBYDAYJSON, TRADETOTALBYDAY, TRADEVOLUMEBYDAY, TREASURE, TREATY_CHANGES, UNPROTECTED, UNREAD_ANNOUNCEMENT, UNREAD_COUNT, UNREGISTER, UNSET_GUILD, VIEW_ANNOUNCEMENT, VIRTUALCONFLICTINFO, VIRTUALCONFLICTS, WAR, WARATTACKSBYDAY, WARCOSTSBYDAY, WARSCOSTRANKINGBYDAY, WARSTATUSRANKINGBYALLIANCE, WARSTATUSRANKINGBYNATION, WITHDRAW];
+export const CURRENT_TREATIES: CommonEndpoint<ApiTypes.WebCurrentTreaties, Record<string, never>, Record<string, never>> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebCurrentTreaties>(
+        "current_treaties",
+        "current_treaties",
+        {},
+        (data: unknown) => data as ApiTypes.WebCurrentTreaties,
+        2592000,
+        'None',
+        "WebCurrentTreaties",
+        `Get all current active treaties`,
+        false
+    )
+};
+
+export const ENDPOINTS = [ADD_ALLIANCE_ROLE, ADD_CITY_ROLE, ADD_TAX_ROLE, ALLIANCEATTRIBUTERANKING, ALLIANCELOOTRANKING, ALLIANCEMETRICAB, ALLIANCEMETRICBYTURN, ALLIANCEMETRICDELTARANKING, ALLIANCEMETRICRANKING, ALLIANCESDATABYDAY, ALLIANCESTATS, ANNOUNCEMENTS, ANNOUNCEMENT_TITLES, AUTOROLE, AUTOROLEALL, BALANCE, BANK_ACCESS, BOUNTY, CITYTIERGRAPH, COMMAND, COMPARESTATS, COMPARESTOCKPILEVALUEBYDAY, COMPARETIERDELTAGRAPH, COMPARETIERSTATS, CONFLICTALLIANCES, CONFLICTPOSTS, CURRENT_TREATIES, DAMAGE, GLOBALSTATS, GLOBALTIERSTATS, INPUT_OPTIONS, LIST_AUTOROLE_ROLES, LIST_COALITIONS, LIST_ROLE_ALIASES, LOCUTUS_TASK, LOCUTUS_TASKS, LOGIN_MAIL, LOGOUT, MARK_ALL_READ, METRICBYGROUP, METRIC_COMPARE_BY_TURN, MILITARIZATIONTIME, MULTI_BUSTER, MULTI_V2, MY_AUDITS, MY_WARS, NATIONATTRIBUTERANKING, NTHBEIGELOOTBYSCORERANGE, ORBISSTATBYDAY, PERMISSION, PRODUCERRANKING, QUERY, RADIATIONBYTURN, RAID, READ_ANNOUNCEMENT, RECORDS, RECRUITMENTRANKING, REGISTER, REMOVEVIRTUALCONFLICT, REMOVE_ALLIANCE_ROLE, REMOVE_CITY_ROLE, REMOVE_TAX_ROLE, SCORETIERGRAPH, SESSION, SETTINGS_VALIDATION_CHEAPNESS, SETTINGS_VALIDATION_ERRORS, SET_GUILD, SET_OAUTH_CODE, SET_TOKEN, SPYTIERGRAPH, STRENGTHTIERGRAPH, TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES, TAX_EXPENSE_NATION, TRADEMARGINBYDAY, TRADEPRICEBYDAY, TRADEPRICEBYDAYJSON, TRADETOTALBYDAY, TRADEVOLUMEBYDAY, TREASURE, TREATY_CHANGES, UNPROTECTED, UNREAD_ANNOUNCEMENT, UNREAD_COUNT, UNREGISTER, UNSET_GUILD, VIEW_ANNOUNCEMENT, VIRTUALCONFLICTINFO, VIRTUALCONFLICTS, WAR, WARATTACKSBYDAY, WARCOSTSBYDAY, WARSCOSTRANKINGBYDAY, WARSTATUSRANKINGBYALLIANCE, WARSTATUSRANKINGBYNATION, WITHDRAW];

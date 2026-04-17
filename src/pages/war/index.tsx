@@ -93,6 +93,7 @@ const WAR_OPTIONS = {
 const WAR_PAGE_CONFIG = {
     title: "War / Finder",
     basePath: "/war",
+    selectorDefault: "~enemies",
     emptyStateMessage: "Select a nation first to enable war searches.",
     options: WAR_OPTIONS,
 } satisfies WarFinderPageConfig;

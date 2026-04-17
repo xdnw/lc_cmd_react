@@ -3,6 +3,7 @@ import { matchPath } from "react-router-dom";
 
 import { CMD_BROWSER_SEARCH_PARAM_KEYS } from "@/components/cmd/cmdBrowserState";
 import { TAX_EXPENSE_ROUTE_SEARCH_PARAMS } from "@/pages/tax_expenses/taxExpensesState";
+import { WAR_FINDER_ROUTE_SEARCH_PARAMS } from "@/pages/war_finder/warFinderState";
 
 export type AppNavSection = "Home" | "Member" | "Economy" | "War" | "Stats" | "Server" | "Commands";
 export type AppRouteSearchParamInput = string | readonly string[] | null | undefined;
@@ -93,6 +94,11 @@ const RECENT_PAGE_CACHE_POLICY: RecentPageCachePolicy = {
 const COMMAND_BROWSER_PAGE_CACHE_POLICY: RecentPageCachePolicy = {
   mode: "recent",
   ignoredSearchParams: CMD_BROWSER_SEARCH_PARAM_KEYS,
+};
+
+const WAR_FINDER_PAGE_CACHE_POLICY: RecentPageCachePolicy = {
+  mode: "recent",
+  ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
 };
 
 function defineRoute(
@@ -658,9 +664,10 @@ export const routeConfigs: AppRouteConfig[] = [
     label: "War Finder",
     navigation: {
       sidebarLabel: "War Finder",
+      preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/war"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    cachePolicy: WAR_FINDER_PAGE_CACHE_POLICY,
     shell: {
       section: "War",
     },
@@ -670,9 +677,10 @@ export const routeConfigs: AppRouteConfig[] = [
     label: "Raid Finder",
     navigation: {
       sidebarLabel: "Raid Finder",
+      preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/raid"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    cachePolicy: WAR_FINDER_PAGE_CACHE_POLICY,
     shell: {
       section: "War",
     },
@@ -682,9 +690,10 @@ export const routeConfigs: AppRouteConfig[] = [
     label: "Damage Finder",
     navigation: {
       sidebarLabel: "Damage Finder",
+      preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/damage"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    cachePolicy: WAR_FINDER_PAGE_CACHE_POLICY,
     shell: {
       section: "War",
     },

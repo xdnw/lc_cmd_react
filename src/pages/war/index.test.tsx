@@ -1,3 +1,4 @@
+/* eslint-disable react/jsx-no-bind */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,27 @@ import { resolveKnownCommandInitialValues } from "@/components/cmd/commandInitia
 import WarSection from "./index";
 
 const prefetchQueryMock = vi.fn(() => Promise.resolve(undefined));
+const argInputMock = vi.fn(({
+  argName,
+  initialValue,
+  setOutputValue,
+}: {
+  argName: string;
+  initialValue: string;
+  setOutputValue: (name: string, value: string) => void;
+}) => {
+  function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
+    setOutputValue(argName, event.target.value);
+  }
+
+  return (
+    <input
+      aria-label={`war-finder-${argName}`}
+      value={initialValue}
+      onChange={handleChange}
+    />
+  );
+});
 const commandLauncherButtonMock = vi.fn(({
   commandPath,
   initialValues,
@@ -51,10 +73,15 @@ vi.mock("@/components/cmd/CommandLauncherButton", () => ({
   default: (props: Parameters<typeof commandLauncherButtonMock>[0]) => commandLauncherButtonMock(props),
 }));
 
+vi.mock("@/components/cmd/ArgInput", () => ({
+  default: (props: Parameters<typeof argInputMock>[0]) => argInputMock(props),
+}));
+
 function renderWarPage(initialEntry = "/war/demo-nation") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
+        <Route path="/war" element={<WarSection />} />
         <Route path="/war/:nation" element={<WarSection />} />
       </Routes>
     </MemoryRouter>,
@@ -71,6 +98,7 @@ function readButtonArgAliases(button: HTMLElement): Record<string, string> {
 
 describe("WarSection settings button", () => {
   beforeEach(() => {
+    argInputMock.mockClear();
     prefetchQueryMock.mockClear();
     commandLauncherButtonMock.mockClear();
   });
@@ -128,5 +156,53 @@ describe("WarSection settings button", () => {
       includeApps: "True",
     });
     expect(readButtonArgAliases(infraButton)).toEqual({});
+  });
+
+  it("injects selector query overrides into war target filters", async () => {
+    renderWarPage("/war/demo-nation?selector=*");
+
+    fireEvent.click(screen.getByRole("tab", { name: /beige/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open beige settings/i })).toBeTruthy();
+    });
+
+    const button = screen.getByRole("button", { name: /open beige settings/i });
+    expect(readButtonInitialValues(button)).toMatchObject({
+      targets: "*,#color=beige",
+      onlyEasy: "True",
+      includeInactives: "True",
+      includeApplicants: "True",
+    });
+  });
+
+  it("applies a selector preset in one click without resetting the active finder tab", async () => {
+    renderWarPage();
+
+    fireEvent.click(screen.getByRole("tab", { name: /beige/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open beige settings/i })).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText("war-finder-selector"), {
+      target: { value: "nation:Borg" },
+    });
+
+    const selectorPresetButton = screen.getByRole("button", { name: /^\*$/i });
+    fireEvent.mouseDown(selectorPresetButton, { button: 0 });
+    fireEvent.click(selectorPresetButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open beige settings/i })).toBeTruthy();
+    });
+
+    expect((screen.getByLabelText("war-finder-selector") as HTMLInputElement).value).toBe("*");
+    expect(readButtonInitialValues(screen.getByRole("button", { name: /open beige settings/i }))).toMatchObject({
+      targets: "*,#color=beige",
+      onlyEasy: "True",
+      includeInactives: "True",
+      includeApplicants: "True",
+    });
   });
 });

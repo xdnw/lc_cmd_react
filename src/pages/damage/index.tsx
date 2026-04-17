@@ -66,6 +66,7 @@ const DAMAGE_OPTIONS = {
 const DAMAGE_PAGE_CONFIG = {
     title: "War / Damage",
     basePath: "/damage",
+    selectorDefault: "~enemies",
     emptyStateMessage: "Select a nation first to enable damage searches.",
     options: DAMAGE_OPTIONS,
 } satisfies WarFinderPageConfig;

@@ -95,6 +95,7 @@ const RAID_OPTIONS = {
 const RAID_PAGE_CONFIG = {
     title: "War / Raiding",
     basePath: "/raid",
+    selectorDefault: "*",
     emptyStateMessage: "Select a nation first to enable raid searches.",
     options: RAID_OPTIONS,
 } satisfies WarFinderPageConfig;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import EndpointWrapper from "@/components/api/bulkwrapper";
+import ArgInput from "@/components/cmd/ArgInput";
 import CommandLauncherButton from "@/components/cmd/CommandLauncherButton";
 import type { CommandInitialValueAliases } from "@/components/cmd/commandInitialValues";
 import {
@@ -11,11 +12,12 @@ import {
 import { Button } from "@/components/ui/button.tsx";
 import LazyIcon from "@/components/ui/LazyIcon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import type { CommonEndpoint } from "@/lib/BulkQuery";
 import { bulkQueryOptions } from "@/lib/queries";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { commafy, formatDuration, formatSi } from "@/utils/StringUtil.ts";
-import type { AnyCommandPath } from "@/utils/Command";
+import { CM, getTypeBreakdown, type AnyCommandPath } from "@/utils/Command";
 import { COMMANDS } from "@/lib/commands.ts";
 import { WebTarget, WebTargets } from "@/lib/apitypes";
 import QueryComponent from "@/components/cmd/QueryComponent";
@@ -23,6 +25,14 @@ import { useSyncedState } from "@/utils/StateUtil";
 import Color from "@/components/renderer/Color";
 import { useSession } from "@/components/api/SessionContext";
 import { cn } from "@/lib/utils";
+import {
+    applyWarFinderSelector,
+    isWarFinderSelectorPreset,
+    normalizeWarFinderSelector,
+    parseWarFinderSearchParamState,
+    WAR_FINDER_SELECTOR_PRESETS,
+    writeWarFinderSearchParamState,
+} from "@/pages/war_finder/warFinderState";
 
 type WarFinderEndpoint = CommonEndpoint<WebTargets, EndpointArgValues, EndpointArgValues>;
 
@@ -38,13 +48,19 @@ export type WarFinderOption = {
 export type WarFinderPageConfig = {
     title: string;
     basePath: string;
+    selectorDefault: string;
     emptyStateMessage?: string;
     options: Record<string, WarFinderOption>;
 };
 
-function buildWarFinderQueryArgs(option: WarFinderOption, nation: string): DefinedEndpointArgValues {
+function buildWarFinderQueryArgs(option: WarFinderOption, nation: string, selector: string): DefinedEndpointArgValues {
+    const nationsTemplate = typeof option.defaultValues.nations === "string"
+        ? applyWarFinderSelector(option.defaultValues.nations, selector)
+        : option.defaultValues.nations;
+
     return normalizeEndpointArgValues(option.endpoint, {
         ...option.defaultValues,
+        ...(typeof nationsTemplate === "string" ? { nations: nationsTemplate } : {}),
         nation,
     });
 }
@@ -53,13 +69,22 @@ function normalizeBasePath(basePath: string): string {
     return basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
 }
 
+function isPrimaryPointerPress(event: ReactMouseEvent<HTMLButtonElement>): boolean {
+    return event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
 export default function WarFinderPage({ config }: { config: WarFinderPageConfig }) {
     const { nation: nationParam } = useParams<{ nation: string }>();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { session } = useSession();
     const queryClient = useQueryClient();
     const optionKeys = useMemo(() => Object.keys(config.options), [config.options]);
     const defaultOptionKey = optionKeys[0] ?? "";
-    const [nation, setNation] = useSyncedState<string | undefined>(nationParam ?? session?.nation_name);
+    const selectorBreakdown = useMemo(() => getTypeBreakdown(CM, "Set<DBNation>"), []);
+    const routeState = useMemo(() => parseWarFinderSearchParamState(searchParams), [searchParams]);
+    const selectorDefault = config.selectorDefault.trim();
+    const [nation, setNation] = useSyncedState<string | undefined>(nationParam ?? routeState.nation ?? session?.nation_name);
+    const [selector, setSelector] = useSyncedState<string>(routeState.selector ?? selectorDefault);
     const [isNationPickerOpen, setIsNationPickerOpen] = useState(false);
     const [selectedOptionKey, setSelectedOptionKey] = useState(defaultOptionKey);
 
@@ -78,27 +103,25 @@ export default function WarFinderPage({ config }: { config: WarFinderPageConfig 
     }, [config.options, defaultOptionKey, selectedOptionKey]);
 
     const selectedOption = config.options[selectedOptionKey] ?? config.options[defaultOptionKey];
+    const normalizedSelector = useMemo(
+        () => normalizeWarFinderSelector(selector, selectorDefault),
+        [selector, selectorDefault],
+    );
+    const buildSearchParams = useCallback((nextNation: string | undefined, nextSelector: string) => {
+        return writeWarFinderSearchParamState(searchParams, {
+            nation: nextNation,
+            selector: nextSelector,
+        }, selectorDefault);
+    }, [searchParams, selectorDefault]);
     const finderQueryArgsByKey = useMemo(() => {
         if (!nation) {
             return null;
         }
 
         return Object.fromEntries(
-            optionKeys.map((key) => [key, buildWarFinderQueryArgs(config.options[key], nation)])
+            optionKeys.map((key) => [key, buildWarFinderQueryArgs(config.options[key], nation, normalizedSelector)])
         ) as Record<string, DefinedEndpointArgValues>;
-    }, [config.options, optionKeys, nation]);
-
-    useEffect(() => {
-        if (nationParam) {
-            setNation((currentNation) => currentNation !== nationParam ? nationParam : currentNation);
-        }
-    }, [nationParam, setNation]);
-
-    useEffect(() => {
-        if (session?.nation_name && !nationParam) {
-            setNation((currentNation) => currentNation !== session.nation_name ? session.nation_name : currentNation);
-        }
-    }, [session, nationParam, setNation]);
+    }, [config.options, nation, normalizedSelector, optionKeys]);
 
     useEffect(() => {
         if (!nation) {
@@ -109,8 +132,38 @@ export default function WarFinderPage({ config }: { config: WarFinderPageConfig 
     const updateNation = useCallback((newNation: string) => {
         setNation(newNation);
         setIsNationPickerOpen(false);
-        navigate(`${normalizeBasePath(config.basePath)}/${newNation}`);
-    }, [config.basePath, navigate, setNation]);
+        const nextSearchParams = buildSearchParams(newNation, normalizedSelector);
+        navigate({
+            pathname: `${normalizeBasePath(config.basePath)}/${newNation}`,
+            search: nextSearchParams.size > 0 ? `?${nextSearchParams.toString()}` : "",
+        }, { preventScrollReset: true });
+    }, [buildSearchParams, config.basePath, navigate, normalizedSelector, setNation]);
+
+    const updateSelector = useCallback((_name: string, value: string) => {
+        const nextSelector = value;
+        const normalizedNextSelector = normalizeWarFinderSelector(value, selectorDefault);
+        setSelector((currentSelector) => currentSelector !== nextSelector ? nextSelector : currentSelector);
+        setSearchParams(buildSearchParams(nation, normalizedNextSelector), { replace: true, preventScrollReset: true });
+    }, [buildSearchParams, nation, selectorDefault, setSearchParams, setSelector]);
+
+    const handleSelectorPresetChange = useCallback((value: (typeof WAR_FINDER_SELECTOR_PRESETS)[number]) => {
+        updateSelector("selector", value);
+    }, [updateSelector]);
+
+    const handleSelectorPresetMouseDown = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+        if (isPrimaryPointerPress(event)) {
+            event.preventDefault();
+        }
+    }, []);
+
+    const handleSelectorPresetClick = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+        const preset = event.currentTarget.dataset.selectorPreset;
+        if (!preset || !isWarFinderSelectorPreset(preset)) {
+            return;
+        }
+
+        handleSelectorPresetChange(preset);
+    }, [handleSelectorPresetChange]);
 
     const openNationPicker = useCallback(() => {
         setIsNationPickerOpen(true);
@@ -173,6 +226,46 @@ export default function WarFinderPage({ config }: { config: WarFinderPageConfig 
                         closeNationPicker={nation ? closeNationPicker : undefined}
                     />
                 )}
+
+                <div className="rounded-sm border border-light/10 bg-black/10 px-2 py-1.5">
+                    <div className="flex flex-wrap items-start gap-2">
+                        <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Target selector presets">
+                            {WAR_FINDER_SELECTOR_PRESETS.map((preset) => {
+                                const isActive = normalizedSelector === preset;
+
+                                return (
+                                    <Button
+                                        key={preset}
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        aria-pressed={isActive}
+                                        data-selector-preset={preset}
+                                        onMouseDown={handleSelectorPresetMouseDown}
+                                        onClick={handleSelectorPresetClick}
+                                        className={cn(
+                                            "h-6 rounded-sm border px-2 font-mono text-[11px] before:rounded-[inherit]",
+                                            isActive
+                                                ? "border-primary/40 text-foreground before:bg-background"
+                                                : "border-primary/20 text-primary/80 before:bg-black/10 hover:text-foreground hover:before:bg-background",
+                                        )}
+                                    >
+                                        {preset}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                        <div className="min-w-[16rem] flex-1">
+                            <ArgInput
+                                argName="selector"
+                                breakdown={selectorBreakdown}
+                                initialValue={selector}
+                                setOutputValue={updateSelector}
+                                displayMode="focus-pane"
+                            />
+                        </div>
+                    </div>
+                </div>
 
                 <section>
                     {nation && finderQueryArgsByKey && selectedOption ? (

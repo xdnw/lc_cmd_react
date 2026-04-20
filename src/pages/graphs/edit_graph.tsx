@@ -2,7 +2,7 @@ import { WebGraph } from "../../lib/apitypes";
 import React, { useCallback, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartWithButtons } from "./SimpleChart";
-import { getGraphEndpoints } from "../../utils/GraphUtil";
+import { getGraphEndpoints, humanizeEndpointLabel } from "../../utils/GraphUtil";
 import { ApiFormInputs } from "@/components/api/apiform";
 import { CommonEndpoint, QueryResult } from "@/lib/BulkQuery";
 
@@ -16,9 +16,7 @@ export default function ParamEditGraph() {
     }
     return <>
         <h1 className="text-4xl text-center font-bold">
-            {selected.endpoint.url.split(/(?=[A-Z])/)
-                .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-                .join(' ')}
+            {humanizeEndpointLabel(selected.endpoint.url)}
         </h1>
         <EditGraph endpoint={selected} />
     </>
@@ -33,9 +31,7 @@ export function PickAnEndpoint() {
                 <li key={endpoint.endpoint.name} className="mb-1">
                     <Link className="text-blue-600 hover:text-blue-800 underline"
                         to={`${process.env.BASE_PATH}edit_graph/${endpoint.endpoint.name}`}>
-                        {endpoint.endpoint.url.split(/(?=[A-Z])/)
-                            .map((word: string) => word.charAt(0).toUpperCase() + word.slice(1))
-                            .join(' ')}
+                        {humanizeEndpointLabel(endpoint.endpoint.url)}
                     </Link>
                 </li>
             ))}

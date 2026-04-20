@@ -6,19 +6,18 @@
 
 ## Current State
 
-- The rankings page plan in `docs/page-plans/reports/rankings.md` has been rewritten against the actual frontend contract and existing table stack.
-- The plan now fixes the previous wrong-layer drift and makes route shape, hydration, selection, highlighting, share URLs, validation, and performance requirements explicit.
+- Ranking endpoint discovery now lives in `src/utils/RankingUtil.ts`, including a shared endpoint humanizer used by both graph and ranking pickers/titles.
+- Ranking editor/view routes are implemented in `src/pages/rankings/edit_ranking.tsx` and `src/pages/rankings/view_ranking.tsx`, with route wiring beside graphs in `src/appRoutes.ts`.
+- Ranking hydration and adaptation are split into `src/pages/rankings/rankingHydration.ts` and `src/pages/rankings/rankingTableAdapter.ts`, then consumed by `src/pages/rankings/RankingResultTable.tsx`.
+- Focused coverage exists for adapter behavior, route behavior, and shared-table interactions in `src/pages/rankings/rankingTableAdapter.test.ts`, `src/pages/rankings/rankingRoutes.test.tsx`, and `src/pages/rankings/RankingResultTable.test.tsx`.
 
 ## Remaining Acceptance Gaps
 
-- Implement `getRankingEndpoints()` and the shared endpoint-label helper.
-- Add ranking editor and view routes.
-- Add ranking hydration and ranking-to-table adapter helpers.
-- Wire route registration and add focused adapter/route tests.
+- None for the rankings web explorer workstream in the current plan.
 
 ## Next Command Or Slice
 
-- Start from `src/utils/RankingUtil.ts`, `src/pages/rankings/rankingTableAdapter.ts`, and route wiring near `src/appRoutes.ts` graph routes.
+- Re-run targeted rankings tests plus repo-level lint/typecheck when ranking endpoint or table-integration behavior changes.
 
 ## Blockers
 

@@ -769,6 +769,27 @@ export const routeConfigs: AppRouteConfig[] = [
       section: "Stats",
     },
   }),
+  defineRoute(["/edit_ranking", "/edit_ranking/:type"] as const, {
+    label: "Edit Ranking",
+    element: () => import("./pages/rankings/edit_ranking"),
+    shell: {
+      section: "Stats",
+    },
+  }),
+  defineRoute("/view_ranking/:type", {
+    label: "View Ranking",
+    element: () => import("./pages/rankings/view_ranking"),
+    shell: {
+      section: "Stats",
+    },
+  }),
+  defineRoute("/view_ranking", {
+    label: "View Ranking",
+    element: () => import("./pages/rankings/view_ranking"),
+    shell: {
+      section: "Stats",
+    },
+  }),
   defineRoute("/alliance/:alliance", {
     label: "Alliance",
     element: () => import("./pages/a2/alliance/alliance"),

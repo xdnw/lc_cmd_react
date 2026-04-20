@@ -1,7 +1,7 @@
-import { SPYOPS } from "@/lib/endpoints";
+import { INTEL, SPYOPS } from "@/lib/endpoints";
 import type { WebSpyTarget, WebSpyTargets } from "@/lib/apitypes";
 import WarFinderPage, { type WarFinderOption, type WarFinderPageConfig } from "@/pages/war_finder/WarFinderPage";
-import { SPY_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
+import { SPY_FINDER_COMMAND, SPY_INTEL_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
 import { COMMANDS } from "@/lib/commands";
 import { formatDuration, formatSi } from "@/utils/StringUtil";
 import Color from "@/components/renderer/Color";
@@ -14,6 +14,15 @@ function createSpyTargetOption(config: Omit<WarFinderOption<WebSpyTargets>, "end
         commandPath: SPY_FINDER_COMMAND.commandPath,
         nationArgName: "attacker",
         selectorArgName: "targets",
+        ...config,
+    };
+}
+
+function createIntelTargetOption(config: Omit<WarFinderOption<WebSpyTargets>, "endpoint" | "commandPath" | "nationArgName" | "selectorArgName">): WarFinderOption<WebSpyTargets> {
+    return {
+        endpoint: INTEL,
+        commandPath: SPY_INTEL_FINDER_COMMAND.commandPath,
+        nationArgName: "attacker",
         ...config,
     };
 }
@@ -169,6 +178,12 @@ const SPY_OPTIONS = {
             prioritizeKills: "true",
         },
         description: "Best spy-op kill targets across all operation types.",
+    }),
+    intel: createIntelTargetOption({
+        label: "intel",
+        defaultValues: {},
+        usesSelector: false,
+        description: "Gather intelligence targets. Intel ops do not kill units.",
     }),
 } satisfies Record<string, WarFinderOption<WebSpyTargets>>;
 

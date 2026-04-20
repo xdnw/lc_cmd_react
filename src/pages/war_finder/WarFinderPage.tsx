@@ -44,6 +44,7 @@ export type WarFinderOption<TOutput = WebTargets> = {
     defaultValues: EndpointArgValues;
     nationArgName?: string;
     selectorArgName?: string;
+    usesSelector?: boolean;
 };
 
 export type WarFinderPageConfig<TOutput = WebTargets> = {
@@ -62,7 +63,8 @@ function buildWarFinderQueryArgs<TOutput>(
 ): DefinedEndpointArgValues {
     const nationArgName = option.nationArgName ?? "nation";
     const selectorArgName = option.selectorArgName ?? "nations";
-    const selectorTemplate = option.defaultValues[selectorArgName];
+    const usesSelector = option.usesSelector ?? true;
+    const selectorTemplate = usesSelector ? option.defaultValues[selectorArgName] : undefined;
     const selectedTargets = typeof selectorTemplate === "string"
         ? applyWarFinderSelector(selectorTemplate, selector)
         : selectorTemplate;
@@ -112,6 +114,7 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
     }, [config.options, defaultOptionKey, selectedOptionKey]);
 
     const selectedOption = config.options[selectedOptionKey] ?? config.options[defaultOptionKey];
+    const selectedOptionUsesSelector = selectedOption ? (selectedOption.usesSelector ?? true) : true;
     const normalizedSelector = useMemo(
         () => normalizeWarFinderSelector(selector, selectorDefault),
         [selector, selectorDefault],
@@ -322,6 +325,11 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
                             <div className="mt-2 rounded-sm border border-primary/15 bg-primary/5 px-2 py-1 text-sm text-primary/90">
                                 {selectedOption.description}
                             </div>
+                            {!selectedOptionUsesSelector && (
+                                <div className="mt-2 rounded-sm border border-primary/15 bg-primary/5 px-2 py-1 text-sm text-primary/80">
+                                    This option ignores selector filters.
+                                </div>
+                            )}
 
                             {optionKeys.map((key) => {
                                 const option = config.options[key];

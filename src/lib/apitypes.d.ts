@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-20 09:43:53.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-20 13:53:14.
 
 export interface WebError {
     error: string;
@@ -445,6 +445,16 @@ export interface MultiResult {
     allianceNames: { [index: string]: string };
 }
 
+export interface RankingResult {
+    kind: RankingKind;
+    keyType: RankingEntityType;
+    keyIds: number[];
+    valueColumns: RankingValueColumn[];
+    sectionRanges: RankingSectionRange[];
+    highlightedIds: number[];
+    asOfMs: number;
+}
+
 export interface NetworkRow {
     id: number;
     lastAccessFromSharedIP: number;
@@ -731,6 +741,18 @@ export interface WebTaxBracket {
 export interface DBNationSnapshot {
 }
 
+export interface RankingValueColumn {
+    kind: RankingValueKind;
+    format: RankingValueFormat;
+    values: number[];
+}
+
+export interface RankingSectionRange {
+    kind: RankingSectionKind;
+    rowOffset: number;
+    rowCount: number;
+}
+
 export interface WebTreatyChange {
     timestamp: number;
     action: string;
@@ -785,6 +807,10 @@ export type TimeFormat = "NUMERIC" | "DECIMAL_ROUNDED" | "SI_UNIT" | "TURN_TO_DA
 
 export type TableNumberFormat = "SI_UNIT" | "PERCENTAGE_ONE" | "PERCENTAGE_100" | "DECIMAL_ROUNDED";
 
+export type RankingKind = "ALLIANCE_METRIC" | "ALLIANCE_ATTRIBUTE" | "ALLIANCE_METRIC_DELTA" | "ALLIANCE_LOOT" | "BASEBALL_GAMES" | "BASEBALL_CHALLENGE_GAMES" | "BASEBALL_EARNINGS" | "BASEBALL_CHALLENGE_EARNINGS" | "INCENTIVE" | "POTENTIAL_OFFSHORES" | "PROLIFIC_OFFSHORES" | "NATION_ATTRIBUTE" | "PRODUCTION" | "RECRUITMENT" | "TRADE_FLOW" | "TRADE_PROFIT" | "WAR_STATUS" | "WAR_COST" | "WAR_COUNT" | "ATTACK_TYPE";
+
+export type RankingEntityType = "ALLIANCE" | "NATION";
+
 export type ResourceType = "MONEY" | "CREDITS" | "FOOD" | "COAL" | "OIL" | "URANIUM" | "LEAD" | "IRON" | "BAUXITE" | "GASOLINE" | "MUNITIONS" | "STEEL" | "ALUMINUM";
 
 export type AutoNickOption = "FALSE" | "LEADER" | "NATION" | "DISCORD" | "NICKNAME";
@@ -792,3 +818,9 @@ export type AutoNickOption = "FALSE" | "LEADER" | "NATION" | "DISCORD" | "NICKNA
 export type AutoRoleOption = "FALSE" | "ALL" | "ALLIES";
 
 export type Rank = "LEADER" | "HEIR" | "OFFICER" | "MEMBER" | "APPLICANT" | "REMOVE" | "BAN" | "UNBAN" | "INVITE" | "UNINVITE";
+
+export type RankingValueKind = "PRIMARY" | "AMOUNT" | "PRICE_PER_UNIT";
+
+export type RankingValueFormat = "NUMBER" | "COUNT" | "MONEY" | "PERCENT";
+
+export type RankingSectionKind = "ALLIANCES" | "NATIONS" | "INCENTIVE_REFERRERS" | "INCENTIVE_INTERVIEWERS" | "INCENTIVE_MENTORS" | "VICTORIES" | "LOSSES" | "EXPIRED" | "PEACE";

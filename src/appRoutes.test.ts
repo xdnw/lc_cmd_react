@@ -48,10 +48,10 @@ describe("appRoutes shared header metadata", () => {
   });
 
   it("builds war tabs from visible war routes", () => {
-    const tabs = buildSectionHeaderTabs(routeConfigs, "/damage/demo-nation");
+    const tabs = buildSectionHeaderTabs(routeConfigs, "/spy/demo-nation");
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["War Finder", "Raid Finder", "Damage Finder"]);
-    expect(tabs.find((tab) => tab.active)?.to).toBe("/damage");
+    expect(tabs.map((tab) => tab.label)).toEqual(["War Finder", "Raid Finder", "Damage Finder", "Spy Targets"]);
+    expect(tabs.find((tab) => tab.active)?.to).toBe("/spy");
   });
 
   it("keeps the settings route in the recent-page cache", () => {
@@ -60,7 +60,7 @@ describe("appRoutes shared header metadata", () => {
     );
   });
 
-  it("ignores war finder url state when caching raid, war, and damage pages", () => {
+  it("ignores war finder url state when caching raid, war, damage, and spy pages", () => {
     expect(resolveAppRouteConfig(routeConfigs, "/war/189573")?.cachePolicy).toEqual(
       expect.objectContaining({
         mode: "recent",
@@ -74,6 +74,12 @@ describe("appRoutes shared header metadata", () => {
       }),
     );
     expect(resolveAppRouteConfig(routeConfigs, "/damage/189573")?.cachePolicy).toEqual(
+      expect.objectContaining({
+        mode: "recent",
+        ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
+      }),
+    );
+    expect(resolveAppRouteConfig(routeConfigs, "/spy/189573")?.cachePolicy).toEqual(
       expect.objectContaining({
         mode: "recent",
         ignoredSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
@@ -110,6 +116,7 @@ describe("appRoutes shared header metadata", () => {
       "War Finder",
       "Raid Finder",
       "Damage Finder",
+      "Spy Targets",
       "Tables",
       "Conflicts",
       "Server Settings",

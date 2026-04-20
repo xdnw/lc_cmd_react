@@ -36,3 +36,7 @@ export const UNPROTECTED_FINDER_COMMAND = {
         num_results: "numResults",
     },
 } satisfies WarFinderCommandConfig;
+
+export const SPY_FINDER_COMMAND = {
+    commandPath: ["spy", "find", "target"] as const,
+} satisfies WarFinderCommandConfig;

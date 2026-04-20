@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-14 09:56:25.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-20 09:43:53.
 
 export interface WebError {
     error: string;
@@ -295,6 +295,30 @@ export interface WebTarget {
     strength: number;
 }
 
+export interface WebSpyTarget {
+    id: number;
+    nation: string;
+    alliance_id: number;
+    alliance: string;
+    spies: number;
+    score: number;
+    active_ms: number;
+    color_id: number;
+    operation: number;
+    safety: number;
+    enemy_spies: number;
+    attacker_spies: number;
+    odds: number;
+    kills: number;
+    damage: number;
+}
+
+export interface WebSpyTargets {
+    targets: WebSpyTarget[];
+    self: WebTarget;
+    message: string;
+}
+
 export interface WebViewCommand {
     uid: number;
     data: { [index: string]: any }[];
@@ -304,6 +328,25 @@ export interface WebTargets {
     targets: WebTarget[];
     include_strength: boolean;
     self: WebTarget;
+}
+
+export interface WebSimAdHocPlan {
+    attackerId: number;
+    horizonTurns: number;
+    worthWaiting: boolean;
+    suggestedWaitTurns: number;
+    currentActivityChance: number;
+    futureActivityChance: number;
+    targets: WebSimAdHocTarget[];
+    notes: string[];
+}
+
+export interface WebSimAdHocTarget {
+    target: WebTarget;
+    simScore: number;
+    counterRisk: number;
+    lootEstimate: number;
+    scoreSummary: ScoreSummary;
 }
 
 export interface WebTransferResult {
@@ -329,6 +372,56 @@ export interface WebValue {
 export interface WebWarFinder {
 }
 
+export interface BlitzAssignment {
+}
+
+export interface AdHocPlan {
+    attackerId: number;
+    horizonTurns: number;
+    recommendations: AdHocTargetRecommendation[];
+    notes: string[];
+}
+
+export interface AdHocTargetRecommendation {
+    attackerId: number;
+    defenderId: number;
+    objectiveScore: number;
+    counterRisk: number;
+    horizonTurns: number;
+    scoreSummary: ScoreSummary;
+}
+
+export interface ScoreSummary {
+    mean: number;
+    p10: number;
+    p50: number;
+    p90: number;
+    sampleCount: number;
+}
+
+export interface AvailabilityWindow {
+    startTurn: number;
+    endTurnInclusive: number;
+}
+
+export interface ScheduledAttacker {
+    attacker: DBNationSnapshot;
+    windows: AvailabilityWindow[];
+}
+
+export interface ScheduledBucketAssignment {
+    startTurn: number;
+    endTurnInclusive: number;
+    availableAttackerIds: number[];
+    assignment: BlitzAssignment;
+}
+
+export interface ScheduledTargetPlan {
+    bucketSizeTurns: number;
+    buckets: ScheduledBucketAssignment[];
+    notes: string[];
+}
+
 export interface TaxExpenses {
     datasetId: number;
     total: TaxExpenseBracket;
@@ -340,16 +433,6 @@ export interface TaxExpenses {
 export interface WebPermission {
     message: string;
     success: boolean;
-}
-
-export interface WebRankingResult {
-    responseKey: string;
-    title: string;
-    querySummary: WebRankingQueryField[];
-    rowCount: number;
-    asOfMs: number;
-    emptySectionPolicy: string;
-    sections: WebRankingSection[];
 }
 
 export interface MultiResult {
@@ -645,22 +728,7 @@ export interface WebTaxBracket {
     rssRate: number;
 }
 
-export interface WebRankingQueryField {
-    key: string;
-    label: string;
-    value: string;
-}
-
-export interface WebRankingSection {
-    sectionKey: string;
-    title: string;
-    entityType: string;
-    metrics: WebRankingMetricDescriptor[];
-    sort: WebRankingSort;
-    metadata: WebRankingQueryField[];
-    notes: string[];
-    rows: WebRankingRow[];
-    rowCount: number;
+export interface DBNationSnapshot {
 }
 
 export interface WebTreatyChange {
@@ -695,48 +763,10 @@ export interface ConditionalRole {
     role_id: number;
 }
 
-export interface WebRankingMetricDescriptor {
-    metricKey: string;
-    label: string;
-    numericType: string;
-    valueFormat: string;
-}
-
-export interface WebRankingSort {
-    metricKey: string;
-    direction: string;
-    tieBreaker: string;
-}
-
-export interface WebRankingRow {
-    entity: WebRankingEntityRef;
-    metricValues: WebRankingMetricValue[];
-    sortValue: WebRankingNumericValue;
-    highlighted: boolean;
-    annotation: string;
-}
-
 export interface WebCoalitionMember {
     id: number;
     name: string;
     deleted: boolean;
-}
-
-export interface WebRankingEntityRef {
-    entityKey: string;
-    entityType: string;
-    entityId: number;
-    displayHint: string;
-}
-
-export interface WebRankingMetricValue {
-    metricKey: string;
-    value: WebRankingNumericValue;
-}
-
-export interface WebRankingNumericValue {
-    exactValue: string;
-    numericType: string;
 }
 
 export type CacheType = "None" | "Cookie" | "LocalStorage" | "SessionStorage" | "Memory";

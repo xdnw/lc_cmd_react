@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import ArgInput from "@/components/cmd/ArgInput";
@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button.tsx";
 import LazyIcon from "@/components/ui/LazyIcon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { MouseEvent as ReactMouseEvent } from "react";
 import type { CommonEndpoint } from "@/lib/BulkQuery";
 import { bulkQueryOptions } from "@/lib/queries";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -34,34 +33,44 @@ import {
     writeWarFinderSearchParamState,
 } from "@/pages/war_finder/warFinderState";
 
-type WarFinderEndpoint = CommonEndpoint<WebTargets, EndpointArgValues, EndpointArgValues>;
+type WarFinderEndpoint<TOutput> = CommonEndpoint<TOutput, EndpointArgValues, EndpointArgValues>;
 
-export type WarFinderOption = {
-    endpoint: WarFinderEndpoint;
+export type WarFinderOption<TOutput = WebTargets> = {
+    endpoint: WarFinderEndpoint<TOutput>;
     commandPath: AnyCommandPath;
     commandArgAliases?: CommandInitialValueAliases;
     label: string;
     description: string;
     defaultValues: EndpointArgValues;
+    nationArgName?: string;
+    selectorArgName?: string;
 };
 
-export type WarFinderPageConfig = {
+export type WarFinderPageConfig<TOutput = WebTargets> = {
     title: string;
     basePath: string;
     selectorDefault: string;
     emptyStateMessage?: string;
-    options: Record<string, WarFinderOption>;
+    options: Record<string, WarFinderOption<TOutput>>;
+    renderOutput?: (output: TOutput) => ReactNode;
 };
 
-function buildWarFinderQueryArgs(option: WarFinderOption, nation: string, selector: string): DefinedEndpointArgValues {
-    const nationsTemplate = typeof option.defaultValues.nations === "string"
-        ? applyWarFinderSelector(option.defaultValues.nations, selector)
-        : option.defaultValues.nations;
+function buildWarFinderQueryArgs<TOutput>(
+    option: WarFinderOption<TOutput>,
+    nation: string,
+    selector: string,
+): DefinedEndpointArgValues {
+    const nationArgName = option.nationArgName ?? "nation";
+    const selectorArgName = option.selectorArgName ?? "nations";
+    const selectorTemplate = option.defaultValues[selectorArgName];
+    const selectedTargets = typeof selectorTemplate === "string"
+        ? applyWarFinderSelector(selectorTemplate, selector)
+        : selectorTemplate;
 
     return normalizeEndpointArgValues(option.endpoint, {
         ...option.defaultValues,
-        ...(typeof nationsTemplate === "string" ? { nations: nationsTemplate } : {}),
-        nation,
+        ...(typeof selectedTargets === "string" ? { [selectorArgName]: selectedTargets } : {}),
+        [nationArgName]: nation,
     });
 }
 
@@ -73,7 +82,7 @@ function isPrimaryPointerPress(event: ReactMouseEvent<HTMLButtonElement>): boole
     return event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
-export default function WarFinderPage({ config }: { config: WarFinderPageConfig }) {
+export default function WarFinderPage<TOutput = WebTargets>({ config }: { config: WarFinderPageConfig<TOutput> }) {
     const { nation: nationParam } = useParams<{ nation: string }>();
     const [searchParams, setSearchParams] = useSearchParams();
     const { session } = useSession();
@@ -113,6 +122,13 @@ export default function WarFinderPage({ config }: { config: WarFinderPageConfig 
             selector: nextSelector,
         }, selectorDefault);
     }, [searchParams, selectorDefault]);
+    const renderOutput = useMemo(() => {
+        if (config.renderOutput) {
+            return config.renderOutput;
+        }
+
+        return (output: TOutput) => <WarFinderOutput output={output as unknown as WebTargets} />;
+    }, [config.renderOutput]);
     const finderQueryArgsByKey = useMemo(() => {
         if (!nation) {
             return null;
@@ -312,11 +328,11 @@ export default function WarFinderPage({ config }: { config: WarFinderPageConfig 
 
                                 return (
                                     <TabsContent key={key} value={key} className="mt-2">
-                                        <EndpointWrapper<WebTargets, DefinedEndpointArgValues, DefinedEndpointArgValues>
+                                        <EndpointWrapper<TOutput, DefinedEndpointArgValues, DefinedEndpointArgValues>
                                             endpoint={option.endpoint}
                                             args={finderQueryArgsByKey[key]}
                                         >
-                                            {({ data }) => <WarFinderOutput output={data} />}
+                                            {({ data }) => renderOutput(data)}
                                         </EndpointWrapper>
                                     </TabsContent>
                                 );

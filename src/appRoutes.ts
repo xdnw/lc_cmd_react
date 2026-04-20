@@ -699,6 +699,19 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
+  defineRoute(["/spy", "/spy/:nation"] as const, {
+    label: "Spy Targets",
+    navigation: {
+      sidebarLabel: "Spy Targets",
+      preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
+    },
+    element: () => import("./pages/spy"),
+    cachePolicy: WAR_FINDER_PAGE_CACHE_POLICY,
+    shell: {
+      section: "War",
+    },
+  }),
+
   defineRoute("/custom_table", {
     label: "Tables",
     navigation: {

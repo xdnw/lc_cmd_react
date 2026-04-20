@@ -84,6 +84,15 @@ const _cardTemplates: {
         label: "Open Multi v2",
         bg: "#0f172a",
     },
+    "rankings": {
+        svg: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg" role="img"><rect width="320" height="160" fill="#0f172a"/><g fill="#060e1e"><polygon points="89,80 131,80 143,160 101,160"/><polygon points="139,60 181,60 193,160 151,160"/><polygon points="189,100 231,100 243,160 201,160"/></g><line x1="70" y1="140" x2="250" y2="140" stroke="#1e2d45" stroke-width="2"/><rect x="89" y="80" width="42" height="60" rx="3" fill="#6366f1"/><rect x="139" y="60" width="42" height="80" rx="3" fill="#f59e0b"/><rect x="189" y="100" width="42" height="40" rx="3" fill="#6366f1"/><text x="110" y="73" text-anchor="middle" fill="#e0e7ff" font-size="13" font-family="sans-serif" font-weight="bold">2</text><text x="160" y="52" text-anchor="middle" fill="#fef3c7" font-size="13" font-family="sans-serif" font-weight="bold">1</text><text x="210" y="93" text-anchor="middle" fill="#e0e7ff" font-size="13" font-family="sans-serif" font-weight="bold">3</text></svg>`,
+        ad: false,
+        desc: "Browse templates or create a custom ranking table from a variety of game data. Share or export options available.",
+        subtitle: "Rankings",
+        invite: "/view_ranking",
+        label: "View Rankings",
+        bg: "#0f172a",
+    },
     "1244684694956675113": {
         svg: mediaImage,
         ad: true,

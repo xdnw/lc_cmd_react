@@ -119,4 +119,19 @@ describe("TypedInput", () => {
     expect((screen.getByPlaceholderText("Expression or token") as HTMLInputElement).value).toBe("{getscore}");
     expect(setOutputValue).toHaveBeenLastCalledWith("value", "{getscore}");
   });
+
+  it("does not render redundant helper copy below the input", () => {
+    renderWithQueryClient(
+      <TypedInput
+        argName="value"
+        initialValue=""
+        placeholder="DBNation"
+        type="String"
+        setOutputValue={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
+    expect(screen.queryByText(/Browse placeholder paths and fill any required args\./i)).toBeNull();
+  });
 });

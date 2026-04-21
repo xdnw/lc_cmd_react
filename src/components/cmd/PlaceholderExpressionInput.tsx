@@ -48,6 +48,38 @@ const PASSWORD_MANAGER_IGNORE_PROPS = {
     "data-bwignore": "true",
 } as const;
 
+function shouldRenderInlineHint(hint: ExpressionAnalysis["hint"]): boolean {
+    if (!hint) {
+        return false;
+    }
+
+    const detail = hint.detail?.toLowerCase() ?? "";
+    return detail.includes("unrecognized selector or option");
+}
+
+function getInlineStatusMessage(
+    hint: ExpressionAnalysis["hint"],
+    sourceMessages: SourceMessage[],
+    errors: string[],
+): SourceMessage | null {
+    if (errors.length > 0) {
+        return { kind: "error", text: errors[0]! };
+    }
+
+    const highestPrioritySourceMessage = sourceMessages.find((message) => message.kind === "error")
+        ?? sourceMessages.find((message) => message.kind === "warning")
+        ?? sourceMessages.find((message) => message.kind === "loading");
+    if (highestPrioritySourceMessage) {
+        return highestPrioritySourceMessage;
+    }
+
+    if (shouldRenderInlineHint(hint)) {
+        return { kind: "warning", text: hint?.detail ?? hint?.title ?? "" };
+    }
+
+    return null;
+}
+
 function appendSimpleExpressionValue(currentValue: string, insertedValue: string, delimiter: string): string {
     if (!currentValue) {
         return insertedValue;
@@ -385,7 +417,7 @@ export default function PlaceholderExpressionInput({
     const showSuggestionPanel = shouldAnalyze && hasFocusWithin && hasPanelInteraction && (
         analysis.lazyOptionSource != null || analysis.suggestions.length > 0
     );
-    const hasStatusContent = Boolean(analysis.hint || analysis.errors.length > 0 || sourceMessages.length > 0);
+    const showInlineHint = !showSuggestionPanel && shouldRenderInlineHint(analysis.hint);
 
     const handleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
         const nextValue = event.currentTarget.value;
@@ -575,7 +607,7 @@ export default function PlaceholderExpressionInput({
         ? null
         : (
             <span className="text-[11px] text-muted-foreground">
-                {pickerDescription ?? "Browse placeholder paths and append them to this expression."}
+                {pickerDescription}
             </span>
         );
     const simplePickerButton = canAddSimple && descriptor ? (
@@ -588,6 +620,25 @@ export default function PlaceholderExpressionInput({
         >
             {pickerButtonLabel}
         </Button>
+    ) : null;
+    const inlineStatusMessage = statusSlotMode !== "hidden" && simplePickerButton && !pickerInline
+        ? getInlineStatusMessage(showInlineHint ? analysis.hint : undefined, sourceMessages, analysis.errors)
+        : null;
+    const hasStatusContent = (showInlineHint || analysis.errors.length > 0 || sourceMessages.length > 0) && inlineStatusMessage == null;
+    const inlineStatusContent = inlineStatusMessage ? (
+        <span
+            className={cn(
+                "min-w-0 truncate text-[11px]",
+                inlineStatusMessage.kind === "error" && "text-destructive",
+                inlineStatusMessage.kind === "warning" && "text-amber-700",
+                inlineStatusMessage.kind === "loading" && "text-muted-foreground",
+            )}
+            role={inlineStatusMessage.kind === "error" ? "alert" : "status"}
+            aria-live={inlineStatusMessage.kind === "error" ? "assertive" : "polite"}
+            title={inlineStatusMessage.text}
+        >
+            {inlineStatusMessage.text}
+        </span>
     ) : null;
     const renderedInput = (
         <Input
@@ -638,7 +689,10 @@ export default function PlaceholderExpressionInput({
                         <div className="flex items-center gap-2">
                             {simplePickerButton}
                             {pickerDescriptionContent}
+                            {inlineStatusContent}
                         </div>
+                    ) : inlineStatusContent ? (
+                        <div>{inlineStatusContent}</div>
                     ) : null}
                 </>
             )}
@@ -683,41 +737,39 @@ export default function PlaceholderExpressionInput({
                 />
             )}
 
-            {statusSlotMode !== "hidden" ? (
+            {statusSlotMode !== "hidden" && hasStatusContent ? (
                 <div className={cn(statusSlotMode === "fixed" ? STATUS_SLOT_HEIGHT_CLASS : undefined)}>
-                    {hasStatusContent ? (
-                        <div className={cn(statusSlotMode === "fixed" ? "h-full" : undefined, "space-y-1 overflow-y-auto text-[11px]")}>
-                            {analysis.hint && (
-                                <div>
-                                    <div className="font-medium text-foreground">{analysis.hint.title}</div>
-                                    {analysis.hint.detail && <div className="text-muted-foreground">{analysis.hint.detail}</div>}
-                                </div>
-                            )}
-                            {sourceMessages.length > 0 && (
-                                <div className="space-y-1">
-                                    {sourceMessages.map((message) => (
-                                        <div
-                                            key={`${message.kind}:${message.text}`}
-                                            className={cn(
-                                                message.kind === "error" && "text-destructive",
-                                                message.kind === "warning" && "text-amber-700",
-                                                message.kind === "loading" && "text-muted-foreground",
-                                            )}
-                                        >
-                                            {message.text}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            {analysis.errors.length > 0 && (
-                                <div className="space-y-1 text-destructive">
-                                    {analysis.errors.map((error) => (
-                                        <div key={error}>{error}</div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    ) : statusSlotMode === "fixed" ? <div className="h-full" /> : null}
+                    <div className={cn(statusSlotMode === "fixed" ? "h-full" : undefined, "space-y-1 overflow-y-auto text-[11px]")}>
+                        {showInlineHint && analysis.hint && (
+                            <div>
+                                <div className="font-medium text-foreground">{analysis.hint.title}</div>
+                                {analysis.hint.detail && <div className="text-muted-foreground">{analysis.hint.detail}</div>}
+                            </div>
+                        )}
+                        {sourceMessages.length > 0 && (
+                            <div className="space-y-1">
+                                {sourceMessages.map((message) => (
+                                    <div
+                                        key={`${message.kind}:${message.text}`}
+                                        className={cn(
+                                            message.kind === "error" && "text-destructive",
+                                            message.kind === "warning" && "text-amber-700",
+                                            message.kind === "loading" && "text-muted-foreground",
+                                        )}
+                                    >
+                                        {message.text}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {analysis.errors.length > 0 && (
+                            <div className="space-y-1 text-destructive">
+                                {analysis.errors.map((error) => (
+                                    <div key={error}>{error}</div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
                 </div>
             ) : null}
         </div>

@@ -155,6 +155,33 @@ describe("PlaceholderExpressionInput", () => {
     expect(screen.getByPlaceholderText(/Example:/)).toBeTruthy();
   });
 
+  it("does not render closed-state success hints below the input", () => {
+    renderWithQueryClient(
+      <PlaceholderExpressionInput
+        argName="value"
+        initialValue="*"
+        setOutputValue={vi.fn()}
+        breakdown={getTypeBreakdown(CM, "Set<DBNation>")}
+      />,
+    );
+
+    expect(screen.queryByText(/All nations/i)).toBeNull();
+  });
+
+  it("does not render redundant helper copy below the add-simple button", () => {
+    renderWithQueryClient(
+      <PlaceholderExpressionInput
+        argName="value"
+        initialValue=""
+        setOutputValue={vi.fn()}
+        breakdown={getTypeBreakdown(CM, "TypedFunction<DBNation,Double>")}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
+    expect(screen.queryByText(/Browse placeholder paths and append them to this expression\./i)).toBeNull();
+  });
+
   it("stays idle for empty values until the field is focused", async () => {
     const useExpressionValueSourcesSpy = vi.spyOn(expressionValueFetcher, "useExpressionValueSources");
     useExpressionValueSourcesSpy.mockReturnValue({});
@@ -261,7 +288,7 @@ describe("PlaceholderExpressionInput", () => {
     await focusExpressionInput(textarea);
 
     expect(screen.getByRole("option", { name: "Borg" })).toBeTruthy();
-    expect(screen.getAllByText(/Type to match Nation options/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Type to match Nation options/i)).toHaveLength(1);
 
     await clickSuggestion("Borg");
 
@@ -615,6 +642,40 @@ describe("PlaceholderExpressionInput", () => {
     await focusExpressionInput(textarea, textarea.value.length, { waitForSuggestions: false });
 
     expect(screen.getByText(/Unrecognized selector or option/i)).toBeTruthy();
+  });
+
+  it("keeps auto-mode invalid feedback in the compact action row", async () => {
+    mockExpressionSources({
+      "placeholder:DBNation": {
+        status: "ready",
+        sourceKind: "placeholder",
+        typeLabel: "Nation",
+        options: [],
+      },
+      "query:DBNation": {
+        status: "ready",
+        sourceKind: "query-options",
+        typeLabel: "Nation",
+        options: [],
+      },
+    });
+
+    renderWithQueryClient(
+      <PlaceholderExpressionInput
+        argName="value"
+        initialValue="totallymadeupselector"
+        setOutputValue={vi.fn()}
+        breakdown={getTypeBreakdown(CM, "Set<DBNation>")}
+        statusSlotMode="auto"
+      />,
+    );
+
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await focusExpressionInput(input, input.value.length, { waitForSuggestions: false });
+
+    const feedback = screen.getByRole("status");
+    expect(feedback.textContent).toContain("Unrecognized selector or option");
+    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
   });
 
   it("preserves the closing bracket when completing an empty RHS map key", async () => {

@@ -102,7 +102,7 @@ export default function TypedInput({
                 inputProps={inputProps}
             />
             <FieldMessage error={validation.error} note={validation.note} compact={compact} />
-            <div className="flex items-center gap-2">
+            <div>
                 <Button
                     type="button"
                     variant="outline"
@@ -112,9 +112,6 @@ export default function TypedInput({
                 >
                     Add simple
                 </Button>
-                <span className="text-[11px] text-muted-foreground">
-                    Browse placeholder paths and fill any required args.
-                </span>
             </div>
             <PlaceholderCommandPickerDialog
                 open={showSimplePicker}

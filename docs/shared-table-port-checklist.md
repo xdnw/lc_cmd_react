@@ -274,12 +274,13 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
 - [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
 - [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (user note: before is at: H:\Github\lc_cmd_react\docs\shared-table-port-lighthouse.md; post-port reruns now exist, but `TBT` is still materially worse than baseline.)
+	Latest structural cuts now removed the prepared path from the legacy adapter, split `view_table`/shared-seam URL and column helpers onto lightweight `tableCore` imports, lazy-loaded the column customization dialog, and moved enum renderer lookup off the `Command` runtime. Lighthouse needs a fresh rerun before deciding the next performance cut.
 
 ### 10. Remove the old dependency only after parity is real
 
 - [x] Remove `react-data-grid` only after all `DataTable` callers run through the new renderer without fallback.
-- [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture. (`createTableInfo()` is now deleted; `PreparedDataTable` and the legacy prepared adapter still remain for existing prepared-data callers.)
-- [ ] Re-run shared-table tests plus repo lint/typecheck before deleting compatibility code.
+- [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture. (`createTableInfo()` is now deleted; the legacy prepared adapter has been deleted from the prepared-data path, and `PreparedDataTable` is now a thin wrapper over `createPreparedTableModel`.)
+- [ ] Re-run shared-table tests plus repo lint/typecheck before deleting compatibility code. (Focused shared-table tests, `npm run typecheck`, and `npm run build-dev` now pass for this slice; repo lint is still blocked by unrelated conflict-page errors.)
 - [ ] Do not leave dual-path adapters or temporary flags behind.
 
 ## Gaps And Improvements Addressed In This Plan

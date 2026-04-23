@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PreparedDataTable } from "./PreparedDataTable";
 import type { ConfigColumns } from "./DataTable";
 
-vi.mock("./table_util", () => ({
+vi.mock("./tableCore", () => ({
   getStableConfigColumnId: (column: { columnId?: string; key?: string; index: number }) => column.columnId ?? column.key ?? `column:${column.index}`,
   ensureConfigColumnIds: (columnsInfo: Array<{ columnId?: string; key?: string; index: number }>) => columnsInfo.map((column) => ({
     ...column,

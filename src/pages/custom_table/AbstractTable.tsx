@@ -33,9 +33,9 @@ import {
   normalizePlaceholderColumnExpression,
   remapSortByColumnIds,
   toPlaceholderColumnId,
-  toSelAndModifierString,
-  type PlaceholderType,
-} from "./table_util";
+} from "./tableCore";
+import { toSelAndModifierString } from "@/lib/selection";
+import type { PlaceholderType } from "./table_util";
 import { useLoadedWebTableModel } from "./useLoadedWebTableModel";
 import { useDeepState } from "@/utils/StateUtil";
 

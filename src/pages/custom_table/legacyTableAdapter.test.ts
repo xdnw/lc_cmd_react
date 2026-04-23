@@ -1,10 +1,11 @@
 import { createElement, isValidElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { queryAllRows, createLegacyPreparedTableAdapter, getLegacyConfigRendererKey } from "./legacyTableAdapter";
+import { queryAllRows } from "./legacyTableAdapter";
+import { createPreparedTableModel, getPreparedConfigRendererKey } from "./preparedTableModel";
 import type { ConfigColumns } from "./DataTable";
 
-describe("createLegacyPreparedTableAdapter", () => {
+describe("createPreparedTableModel", () => {
   it("maps primitive, html, and rich renderer cells onto table cell models", async () => {
     const columnsInfo: ConfigColumns[] = [
       {
@@ -34,7 +35,7 @@ describe("createLegacyPreparedTableAdapter", () => {
       },
     ];
 
-    const adapter = createLegacyPreparedTableAdapter({
+    const adapter = createPreparedTableModel({
       data: [["Alpha", "<b>safe</b>", "Badge"]],
       columnsInfo,
     });
@@ -55,7 +56,7 @@ describe("createLegacyPreparedTableAdapter", () => {
     if (richCell?.view.kind !== "custom") {
       throw new Error("Expected a custom rich cell view");
     }
-    expect(richCell.view.rendererKey).toBe(getLegacyConfigRendererKey());
+    expect(richCell.view.rendererKey).toBe(getPreparedConfigRendererKey());
 
     const rendered = adapter.renderCustomCell(richCell.view.rendererKey, richCell.view.props);
     expect(isValidElement(rendered)).toBe(true);
@@ -71,7 +72,7 @@ describe("createLegacyPreparedTableAdapter", () => {
       },
     ];
 
-    const adapter = createLegacyPreparedTableAdapter({
+    const adapter = createPreparedTableModel({
       data: [[42], [84]],
       columnsInfo,
       getRowId: (row) => Number(row[0]),

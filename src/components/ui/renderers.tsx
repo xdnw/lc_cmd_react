@@ -1,7 +1,7 @@
 import { commafy, formatDuration, formatSi, formatTimeRelative, formatTurnsToDate, split } from "../../utils/StringUtil";
-import { CM, IOptionData } from "../../utils/Command";
 import React, { ReactNode, Suspense, lazy } from "react";
 import { WebGraph } from "../../lib/apitypes.js";
+import { COMMANDS } from "@/lib/commands";
 import Color from "../renderer/Color.js";
 import { ObjectColumnRender } from "@/pages/custom_table/DataTable.js";
 import { JSONValue } from "@/lib/internaltypes.js";
@@ -154,17 +154,18 @@ export function getRenderer(type: string): ObjectColumnRender | undefined {
     if (type.startsWith("enum:")) {
         const enumType = type.split(":")[1];
         try {
-            const options = (CM.data.options[enumType] as IOptionData).options ?? [];
-            // return Object.assign({
-            //     display: (value: number) => options[value],
-            // }, {isEnum: true, options: options});
+            const optionConfig = COMMANDS.options[enumType as keyof typeof COMMANDS.options];
+            if (!optionConfig || typeof optionConfig === "string" || !("options" in optionConfig)) {
+                throw new Error(`Unknown enum type ${enumType}`);
+            }
+            const options = optionConfig.options ?? [];
             return {
                 display: (value: string | number | boolean | number[]) => options[value as number],
                 isEnum: true,
                 options: options,
             };
         } catch (e) {
-            throw new Error(`Failed to get options for enum type ${enumType}. Valid options: (${Object.keys(CM.data.options).join(", ")})`);
+            throw new Error(`Failed to get options for enum type ${enumType}. Valid options: (${Object.keys(COMMANDS.options).join(", ")})`);
         }
     } else {
         return RENDERERS[type] ?? RENDERERS.text;

@@ -5,7 +5,7 @@ import type { JSONValue } from "@/lib/internaltypes";
 
 import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, TableRenderModel, TableRowSelection } from "./DataTable";
 import { createLegacyWebTableAdapter, createWebTableColumnsInfo } from "./legacyTableAdapter";
-import { getConfigColumnId } from "./table_util";
+import { getConfigColumnId } from "./tableCore";
 
 function areColumnsEquivalent(left: ConfigColumns[], right: ConfigColumns[]): boolean {
   if (left === right) {

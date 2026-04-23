@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { JSONValue } from "@/lib/internaltypes";
 
 import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
+import { createPreparedTableModel } from "./preparedTableModel";
+import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem, type TableSourceSelectionCopy } from "./TableToolbar";
-import { createLegacyPreparedTableAdapter } from "./legacyTableAdapter";
-import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./table_util";
 
 function areRowsEquivalent(left: JSONValue[][], right: JSONValue[][]): boolean {
   if (left === right) {
@@ -224,7 +224,7 @@ export function PreparedDataTable({
     />
   );
 
-  const model = useMemo(() => createLegacyPreparedTableAdapter({
+  const model = useMemo(() => createPreparedTableModel({
     data: dataState,
     columnsInfo: columnsState,
     getRowId: rowSelection?.getRowId,

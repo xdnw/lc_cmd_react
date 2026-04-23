@@ -188,6 +188,10 @@ export default function Conflicts() {
         columnsInfoRef.current = columns;
     }, []);
 
+    const getConflictRowId = useCallback((row: JSONValue[]) => {
+        return toConflictId(getConflictRawValue(row, "id"));
+    }, []);
+
     useEffect(() => {
         if (!targetConflictId) return;
         autoOpenIfAvailable((targetId) => {
@@ -198,9 +202,6 @@ export default function Conflicts() {
     }, [autoOpenIfAvailable, targetConflictId]);
 
     const rowSelection = useMemo<TableRowSelection>(() => ({
-        getRowId: (row: JSONValue[]) => {
-            return toConflictId(getConflictRawValue(row, "id"));
-        },
         selectedIds: selected.selectedIds,
         onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
             selected.setSelectedIds(new Set(Array.from(nextSelectedIds).filter((id): id is number => typeof id === "number")));
@@ -267,6 +268,7 @@ export default function Conflicts() {
                 transformRows={transformRows}
                 indexColumnWidth={64}
                 onColumnsLoaded={onColumnsLoaded}
+                getRowId={getConflictRowId}
                 rowSelection={rowSelection}
             />
         </>

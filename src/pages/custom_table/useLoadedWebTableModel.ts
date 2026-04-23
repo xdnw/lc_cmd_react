@@ -93,6 +93,7 @@ export function useLoadedWebTableModel(options: {
   columnRenderers?: Record<string, string | ObjectColumnRender>;
   columnOrder?: string[];
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  getRowId?: TableRowSelection["getRowId"];
   rowSelection?: TableRowSelection;
   transformRows?: (rows: JSONValue[][]) => JSONValue[][];
 }) {
@@ -124,8 +125,8 @@ export function useLoadedWebTableModel(options: {
     columnsInfo,
     clientColumns: options.clientColumns,
     rowClassName: options.rowClassName,
-    getRowId: options.rowSelection?.getRowId,
-  }), [columnsInfo, options.clientColumns, options.rowClassName, options.rowSelection?.getRowId, rows]);
+    getRowId: options.getRowId ?? options.rowSelection?.getRowId,
+  }), [columnsInfo, options.clientColumns, options.getRowId, options.rowClassName, options.rowSelection?.getRowId, rows]);
 
   return {
     sourceColumnsInfo,

@@ -128,6 +128,7 @@ export function PreparedDataTable({
   indexCellRenderer,
   indexColumnWidth,
   onRowsRendered,
+  getRowId,
   rowSelection,
   sourceSelection,
   columnCustomization,
@@ -145,6 +146,7 @@ export function PreparedDataTable({
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
   indexColumnWidth?: number;
   onRowsRendered?: (rows: JSONValue[][]) => void;
+  getRowId?: TableRowSelection["getRowId"];
   rowSelection?: TableRowSelection;
   sourceSelection?: TableSourceSelectionCopy;
   columnCustomization?: TableColumnCustomization;
@@ -227,8 +229,8 @@ export function PreparedDataTable({
   const model = useMemo(() => createPreparedTableModel({
     data: dataState,
     columnsInfo: columnsState,
-    getRowId: rowSelection?.getRowId,
-  }), [columnsState, dataState, rowSelection?.getRowId]);
+    getRowId: getRowId ?? rowSelection?.getRowId,
+  }), [columnsState, dataState, getRowId, rowSelection?.getRowId]);
 
   const tableNode = (
     <DataTable

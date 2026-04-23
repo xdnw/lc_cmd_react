@@ -52,6 +52,7 @@ export type TableProps = {
   indexColumnWidth?: number;
   onRowsRendered?: (rows: JSONValue[][]) => void;
   onColumnsLoaded?: (columns: ConfigColumns[]) => void;
+  getRowId?: TableRowSelection["getRowId"];
   rowSelection?: TableRowSelection;
 };
 
@@ -298,6 +299,7 @@ function LoadedTableSurface({
     columnRenderers: tableProps.columnRenderers,
     columnOrder,
     rowClassName: tableProps.rowClassName,
+    getRowId: tableProps.getRowId,
     rowSelection: tableProps.rowSelection,
     transformRows: tableProps.transformRows,
   });
@@ -387,6 +389,7 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
   const indexColumnWidth = liveTableProps.indexColumnWidth;
   const onRowsRendered = liveTableProps.onRowsRendered;
   const onColumnsLoaded = liveTableProps.onColumnsLoaded;
+  const getRowId = liveTableProps.getRowId;
   const rowSelection = liveTableProps.rowSelection;
 
   const getLoadSourceSignature = useCallback((props: TableProps) => JSON.stringify({
@@ -530,8 +533,9 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
     indexColumnWidth,
     onRowsRendered,
     onColumnsLoaded,
+    getRowId,
     rowSelection,
-  }), [clientColumns, columnRenderers, columns, indexCellRenderer, indexColumnWidth, onColumnsLoaded, onRowsRendered, rowClassName, rowSelection, selection, sortState, transformRows, type]);
+  }), [clientColumns, columnRenderers, columns, getRowId, indexCellRenderer, indexColumnWidth, onColumnsLoaded, onRowsRendered, rowClassName, rowSelection, selection, sortState, transformRows, type]);
 
   const leadingActions = useMemo(() => <>{exportsComponent}{shareButton}</>, [exportsComponent, shareButton]);
 
@@ -653,6 +657,8 @@ function LoadTableContent({
   const queryOptions: UseSuspenseQueryOptions<QueryResult<WebTable>, Error, QueryResult<WebTable>, readonly unknown[]> = useMemo(() => ({
     ...suspenseQueryOptions(TABLE.endpoint, tableQuery, undefined, 10),
     enabled: true,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   }), [tableQuery]);
   const { data: queryData } = useSuspenseQuery(queryOptions);
   const webTable = queryData.data as WebTable;

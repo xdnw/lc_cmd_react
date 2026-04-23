@@ -8,6 +8,7 @@
   "scripts": {
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
+    "prod": "npm run build && npm run preview -- --port 5173",
     "dev": "vite --mode dev",
     "dev-compiler": "cross-env REACT_COMPILER=true vite --mode dev",
     "dev-test": "vite --mode dev-test",

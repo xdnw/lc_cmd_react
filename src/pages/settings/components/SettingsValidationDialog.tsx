@@ -436,12 +436,13 @@ export default function SettingsValidationDialog({
         setRunError(null);
     }, []);
 
+    const getSettingRowId = useCallback((row: JSONValue[]) => {
+        return typeof row[SETTING_KEY_INDEX] === "string"
+            ? row[SETTING_KEY_INDEX] as SettingKey
+            : null;
+    }, []);
+
     const rowSelection = useMemo<TableRowSelection>(() => ({
-        getRowId: (row: JSONValue[]) => {
-            return typeof row[SETTING_KEY_INDEX] === "string"
-                ? row[SETTING_KEY_INDEX] as SettingKey
-                : null;
-        },
         selectedIds,
         onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
             if (isValidating) {
@@ -605,6 +606,7 @@ export default function SettingsValidationDialog({
                             <PreparedDataTable
                                 columnsInfo={displayedColumns}
                                 data={tableData}
+                                getRowId={getSettingRowId}
                                 rowSelection={rowSelection}
                                 sourceSelection={sourceSelection}
                                 columnCustomization={columnCustomization}

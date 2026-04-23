@@ -165,6 +165,18 @@ describe("AbstractTableWithButtons", () => {
     expect(screen.queryByText(/Reset cached app data/i)).toBeNull();
   });
 
+  it("disables focus and remount refetching for load-mode table queries", () => {
+    mockedUseSuspenseQuery.mockReturnValue({
+      data: { data: { cells: [], errors: [] } },
+    } as never);
+
+    renderSubject();
+
+    const queryOptions = mockedUseSuspenseQuery.mock.calls[0]?.[0];
+    expect(queryOptions?.refetchOnWindowFocus).toBe(false);
+    expect(queryOptions?.refetchOnMount).toBe(false);
+  });
+
   it("preserves customized columns when load-mode parents rerender with new chrome props", async () => {
     mockedUseSuspenseQuery.mockReturnValue({
       data: { data: { cells: [], errors: [] } },

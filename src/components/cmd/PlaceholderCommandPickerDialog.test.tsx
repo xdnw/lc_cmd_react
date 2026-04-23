@@ -1,5 +1,5 @@
 import React, { useCallback } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -117,6 +117,46 @@ describe("PlaceholderCommandPickerDialog keyboard contract", () => {
 
     expect(document.activeElement).toBe(search);
     expect(search.getAttribute("aria-activedescendant")).toBe(options[1]?.getAttribute("id") ?? "");
+    expect(options[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(options[1]?.className).toContain("bg-accent");
+    expect(options[1]?.className).toContain("ring-1");
+  });
+
+  it("keeps the caret at the end if delayed autofocus settles after typing starts", () => {
+    const frameCallbacks: FrameRequestCallback[] = [];
+    const requestAnimationFrameSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback: FrameRequestCallback) => {
+      frameCallbacks.push(callback);
+      return frameCallbacks.length;
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    render(
+      <PlaceholderCommandPickerDialog
+        open
+        onOpenChange={vi.fn()}
+        placeholderType="Nation"
+        valueType="String"
+        onInsert={vi.fn()}
+      />,
+    );
+
+    const search = screen.getByRole("combobox") as HTMLInputElement;
+    search.focus();
+    fireEvent.change(search, { target: { value: "b" } });
+
+    act(() => {
+      for (const callback of frameCallbacks.splice(0)) {
+        callback(0);
+      }
+    });
+
+    expect(requestAnimationFrameSpy).toHaveBeenCalled();
+    expect(search.value).toBe("b");
+    expect(search.selectionStart).toBe(1);
+    expect(search.selectionEnd).toBe(1);
   });
 
   it("activates the active result from search on Enter", async () => {

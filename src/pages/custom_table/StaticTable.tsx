@@ -3,7 +3,7 @@ import { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx, Table
 import { AbstractTableWithButtons, TableProps } from "./AbstractTable";
 import { JSONValue } from "@/lib/internaltypes";
 
-export function StaticTable({ type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, rowSelection }: { type: string, selection: { [key: string]: string }, columns: (string | [string, string])[], sort?: OrderIdx | OrderIdx[] | undefined, clientColumns?: ClientColumnOverlay[], columnRenderers?: Record<string, string | ObjectColumnRender>, transformRows?: TableProps["transformRows"], rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined, indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode, indexColumnWidth?: number, onRowsRendered?: (rows: JSONValue[][]) => void, onColumnsLoaded?: (columns: ConfigColumns[]) => void, rowSelection?: TableRowSelection }) {
+export function StaticTable({ type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, getRowId, rowSelection }: { type: string, selection: { [key: string]: string }, columns: (string | [string, string])[], sort?: OrderIdx | OrderIdx[] | undefined, clientColumns?: ClientColumnOverlay[], columnRenderers?: Record<string, string | ObjectColumnRender>, transformRows?: TableProps["transformRows"], rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined, indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode, indexColumnWidth?: number, onRowsRendered?: (rows: JSONValue[][]) => void, onColumnsLoaded?: (columns: ConfigColumns[]) => void, getRowId?: TableProps["getRowId"], rowSelection?: TableRowSelection }) {
     const getTableProps = useCallback((): TableProps => {
         return {
             type: type,
@@ -22,9 +22,10 @@ export function StaticTable({ type, selection, columns, sort, clientColumns, col
             indexColumnWidth,
             onRowsRendered,
             onColumnsLoaded,
+            getRowId,
             rowSelection,
         };
-    }, [type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, rowSelection]);
+    }, [type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, getRowId, rowSelection]);
 
     return useMemo(() => (
         <AbstractTableWithButtons getTableProps={getTableProps} load={true} />

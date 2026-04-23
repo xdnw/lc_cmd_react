@@ -1,10 +1,14 @@
 /* eslint-disable react/jsx-no-bind, react-perf/jsx-no-new-function-as-prop */
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PreparedDataTable } from "./PreparedDataTable";
-import type { ConfigColumns } from "./DataTable";
+import type { ConfigColumns, TableRowSelection } from "./DataTable";
+
+const createPreparedTableModelMock = vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
+  columnsInfo,
+}));
 
 vi.mock("./tableCore", () => ({
   getStableConfigColumnId: (column: { columnId?: string; key?: string; index: number }) => column.columnId ?? column.key ?? `column:${column.index}`,
@@ -54,6 +58,10 @@ vi.mock("./DataTable", () => ({
       </div>
     );
   },
+}));
+
+vi.mock("./preparedTableModel", () => ({
+  createPreparedTableModel: createPreparedTableModelMock,
 }));
 
 vi.mock("./TableToolbar", () => ({
@@ -142,6 +150,46 @@ function createColumns(renderSuffix: string): ConfigColumns[] {
 }
 
 describe("PreparedDataTable", () => {
+  beforeEach(() => {
+    createPreparedTableModelMock.mockClear();
+  });
+
+  it("does not rebuild the prepared model when selection changes but row identity is stable", () => {
+    const getRowId = vi.fn((row: unknown[]) => Number(row[0] ?? -1));
+    const onSelectedIdsChange = vi.fn();
+    const initialSelection: TableRowSelection = {
+      selectedIds: new Set<number>(),
+      onSelectedIdsChange,
+    };
+
+    const { rerender } = render(
+      <PreparedDataTable
+        columnsInfo={createColumns("first")}
+        data={[[1, "b"]]}
+        getRowId={getRowId}
+        rowSelection={initialSelection}
+      />,
+    );
+
+    expect(createPreparedTableModelMock).toHaveBeenCalledTimes(1);
+
+    const nextSelection: TableRowSelection = {
+      selectedIds: new Set<number>([1]),
+      onSelectedIdsChange,
+    };
+
+    rerender(
+      <PreparedDataTable
+        columnsInfo={createColumns("first")}
+        data={[[1, "b"]]}
+        getRowId={getRowId}
+        rowSelection={nextSelection}
+      />,
+    );
+
+    expect(createPreparedTableModelMock).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves customized columns when parent rerenders refresh render-function refs", () => {
     const { rerender } = render(
       <PreparedDataTable

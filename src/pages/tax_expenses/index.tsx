@@ -978,10 +978,11 @@ function NationTable({
     });
   }, [rows, setSelectedIds]);
 
+  const getNationRowId = useCallback((row: JSONValue[]) => {
+    return getRowNumberValue(row, NATION_QUERY_INDEX.nationId);
+  }, []);
+
   const rowSelection = useMemo<TableRowSelection>(() => ({
-    getRowId: (row: JSONValue[]) => {
-      return getRowNumberValue(row, NATION_QUERY_INDEX.nationId);
-    },
     selectedIds,
     onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
       setSelectedIds(new Set(Array.from(nextSelectedIds).filter((nationId): nationId is number => typeof nationId === "number")));
@@ -1329,6 +1330,7 @@ function NationTable({
         columnsInfo={columns}
         data={tableData}
         rowClassName={highlightedRowClassName}
+        getRowId={getNationRowId}
         showIndexColumn
         indexColumnWidth={68}
         sourceSelection={{ value: nationSelection, label: "Copy source selection" }}

@@ -4,6 +4,7 @@ import {
     createTableQueryStateOverride,
     parseTablePageSizeQueryState,
     parseTableQueryState,
+    serializeTableDataQueryState,
     serializeTablePageSizeQueryState,
     serializeTableQueryState,
 } from "./queryState";
@@ -101,5 +102,25 @@ describe("grid query state", () => {
                 }),
             ),
         ).toBe(25);
+    });
+
+    it("includes viewport and page state in the internal data-query signature", () => {
+        const baseState = createState({
+            pageSize: "all",
+            viewport: { start: 0, end: 40 },
+        });
+        const nextViewportState = createState({
+            pageSize: "all",
+            viewport: { start: 40, end: 80 },
+        });
+        const nextPageState = createState({
+            pageIndex: 2,
+            pageSize: 25,
+        });
+
+        expect(serializeTableDataQueryState(baseState)).not.toBeNull();
+        expect(serializeTableDataQueryState(baseState)).not.toBe(serializeTableQueryState(baseState, DEFAULTS));
+        expect(serializeTableDataQueryState(baseState)).not.toBe(serializeTableDataQueryState(nextViewportState));
+        expect(serializeTableDataQueryState(baseState)).not.toBe(serializeTableDataQueryState(nextPageState));
     });
 });

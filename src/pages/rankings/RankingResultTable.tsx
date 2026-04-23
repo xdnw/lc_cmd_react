@@ -61,6 +61,14 @@ export function RankingResultTable({
     () => `${result.keyType}:${result.keyIds.join(",")}`,
     [result.keyIds, result.keyType],
   );
+  const getRankingRowId = useCallback((row: JSONValue[]) => {
+    if (!adapted.ok || (result.keyType !== "NATION" && result.keyType !== "ALLIANCE")) {
+      return null;
+    }
+
+    const rowId = Number(row[adapted.value.rowIdIndex]);
+    return Number.isFinite(rowId) && rowId > 0 ? rowId : null;
+  }, [adapted, result.keyType]);
 
   const rowSelection = useMemo(() => {
     if (!adapted.ok || (result.keyType !== "NATION" && result.keyType !== "ALLIANCE")) {
@@ -68,10 +76,6 @@ export function RankingResultTable({
     }
 
     return {
-      getRowId: (row: JSONValue[]) => {
-        const rowId = Number(row[adapted.value.rowIdIndex]);
-        return Number.isFinite(rowId) && rowId > 0 ? rowId : null;
-      },
       selectedIds,
       onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
         setSelectedIds(new Set(Array.from(nextSelectedIds).filter((id): id is number => typeof id === "number" && Number.isFinite(id) && id > 0)));
@@ -129,6 +133,7 @@ export function RankingResultTable({
         columnsInfo={adapted.value.columnsInfo}
         data={adapted.value.rows}
         rowClassName={rowClassName}
+        getRowId={getRankingRowId}
         rowSelection={rowSelection}
         sourceSelection={adapted.value.sourceSelection}
       />

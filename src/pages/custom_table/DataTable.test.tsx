@@ -6,10 +6,11 @@ import { DataTable, renderTableCellValue, type ConfigColumns, type DataTableHand
 import type { TableBootstrapResult, TableDataProvider, TablePageResult, TableQueryState, TableRowId } from "./grid/types";
 
 vi.mock("react-virtuoso", () => ({
-  TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components }: {
+  TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components, rangeChanged }: {
     totalCount: number;
     fixedHeaderContent?: () => React.ReactNode;
     itemContent: (index: number) => React.ReactNode;
+    rangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
     components?: {
       Table?: React.ComponentType<React.TableHTMLAttributes<HTMLTableElement>>;
       Scroller?: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
@@ -19,6 +20,11 @@ vi.mock("react-virtuoso", () => ({
     const Scroller = components?.Scroller ?? ((props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />);
     return (
       <Scroller>
+        {rangeChanged ? (
+          <button type="button" onClick={() => rangeChanged({ startIndex: 40, endIndex: 80 })}>
+            trigger-range-change
+          </button>
+        ) : null}
         <Table>
           <thead>{fixedHeaderContent?.()}</thead>
           <tbody>
@@ -99,16 +105,16 @@ function createBootstrap(): TableBootstrapResult {
     ],
     defaultSort: null,
     defaultVisibleColumnKeys: ["placeholder:name"],
-    rowCount: 1,
+    rowCount: 100,
   };
 }
 
 function createPageResult(overrides?: Partial<TablePageResult>): TablePageResult {
   return {
-    totalRowCount: 1,
-    filteredRowCount: 1,
+    totalRowCount: 100,
+    filteredRowCount: 100,
     allFilteredRowsSelected: false,
-    filteredRowIds: ["row-1"],
+    filteredRowIds: Array.from({ length: 100 }, (_, index) => `row-${index + 1}`),
     rows: [
       {
         id: "row-1",
@@ -124,7 +130,7 @@ function createPageResult(overrides?: Partial<TablePageResult>): TablePageResult
   };
 }
 
-function createModel(provider: TableDataProvider): TableRenderModel {
+function createModel(provider: TableDataProvider, rawRow: string[] = ["Alpha"]): TableRenderModel {
   const columnsInfo: ConfigColumns[] = [
     {
       title: "Name",
@@ -142,7 +148,7 @@ function createModel(provider: TableDataProvider): TableRenderModel {
     columnsInfo,
     getColumnKey: (column) => column.columnId ?? column.key ?? String(column.index),
     getColumnByKey: (columnKey) => columnsInfo.find((column) => (column.columnId ?? column.key) === columnKey),
-    getRawRowById: () => ["Alpha"],
+    getRawRowById: () => rawRow,
     getSourceRowIndex: () => 0,
     renderCustomCell: () => null,
   };
@@ -340,5 +346,125 @@ describe("DataTable", () => {
     await waitFor(() => {
       expect(screen.getByText("Alpha")).toBeTruthy();
     });
+  });
+
+  it("reruns the provider query when the virtualized viewport range changes", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /trigger-range-change/i }));
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(2);
+    });
+
+    const secondCall = vi.mocked(provider.query).mock.calls[1]?.[0];
+    expect(secondCall?.viewport).toEqual({ start: 40, end: 81 });
+  });
+
+  it("refreshes rendered cells when a new provider returns the same row ids with different cell content", async () => {
+    const createProvider = (text: string): TableDataProvider => ({
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult({
+        filteredRowIds: ["row-1"],
+        rows: [
+          {
+            id: "row-1",
+            cells: {
+              "placeholder:name": {
+                view: { kind: "text", text },
+              },
+            },
+          },
+        ],
+      })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [[text]] }),
+    });
+
+    const { rerender } = render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(createProvider("Alpha"), ["Alpha"])}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    rerender(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(createProvider("Beta"), ["Beta"])}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta")).toBeTruthy();
+    });
+    expect(screen.queryByText("Alpha")).toBeNull();
+  });
+
+  it("renders short tables without the virtualized 70vh shell", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue({
+        ...createBootstrap(),
+        rowCount: 1,
+      }),
+      query: vi.fn().mockResolvedValue(createPageResult({
+        totalRowCount: 1,
+        filteredRowCount: 1,
+        filteredRowIds: ["row-1"],
+      })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    expect(screen.queryByRole("button", { name: /trigger-range-change/i })).toBeNull();
   });
 });

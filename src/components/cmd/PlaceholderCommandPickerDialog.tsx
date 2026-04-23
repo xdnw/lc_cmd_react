@@ -239,8 +239,14 @@ const PlaceholderCommandPickerDialog = memo(function PlaceholderCommandPickerDia
 
     const focusSearchInput = useCallback(() => {
         requestAnimationFrame(() => {
-            searchRef.current?.focus();
-            searchRef.current?.select();
+            const searchInput = searchRef.current;
+            if (!searchInput) {
+                return;
+            }
+
+            searchInput.focus();
+            const end = searchInput.value.length;
+            searchInput.setSelectionRange(end, end);
         });
     }, []);
 
@@ -484,11 +490,6 @@ const PlaceholderCommandPickerDialog = memo(function PlaceholderCommandPickerDia
                 <div ref={rootRef} {...{ [DIALOG_LOCAL_ESCAPE_ATTR]: "true" }} onBlurCapture={handleBlurCapture} className="contents">
                     <DialogHeader className="border-b border-border/60 px-5 pt-5">
                         <DialogTitle>{selectedEntry ? `Configure ${selectedEntry.pathString}` : `Add simple ${placeholderType} placeholder`}</DialogTitle>
-                        <DialogDescription>
-                            {selectedEntry
-                                ? "Fill the placeholder arguments, then insert the generated placeholder token."
-                                : "Search the available placeholder paths. Zero-argument placeholders insert immediately; placeholders with arguments open a shared arg form first."}
-                        </DialogDescription>
                     </DialogHeader>
 
                     {!selectedEntry ? (
@@ -536,6 +537,7 @@ const PlaceholderCommandPickerDialog = memo(function PlaceholderCommandPickerDia
                                 <div style={{ height: `${totalHeight}px`, position: "relative" }}>
                                     {visibleEntries.map((entry, index) => {
                                         const top = (startIndex + index) * LIST_ROW_HEIGHT;
+                                        const isActive = startIndex + index === activeIndex;
                                         const argCount = entry.args.length;
                                         const requiredBadge = entry.requiredArgCount > 0
                                             ? `${entry.requiredArgCount} required`
@@ -550,23 +552,28 @@ const PlaceholderCommandPickerDialog = memo(function PlaceholderCommandPickerDia
                                                 data-entry-id={entry.id}
                                                 id={getSearchListOptionId(listboxId, entry.id)}
                                                 role="option"
-                                                aria-selected={startIndex + index === activeIndex}
+                                                aria-selected={isActive}
                                                 tabIndex={-1}
-                                                className="absolute left-0 right-0 flex h-10 flex-col items-start justify-center gap-0.5 border-b border-border/50 px-3 text-left transition-colors hover:bg-muted/40"
+                                                className={cn(
+                                                    "absolute left-0 right-0 flex h-10 flex-col items-start justify-center gap-0.5 border-b border-border/50 px-3 text-left transition-colors",
+                                                    isActive
+                                                        ? "z-10 bg-accent text-accent-foreground shadow-sm ring-1 ring-inset ring-border"
+                                                        : "hover:bg-muted/40",
+                                                )}
                                                 style={{ top: `${top}px` }}
                                                 onClick={handleEntryClick}
                                                 onMouseMove={entryHoverHandlers[index]}
                                                 title={entry.description}
                                             >
                                                 <div className="flex w-full items-center gap-2">
-                                                    <span className="truncate font-mono text-[11px] text-foreground">
+                                                    <span className={cn("truncate font-mono text-[11px]", isActive ? "text-accent-foreground" : "text-foreground")}>
                                                         <SearchMatchText text={entry.pathString} query={deferredSearchValue} />
                                                     </span>
                                                     <Badge variant={argCount === 0 ? "secondary" : "outline"} className="shrink-0 text-[10px]">
                                                         {requiredBadge}
                                                     </Badge>
                                                 </div>
-                                                <span className="truncate text-[10px] text-muted-foreground">
+                                                <span className={cn("truncate text-[10px]", isActive ? "text-accent-foreground/80" : "text-muted-foreground")}>
                                                     <SearchMatchText text={entry.description || "No description available."} query={deferredSearchValue} />
                                                 </span>
                                             </button>

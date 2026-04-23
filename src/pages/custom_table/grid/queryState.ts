@@ -173,6 +173,29 @@ export function serializeTableQueryState(
     return next ? JSON.stringify(next) : null;
 }
 
+export function serializeTableDataQueryState(
+    state: TableQueryState | null | undefined,
+): string | null {
+    if (!state) return null;
+
+    return JSON.stringify({
+        sort: state.sort ?? null,
+        filters: normalizeFilters(state.filters) ?? {},
+        pageIndex: Math.max(0, Math.floor(state.pageIndex ?? 0)),
+        pageSize: normalizePageSize(state.pageSize) ?? 10,
+        visibleColumnKeys: normalizeStringArray(state.visibleColumnKeys) ?? [],
+        columnOrderKeys: normalizeStringArray(state.columnOrderKeys) ?? [],
+        expandedRowIds: Array.from(state.expandedRowIds ?? []),
+        selectedRowIds: Array.from(state.selectedRowIds ?? []),
+        viewport: state.viewport
+            ? {
+                start: Math.max(0, Math.floor(state.viewport.start)),
+                end: Math.max(0, Math.floor(state.viewport.end)),
+            }
+            : null,
+    });
+}
+
 export function parseTableQueryState(
     rawValue: string | null | undefined,
 ): PersistedTableQueryState | null {

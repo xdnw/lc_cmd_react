@@ -15,7 +15,7 @@ import {
   setTableViewport,
   toggleTableSort,
 } from "./grid/controller";
-import { serializeTableQueryState } from "./grid/queryState";
+import { serializeTableDataQueryState } from "./grid/queryState";
 import type {
   TableBootstrapResult,
   TableCellModel,
@@ -92,7 +92,7 @@ export type ClientColumnOverlay = {
 export type TableRowSelectionId = TableRowId;
 
 export type TableRowSelection<IdT extends TableRowSelectionId = TableRowSelectionId> = {
-  getRowId: (row: JSONValue[], rowIdx: number) => IdT | null | undefined;
+  getRowId?: (row: JSONValue[], rowIdx: number) => IdT | null | undefined;
   selectedIds: ReadonlySet<IdT>;
   onSelectedIdsChange: (selectedIds: Set<IdT>) => void;
   onVisibleIdsChange?: (ids: IdT[]) => void;
@@ -123,7 +123,9 @@ export type DataTableStateSnapshot = {
   filteredRowIds: TableRowId[];
 };
 
-const INITIAL_VIEWPORT = { start: 0, end: 40 } as const;
+const INITIAL_VIEWPORT = { start: 0, end: 41 } as const;
+const SHORT_TABLE_ROW_THRESHOLD = INITIAL_VIEWPORT.end;
+const DEFAULT_TABLE_MAX_HEIGHT = "70vh";
 const ROW_HEIGHT = 28;
 
 const VirtuosoTable = ({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
@@ -193,7 +195,20 @@ function areTablePageRowsEqual(left: readonly TablePageRow[], right: readonly Ta
     return false;
   }
 
-  return left.every((row, index) => row.id === right[index]?.id);
+  return left.every((row, index) => {
+    const other = right[index];
+    if (!other || row.id !== other.id || row.rowClass !== other.rowClass) {
+      return false;
+    }
+
+    const leftCellKeys = Object.keys(row.cells);
+    const rightCellKeys = Object.keys(other.cells);
+    if (leftCellKeys.length !== rightCellKeys.length) {
+      return false;
+    }
+
+    return leftCellKeys.every((cellKey) => other.cells[cellKey] === row.cells[cellKey]);
+  });
 }
 
 function createTableQueryState(options: {
@@ -514,7 +529,7 @@ export function DataTable({
     controllerState,
     selectedRowIds,
   }), [bootstrap, controllerState, selectedRowIds]);
-  const pageQueryStateKey = useMemo(() => serializeTableQueryState(pageQueryState) ?? "", [pageQueryState]);
+  const pageQueryStateKey = useMemo(() => serializeTableDataQueryState(pageQueryState) ?? "", [pageQueryState]);
 
   useEffect(() => {
     pageQueryStateRef.current = pageQueryState;
@@ -634,9 +649,10 @@ export function DataTable({
       return;
     }
 
+    // react-virtuoso reports an inclusive endIndex; provider windows use an exclusive end.
     setControllerState(setTableViewport(currentBootstrap, currentState, {
       start: range.startIndex,
-      end: range.endIndex,
+      end: range.endIndex + 1,
     }));
   }, []);
 
@@ -704,18 +720,22 @@ export function DataTable({
     setDraggedColumnKey(null);
   }, []);
 
-  const defaultHeight = tableHeight ? "100%" : "70vh";
+  const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
+  const canRenderFullTable = !tableHeight
+    && visibleViewportStart === 0
+    && filteredRowCount <= SHORT_TABLE_ROW_THRESHOLD
+    && pageRows.length === filteredRowCount;
+  const defaultHeight = tableHeight ? "100%" : DEFAULT_TABLE_MAX_HEIGHT;
   const tableWrapperStyle = useMemo(() => {
     if (!tableHeight) {
-      return undefined;
+      return canRenderFullTable ? { maxHeight: DEFAULT_TABLE_MAX_HEIGHT } : undefined;
     }
 
     return {
       height: tableHeight,
       maxHeight: tableHeight,
     };
-  }, [tableHeight]);
-  const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
+  }, [canRenderFullTable, tableHeight]);
   const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
   const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? 28 : 36;
 
@@ -886,20 +906,35 @@ export function DataTable({
   return (
     <div
       ref={rootRef}
-      className={cn("min-h-0 overflow-hidden rounded-md border border-border bg-background", tableHeight ? "h-full" : undefined)}
+      className={cn(
+        "min-h-0 rounded-md border border-border bg-background",
+        canRenderFullTable ? "overflow-auto" : "overflow-hidden",
+        tableHeight ? "h-full" : undefined,
+      )}
       style={tableWrapperStyle}
     >
-      <TableVirtuoso
-        style={{ height: defaultHeight }}
-        totalCount={filteredRowCount}
-        fixedItemHeight={ROW_HEIGHT}
-        overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
-        increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
-        fixedHeaderContent={renderHeader}
-        rangeChanged={handleRangeChanged}
-        itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
-        components={VIRTUOSO_COMPONENTS}
-      />
+      {canRenderFullTable ? (
+        <VirtuosoTable>
+          <thead className="sticky top-0 z-10 bg-background">{renderHeader()}</thead>
+          <tbody>
+            {pageRows.map((row, rowIndex) => (
+              <tr key={row.id}>{renderRowCells(rowIndex)}</tr>
+            ))}
+          </tbody>
+        </VirtuosoTable>
+      ) : (
+        <TableVirtuoso
+          style={{ height: defaultHeight }}
+          totalCount={filteredRowCount}
+          defaultItemHeight={ROW_HEIGHT}
+          overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
+          increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
+          fixedHeaderContent={renderHeader}
+          rangeChanged={handleRangeChanged}
+          itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
+          components={VIRTUOSO_COMPONENTS}
+        />
+      )}
     </div>
   );
 }

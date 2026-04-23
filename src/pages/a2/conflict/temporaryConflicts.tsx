@@ -229,11 +229,13 @@ export default function TemporaryConflicts() {
     const selectAllVisible = useCallback(() => {
         addMany(renderedRowKeys);
     }, [addMany, renderedRowKeys]);
+
+    const getTemporaryConflictRowId = useCallback((row: JSONValue[]) => {
+        const rowKey = String(row[0] ?? "");
+        return rowKey.length > 0 ? rowKey : null;
+    }, []);
+
     const rowSelection = useMemo<TableRowSelection>(() => ({
-        getRowId: (row: JSONValue[]) => {
-            const rowKey = String(row[0] ?? "");
-            return rowKey.length > 0 ? rowKey : null;
-        },
         selectedIds,
         onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
             setSelectedIds(new Set(Array.from(nextSelectedIds).filter((id): id is string => typeof id === "string")));
@@ -322,6 +324,7 @@ export default function TemporaryConflicts() {
                 data={dataState}
                 sort={{ idx: 1, dir: "asc" }}
                 indexColumnWidth={64}
+                getRowId={getTemporaryConflictRowId}
                 rowSelection={rowSelection}
             />
         </>

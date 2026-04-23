@@ -109,4 +109,33 @@ describe("PlaceholderSuggestionPanel", () => {
         expect(screen.getByRole("option", { name: "Borg" })).toBeTruthy();
         expect(screen.getByText(/Accept: Ctrl\+Right \/ Ctrl\+Enter/i)).toBeTruthy();
     });
+
+    it("renders the active suggestion with a visible highlighted style", () => {
+        render(
+            <PlaceholderSuggestionPanel
+                view={buildPlaceholderSuggestionView({
+                    suggestions: [
+                        createSuggestion({
+                            label: "nation:",
+                            detail: "Select nations by name or id",
+                        }),
+                    ],
+                    searchValue: "",
+                })}
+                searchValue=""
+                listboxId="suggestion-list"
+                activeIndex={0}
+                activeDescendantId="suggestion-list-nation"
+                onSearchValueChange={vi.fn()}
+                onApplySuggestion={vi.fn()}
+                onActiveIndexChange={vi.fn()}
+                onDismiss={vi.fn()}
+            />,
+        );
+
+        const option = screen.getByRole("option", { name: "nation:" });
+        expect(option.getAttribute("aria-selected")).toBe("true");
+        expect(option.className).toContain("bg-accent");
+        expect(option.className).toContain("ring-1");
+    });
 });

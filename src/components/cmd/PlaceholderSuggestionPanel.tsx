@@ -206,7 +206,9 @@ const SuggestionRow = memo(function SuggestionRow({
                 tabIndex={-1}
                 className={cn(
                     "flex h-7 w-full items-center justify-between overflow-hidden rounded-md px-2 py-1 text-left",
-                    isHighlighted && "before:bg-accent text-accent-foreground",
+                    isHighlighted
+                        ? "bg-accent text-accent-foreground shadow-sm ring-1 ring-inset ring-border"
+                        : "hover:bg-muted/50",
                 )}
                 onMouseDown={handleMouseDown}
                 onMouseEnter={handleMouseEnter}
@@ -214,11 +216,14 @@ const SuggestionRow = memo(function SuggestionRow({
                 title={suggestion.detail}
             >
                 <span className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
-                    <span className="truncate font-mono text-[11px] text-foreground">
+                    <span className={cn("truncate font-mono text-[11px]", isHighlighted ? "text-accent-foreground" : "text-foreground")}>
                         <SearchMatchText text={suggestion.label} query={searchQuery} />
                     </span>
                     {secondaryText && (
-                        <span aria-hidden="true" className="truncate text-[10px] text-muted-foreground">
+                        <span
+                            aria-hidden="true"
+                            className={cn("truncate text-[10px]", isHighlighted ? "text-accent-foreground/80" : "text-muted-foreground")}
+                        >
                             <SearchMatchText text={secondaryText} query={searchQuery} />
                         </span>
                     )}

@@ -30,6 +30,7 @@ export const CONFLICT_COMMANDS = {
     editCategory: ["conflict", "edit", "category"],
     editRename: ["conflict", "edit", "rename"],
     editStart: ["conflict", "edit", "start"],
+    editDetectStart: ["conflict", "edit", "detect_start"],
     editEnd: ["conflict", "edit", "end"],
     deleteConflict: ["conflict", "delete"],
     allianceAdd: ["conflict", "alliance", "add"],
@@ -44,6 +45,7 @@ export type ConflictCommandPath = (typeof CONFLICT_COMMANDS)[keyof typeof CONFLI
 
 export type ConflictDetailRole =
     | "sync"
+    | "detect-start"
     | "field"
     | "default"
     | "danger"
@@ -170,6 +172,17 @@ const CONFLICT_ACTIONS = defineConflictActions([
             const conflict = requireConflictRow(row);
             return { conflicts: String(conflict.id) };
         },
+    },
+    {
+        id: "detect-start",
+        label: "Detect start",
+        description: "Detect the conflict's true start turn from war declarations.",
+        command: CONFLICT_COMMANDS.editDetectStart,
+        scope: "row",
+        permission: CONFLICT_EDIT_PERMISSION_PATH,
+        requiresDialog: true,
+        detailRole: "detect-start",
+        buildArgs: ({ row }) => withConflict(requireConflictRow(row)),
     },
     {
         id: "edit-rename",
@@ -517,6 +530,10 @@ export function buildConflictDetailFields(
 
 export function getConflictHeaderSyncAction(actions: readonly ConflictRowAction[]): ConflictRowAction | undefined {
     return getActionByDetailRole(actions, "sync");
+}
+
+export function getConflictHeaderDetectStartAction(actions: readonly ConflictRowAction[]): ConflictRowAction | undefined {
+    return getActionByDetailRole(actions, "detect-start");
 }
 
 export function getConflictAllianceAddAction(actions: readonly ConflictRowAction[]): ConflictRowAction | undefined {

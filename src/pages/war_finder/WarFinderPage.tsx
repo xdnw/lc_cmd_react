@@ -25,10 +25,13 @@ import Color from "@/components/renderer/Color";
 import { useSession } from "@/components/api/SessionContext";
 import { cn } from "@/lib/utils";
 import {
+    applyWarFinderAllies,
     applyWarFinderSelector,
+    isWarFinderAlliesPreset,
     isWarFinderSelectorPreset,
     normalizeWarFinderSelector,
     parseWarFinderSearchParamState,
+    WAR_FINDER_ALLIES_PRESETS,
     WAR_FINDER_SELECTOR_PRESETS,
     writeWarFinderSearchParamState,
 } from "@/pages/war_finder/warFinderState";
@@ -51,6 +54,7 @@ export type WarFinderPageConfig<TOutput = WebTargets> = {
     title: string;
     basePath: string;
     selectorDefault: string;
+    alliesDefault?: string;
     emptyStateMessage?: string;
     options: Record<string, WarFinderOption<TOutput>>;
     renderOutput?: (output: TOutput) => ReactNode;
@@ -60,6 +64,7 @@ function buildWarFinderQueryArgs<TOutput>(
     option: WarFinderOption<TOutput>,
     nation: string,
     selector: string,
+    allies: string | undefined,
 ): DefinedEndpointArgValues {
     const nationArgName = option.nationArgName ?? "nation";
     const selectorArgName = option.selectorArgName ?? "nations";
@@ -68,10 +73,13 @@ function buildWarFinderQueryArgs<TOutput>(
     const selectedTargets = typeof selectorTemplate === "string"
         ? applyWarFinderSelector(selectorTemplate, selector)
         : selectorTemplate;
+    const selectedTargetsWithAllies = typeof selectedTargets === "string" && typeof allies === "string"
+        ? applyWarFinderAllies(selectedTargets, allies)
+        : selectedTargets;
 
     return normalizeEndpointArgValues(option.endpoint, {
         ...option.defaultValues,
-        ...(typeof selectedTargets === "string" ? { [selectorArgName]: selectedTargets } : {}),
+        ...(typeof selectedTargetsWithAllies === "string" ? { [selectorArgName]: selectedTargetsWithAllies } : {}),
         [nationArgName]: nation,
     });
 }
@@ -94,8 +102,10 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
     const selectorBreakdown = useMemo(() => getTypeBreakdown(CM, "Set<DBNation>"), []);
     const routeState = useMemo(() => parseWarFinderSearchParamState(searchParams), [searchParams]);
     const selectorDefault = config.selectorDefault.trim();
+    const alliesDefault = config.alliesDefault?.trim();
     const [nation, setNation] = useSyncedState<string | undefined>(nationParam ?? routeState.nation ?? session?.nation_name);
     const [selector, setSelector] = useSyncedState<string>(routeState.selector ?? selectorDefault);
+    const [allies, setAllies] = useSyncedState<string>(routeState.allies ?? alliesDefault ?? "");
     const [isNationPickerOpen, setIsNationPickerOpen] = useState(false);
     const [selectedOptionKey, setSelectedOptionKey] = useState(defaultOptionKey);
 
@@ -119,12 +129,20 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
         () => normalizeWarFinderSelector(selector, selectorDefault),
         [selector, selectorDefault],
     );
-    const buildSearchParams = useCallback((nextNation: string | undefined, nextSelector: string) => {
+    const normalizedAllies = useMemo(
+        () => alliesDefault ? normalizeWarFinderSelector(allies, alliesDefault) : undefined,
+        [allies, alliesDefault],
+    );
+    const buildSearchParams = useCallback((nextNation: string | undefined, nextSelector: string, nextAllies: string | undefined) => {
         return writeWarFinderSearchParamState(searchParams, {
             nation: nextNation,
             selector: nextSelector,
-        }, selectorDefault);
-    }, [searchParams, selectorDefault]);
+            allies: nextAllies,
+        }, {
+            selector: selectorDefault,
+            allies: alliesDefault,
+        });
+    }, [alliesDefault, searchParams, selectorDefault]);
     const renderOutput = useMemo(() => {
         if (config.renderOutput) {
             return config.renderOutput;
@@ -138,9 +156,9 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
         }
 
         return Object.fromEntries(
-            optionKeys.map((key) => [key, buildWarFinderQueryArgs(config.options[key], nation, normalizedSelector)])
+            optionKeys.map((key) => [key, buildWarFinderQueryArgs(config.options[key], nation, normalizedSelector, normalizedAllies)])
         ) as Record<string, DefinedEndpointArgValues>;
-    }, [config.options, nation, normalizedSelector, optionKeys]);
+    }, [config.options, nation, normalizedAllies, normalizedSelector, optionKeys]);
 
     useEffect(() => {
         if (!nation) {
@@ -151,23 +169,38 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
     const updateNation = useCallback((newNation: string) => {
         setNation(newNation);
         setIsNationPickerOpen(false);
-        const nextSearchParams = buildSearchParams(newNation, normalizedSelector);
+        const nextSearchParams = buildSearchParams(newNation, normalizedSelector, normalizedAllies);
         navigate({
             pathname: `${normalizeBasePath(config.basePath)}/${newNation}`,
             search: nextSearchParams.size > 0 ? `?${nextSearchParams.toString()}` : "",
         }, { preventScrollReset: true });
-    }, [buildSearchParams, config.basePath, navigate, normalizedSelector, setNation]);
+    }, [buildSearchParams, config.basePath, navigate, normalizedAllies, normalizedSelector, setNation]);
 
     const updateSelector = useCallback((_name: string, value: string) => {
         const nextSelector = value;
         const normalizedNextSelector = normalizeWarFinderSelector(value, selectorDefault);
         setSelector((currentSelector) => currentSelector !== nextSelector ? nextSelector : currentSelector);
-        setSearchParams(buildSearchParams(nation, normalizedNextSelector), { replace: true, preventScrollReset: true });
-    }, [buildSearchParams, nation, selectorDefault, setSearchParams, setSelector]);
+        setSearchParams(buildSearchParams(nation, normalizedNextSelector, normalizedAllies), { replace: true, preventScrollReset: true });
+    }, [buildSearchParams, nation, normalizedAllies, selectorDefault, setSearchParams, setSelector]);
+
+    const updateAllies = useCallback((_name: string, value: string) => {
+        if (!alliesDefault) {
+            return;
+        }
+
+        const nextAllies = value;
+        const normalizedNextAllies = normalizeWarFinderSelector(value, alliesDefault);
+        setAllies((currentAllies) => currentAllies !== nextAllies ? nextAllies : currentAllies);
+        setSearchParams(buildSearchParams(nation, normalizedSelector, normalizedNextAllies), { replace: true, preventScrollReset: true });
+    }, [alliesDefault, buildSearchParams, nation, normalizedSelector, setAllies, setSearchParams]);
 
     const handleSelectorPresetChange = useCallback((value: (typeof WAR_FINDER_SELECTOR_PRESETS)[number]) => {
         updateSelector("selector", value);
     }, [updateSelector]);
+
+    const handleAlliesPresetChange = useCallback((value: (typeof WAR_FINDER_ALLIES_PRESETS)[number]) => {
+        updateAllies("allies", value);
+    }, [updateAllies]);
 
     const handleSelectorPresetMouseDown = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
         if (isPrimaryPointerPress(event)) {
@@ -183,6 +216,15 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
 
         handleSelectorPresetChange(preset);
     }, [handleSelectorPresetChange]);
+
+    const handleAlliesPresetClick = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
+        const preset = event.currentTarget.dataset.alliesPreset;
+        if (!preset || !isWarFinderAlliesPreset(preset)) {
+            return;
+        }
+
+        handleAlliesPresetChange(preset);
+    }, [handleAlliesPresetChange]);
 
     const openNationPicker = useCallback(() => {
         setIsNationPickerOpen(true);
@@ -284,6 +326,45 @@ export default function WarFinderPage<TOutput = WebTargets>({ config }: { config
                             />
                         </div>
                     </div>
+                    {alliesDefault && (
+                        <div className="mt-2 flex flex-wrap items-start gap-2">
+                            <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Allies selector presets">
+                                {WAR_FINDER_ALLIES_PRESETS.map((preset) => {
+                                    const isActive = normalizedAllies === preset;
+
+                                    return (
+                                        <Button
+                                            key={preset}
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            aria-pressed={isActive}
+                                            data-allies-preset={preset}
+                                            onMouseDown={handleSelectorPresetMouseDown}
+                                            onClick={handleAlliesPresetClick}
+                                            className={cn(
+                                                "h-6 rounded-sm border px-2 font-mono text-[11px] before:rounded-[inherit]",
+                                                isActive
+                                                    ? "border-primary/40 text-foreground before:bg-background"
+                                                    : "border-primary/20 text-primary/80 before:bg-black/10 hover:text-foreground hover:before:bg-background",
+                                            )}
+                                        >
+                                            {preset}
+                                        </Button>
+                                    );
+                                })}
+                            </div>
+                            <div className="min-w-[16rem] flex-1">
+                                <ArgInput
+                                    argName="allies"
+                                    breakdown={selectorBreakdown}
+                                    initialValue={allies}
+                                    setOutputValue={updateAllies}
+                                    displayMode="focus-pane"
+                                />
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 <section>

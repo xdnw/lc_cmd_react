@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyWarFinderAllies,
   applyWarFinderSelector,
   parseWarFinderSearchParamState,
   writeWarFinderSearchParamState,
@@ -19,11 +20,17 @@ describe("warFinderState", () => {
     );
   });
 
+  it("replaces allies coalition placeholders in target templates", () => {
+    expect(applyWarFinderAllies("~enemies,#fighting(~allies)", "*")).toBe(
+      "~enemies,#fighting(*)",
+    );
+  });
+
   it("round-trips nation and selector search params while omitting default selectors", () => {
     const searchParams = writeWarFinderSearchParamState(
       new URLSearchParams(),
       { nation: "borg", selector: "~enemies" },
-      "~enemies",
+      { selector: "~enemies" },
     );
 
     expect(searchParams.get("nation")).toBe("borg");
@@ -32,12 +39,33 @@ describe("warFinderState", () => {
     const customSearchParams = writeWarFinderSearchParamState(
       searchParams,
       { nation: "borg", selector: "*" },
-      "~enemies",
+      { selector: "~enemies" },
     );
 
     expect(parseWarFinderSearchParamState(customSearchParams)).toEqual({
       nation: "borg",
       selector: "*",
+    });
+  });
+
+  it("round-trips allies search params while omitting default allies", () => {
+    const searchParams = writeWarFinderSearchParamState(
+      new URLSearchParams(),
+      { nation: "borg", selector: "~enemies", allies: "~allies" },
+      { selector: "~enemies", allies: "~allies" },
+    );
+
+    expect(searchParams.has("allies")).toBe(false);
+
+    const customSearchParams = writeWarFinderSearchParamState(
+      searchParams,
+      { nation: "borg", selector: "~enemies", allies: "*" },
+      { selector: "~enemies", allies: "~allies" },
+    );
+
+    expect(parseWarFinderSearchParamState(customSearchParams)).toEqual({
+      nation: "borg",
+      allies: "*",
     });
   });
 });

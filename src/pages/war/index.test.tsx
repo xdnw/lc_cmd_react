@@ -1,5 +1,5 @@
 /* eslint-disable react/jsx-no-bind */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -176,6 +176,17 @@ describe("WarSection settings button", () => {
     });
   });
 
+  it("injects allies query overrides into fighting filters", () => {
+    renderWarPage("/war/demo-nation?allies=*");
+
+    const button = screen.getByRole("button", { name: /open high settings/i });
+    expect(readButtonInitialValues(button)).toMatchObject({
+      targets: "~enemies,#fighting(*),#getStrongestEnemy()>0.66",
+      onlyPriority: "True",
+      onlyEasy: "True",
+    });
+  });
+
   it("applies a selector preset in one click without resetting the active finder tab", async () => {
     renderWarPage();
 
@@ -189,7 +200,8 @@ describe("WarSection settings button", () => {
       target: { value: "nation:Borg" },
     });
 
-    const selectorPresetButton = screen.getByRole("button", { name: /^\*$/i });
+    const selectorPresetGroup = screen.getByRole("group", { name: /target selector presets/i });
+    const selectorPresetButton = within(selectorPresetGroup).getByRole("button", { name: /^\*$/i });
     fireEvent.mouseDown(selectorPresetButton, { button: 0 });
     fireEvent.click(selectorPresetButton);
 
@@ -203,6 +215,35 @@ describe("WarSection settings button", () => {
       onlyEasy: "True",
       includeInactives: "True",
       includeApplicants: "True",
+    });
+  });
+
+  it("applies an allies preset without resetting the active finder tab", async () => {
+    renderWarPage();
+
+    fireEvent.click(screen.getByRole("tab", { name: /high/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open high settings/i })).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText("war-finder-allies"), {
+      target: { value: "nation:Borg" },
+    });
+
+    const alliesPresetButton = screen.getByRole("button", { name: /^~allies$/i });
+    fireEvent.mouseDown(alliesPresetButton, { button: 0 });
+    fireEvent.click(alliesPresetButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /open high settings/i })).toBeTruthy();
+    });
+
+    expect((screen.getByLabelText("war-finder-allies") as HTMLInputElement).value).toBe("~allies");
+    expect(readButtonInitialValues(screen.getByRole("button", { name: /open high settings/i }))).toMatchObject({
+      targets: "~enemies,#fighting(~allies),#getStrongestEnemy()>0.66",
+      onlyPriority: "True",
+      onlyEasy: "True",
     });
   });
 });

@@ -571,6 +571,34 @@ export interface ConflictPosts {
     posts: { [index: string]: { [index: string]: any[] } };
 }
 
+export interface WebConflictStartDetectionAllianceSummary {
+    allianceId: number;
+    allianceName?: string;
+    nations: number;
+    declarations: number;
+}
+
+export interface WebConflictStartDetectionCandidate {
+    turn: number;
+    coal1Nations: number;
+    coal2Nations: number;
+    coal1Declarations: number;
+    coal2Declarations: number;
+    totalDeclarations: number;
+    coal1Alliances: WebConflictStartDetectionAllianceSummary[];
+    coal2Alliances: WebConflictStartDetectionAllianceSummary[];
+}
+
+export interface WebConflictStartDetection {
+    conflictId: string;
+    currentStartTurn: number;
+    searchedFromTurn: number;
+    appliedStartTurn?: number;
+    applied: boolean;
+    token?: string;
+    candidates: WebConflictStartDetectionCandidate[];
+}
+
 export interface WebVirtualConflict {
     id: string;
     name: string;

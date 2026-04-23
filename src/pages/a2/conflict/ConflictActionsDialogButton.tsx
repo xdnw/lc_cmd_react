@@ -24,6 +24,7 @@ import {
     getConflictFooterActions,
     getConflictForumPostAddAction,
     getConflictForumPostRemoveAction,
+    getConflictHeaderDetectStartAction,
     getConflictHeaderSyncAction,
     withConflictDialogArgs,
     type ConflictFormattedValues,
@@ -37,6 +38,7 @@ import {
     parseConflictAllianceEntries,
     parseConflictPosts,
 } from "./ConflictAssociationSections";
+import ConflictDetectStartLauncher from "./ConflictDetectStartControls";
 import { buildActionDialogMaps, toRowActionsDetailFields } from "./conflictDialogWiring";
 
 const EMPTY_SELECTED_IDS = new Set<number>();
@@ -251,6 +253,7 @@ export default function ConflictActionsDialogButton({
             columnsInfo: runtimeColumnsInfo,
         });
         const syncAction = getConflictHeaderSyncAction(visibleActions);
+        const detectStartAction = getConflictHeaderDetectStartAction(visibleActions);
         const footerActions = getConflictFooterActions(visibleActions);
         const allianceAddAction = getConflictAllianceAddAction(visibleActions);
         const allianceAddForNationAction = getConflictAllianceAddForNationAction(visibleActions);
@@ -269,6 +272,16 @@ export default function ConflictActionsDialogButton({
                 label: "Sync",
                 onClick: openDialogByActionId.get(syncAction.id),
                 disabled: !canRunAction(syncAction),
+            }] : []),
+            ...(detectStartAction ? [{
+                key: detectStartAction.id,
+                content: (
+                    <ConflictDetectStartLauncher
+                        row={row}
+                        disabled={!canRunAction(detectStartAction)}
+                        onApplied={() => onPopupActionSuccess(detectStartAction.id)}
+                    />
+                ),
             }] : []),
             {
                 key: "wars-frontend",

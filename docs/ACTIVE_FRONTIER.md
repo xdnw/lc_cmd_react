@@ -17,12 +17,13 @@
 - The shared recommendation and implementation checklist now live in `docs/shared-table-port-checklist.md`.
 - The first headless implementation slice now exists under `src/pages/custom_table/grid`: non-UI controller/state/query/render/provider/export/virtualization modules were copied from the Svelte grid, adapted to local imports, and moved onto a `TableCellModel`-based contract while preserving `Grid*` compatibility aliases for the current port stage.
 - That slice is validated by focused vitest coverage in `src/pages/custom_table/grid/*.test.ts` and `src/pages/custom_table/grid/providers/inMemoryProvider.test.ts`, and the repo-level `npm run typecheck` passes with it in place.
+- A pre-cutover Lighthouse baseline for the representative `#/view_table` route now lives in `docs/shared-table-port-lighthouse.md`, with the JSON artifact captured at `test-results/shared-table-lighthouse-baseline.json`.
 
 ## Remaining Acceptance Gaps
 
 - The React renderer and shared-table entry points still run on the old prepared-row + `react-data-grid` boundary; nothing in `PreparedDataTable.tsx`, `DataTable.tsx`, `TableToolbar.tsx`, or `AbstractTable.tsx` consumes the new headless core yet.
 - The current headless folder still carries `Grid*` compatibility naming internally; the remaining work is to wire the renderer and shared callers onto the table-model boundary, then collapse the compatibility layer once the old grid path is gone.
-- The implementation definition of done now also requires a Lighthouse baseline on a representative table surface before the cutover, followed by post-port Lighthouse validation and fixes for any materially relevant table latency regressions.
+- The implementation definition of done still requires post-port Lighthouse validation on the same representative table surface, plus fixes for any materially relevant table latency regressions against the recorded baseline.
 
 ## Next Command Or Slice
 

@@ -273,7 +273,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization.
 - [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
 - [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
-- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done.
+- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (user note: before is at: H:\Github\lc_cmd_react\docs\shared-table-port-lighthouse.md)
 
 ### 10. Remove the old dependency only after parity is real
 

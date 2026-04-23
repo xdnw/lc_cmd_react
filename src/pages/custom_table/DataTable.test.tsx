@@ -91,14 +91,14 @@ function createBootstrap(): TableBootstrapResult {
   return {
     columns: [
       {
-        key: "name",
+        key: "placeholder:name",
         title: "Name",
         sortable: "text",
         filterable: true,
       },
     ],
     defaultSort: null,
-    defaultVisibleColumnKeys: ["name"],
+    defaultVisibleColumnKeys: ["placeholder:name"],
     rowCount: 1,
   };
 }
@@ -238,6 +238,107 @@ describe("DataTable", () => {
 
     await waitFor(() => {
       expect(provider.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("does not rerun provider query when selection changes", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    function SelectionHarness() {
+      const [selectedIds, setSelectedIds] = React.useState<Set<TableRowId>>(new Set());
+
+      return (
+        <DataTable
+          table={{ current: null } as React.RefObject<DataTableHandle | null>}
+          model={createModel(provider)}
+          searchSet={new Set()}
+          rowSelection={{
+            ...createSelection(selectedIds),
+            onSelectedIdsChange: setSelectedIds,
+          }}
+          setColumns={vi.fn()}
+          setSort={vi.fn()}
+        />
+      );
+    }
+
+    render(<SelectionHarness />);
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /toggle selection for row-1/i }));
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps the table mounted during follow-up queries after the first page resolves", async () => {
+    let resolveInitialQuery: ((result: TablePageResult) => void) | null = null;
+    let resolveSecondQuery: ((result: TablePageResult) => void) | null = null;
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn()
+        .mockImplementationOnce(() => new Promise<TablePageResult>((resolve) => {
+          resolveInitialQuery = resolve;
+        }))
+        .mockImplementationOnce(() => new Promise<TablePageResult>((resolve) => {
+          resolveSecondQuery = resolve;
+        })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(resolveInitialQuery).toBeTypeOf("function");
+    });
+
+    await act(async () => {
+      resolveInitialQuery?.(createPageResult());
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /name/i }));
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(2);
+      expect(resolveSecondQuery).toBeTypeOf("function");
+    });
+
+    expect(screen.queryByText("Loading table data...")).toBeNull();
+    expect(screen.getByRole("button", { name: /name/i })).toBeTruthy();
+
+    await act(async () => {
+      resolveSecondQuery?.(createPageResult());
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
     });
   });
 });

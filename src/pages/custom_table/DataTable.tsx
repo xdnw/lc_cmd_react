@@ -126,6 +126,22 @@ export type DataTableStateSnapshot = {
 const INITIAL_VIEWPORT = { start: 0, end: 40 } as const;
 const ROW_HEIGHT = 28;
 
+const VirtuosoTable = ({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
+  <table {...props} className={cn("w-full table-fixed border-collapse", className)} />
+);
+
+const VirtuosoScroller = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(function VirtuosoScroller(
+  { className, ...props },
+  ref,
+) {
+  return <div {...props} ref={ref} className={cn("h-full overflow-auto", className)} />;
+});
+
+const VIRTUOSO_COMPONENTS = {
+  Table: VirtuosoTable,
+  Scroller: VirtuosoScroller,
+} as const;
+
 type AsyncStatus = "idle" | "loading" | "ready" | "error";
 
 function formatTableCellText(value: JSONValue): string {
@@ -178,6 +194,29 @@ function areTablePageRowsEqual(left: readonly TablePageRow[], right: readonly Ta
   }
 
   return left.every((row, index) => row.id === right[index]?.id);
+}
+
+function createTableQueryState(options: {
+  bootstrap: TableBootstrapResult | null;
+  controllerState: TableControllerState | null;
+  selectedRowIds?: TableRowId[];
+}): TableQueryState | null {
+  const { bootstrap, controllerState, selectedRowIds } = options;
+  if (!bootstrap || !controllerState) {
+    return null;
+  }
+
+  return {
+    sort: controllerState.sort,
+    filters: controllerState.filters,
+    pageIndex: controllerState.pageIndex,
+    pageSize: controllerState.pageSize,
+    visibleColumnKeys: bootstrap.columns.map((column) => column.key),
+    columnOrderKeys: bootstrap.columns.map((column) => column.key),
+    expandedRowIds: controllerState.expandedRowIds,
+    selectedRowIds: selectedRowIds ?? controllerState.selectedRowIds,
+    viewport: controllerState.viewport,
+  };
 }
 
 function TableTextCell({ text }: { text: string }) {
@@ -375,14 +414,17 @@ export function DataTable({
   const [filteredRowIds, setFilteredRowIds] = useState<TableRowId[]>([]);
   const [bootstrapStatus, setBootstrapStatus] = useState<AsyncStatus>("idle");
   const [queryStatus, setQueryStatus] = useState<AsyncStatus>("idle");
+  const [hasResolvedQuery, setHasResolvedQuery] = useState(false);
   const [draggedColumnKey, setDraggedColumnKey] = useState<string | null>(null);
   const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
   const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
+  const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection?.selectedIds]);
   const isMobile = viewportWidth < 768;
   const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => getVisibleColumnsInfo(model.columnsInfo, isMobile), [isMobile, model.columnsInfo]);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const bootstrapRef = useRef<TableBootstrapResult | null>(null);
   const controllerStateRef = useRef<TableControllerState | null>(null);
+  const pageQueryStateRef = useRef<TableQueryState | null>(null);
   const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
   const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
 
@@ -412,6 +454,14 @@ export function DataTable({
   }, [table]);
 
   useEffect(() => {
+    setHasResolvedQuery(false);
+    setQueryStatus("idle");
+    setFilteredRowCount(0);
+    setFilteredRowIds([]);
+    setPageRows([]);
+  }, [model.provider]);
+
+  useEffect(() => {
     let cancelled = false;
     setBootstrapStatus("loading");
     void model.provider.bootstrap().then((nextBootstrap) => {
@@ -439,7 +489,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, requestedSort]);
+  }, [model.provider]);
 
   useEffect(() => {
     if (!bootstrap) {
@@ -455,33 +505,30 @@ export function DataTable({
       }));
   }, [bootstrap, requestedSort]);
 
-  const queryState = useMemo<TableQueryState | null>(() => {
-    if (!controllerState || !bootstrap) {
-      return null;
-    }
-
-    return {
-      sort: controllerState.sort,
-      filters: controllerState.filters,
-      pageIndex: controllerState.pageIndex,
-      pageSize: controllerState.pageSize,
-      visibleColumnKeys: bootstrap.columns.map((column) => column.key),
-      columnOrderKeys: bootstrap.columns.map((column) => column.key),
-      expandedRowIds: controllerState.expandedRowIds,
-      selectedRowIds: rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : controllerState.selectedRowIds,
-      viewport: controllerState.viewport,
-    };
-  }, [bootstrap, controllerState, rowSelection]);
-  const queryStateKey = useMemo(() => serializeTableQueryState(queryState) ?? "", [queryState]);
+  const pageQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
+    bootstrap,
+    controllerState,
+  }), [bootstrap, controllerState]);
+  const snapshotQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
+    bootstrap,
+    controllerState,
+    selectedRowIds,
+  }), [bootstrap, controllerState, selectedRowIds]);
+  const pageQueryStateKey = useMemo(() => serializeTableQueryState(pageQueryState) ?? "", [pageQueryState]);
 
   useEffect(() => {
-    if (!queryState) {
+    pageQueryStateRef.current = pageQueryState;
+  }, [pageQueryState]);
+
+  useEffect(() => {
+    const currentPageQueryState = pageQueryStateRef.current;
+    if (!currentPageQueryState) {
       return;
     }
 
     let cancelled = false;
-    setQueryStatus((current) => current === "ready" ? "loading" : "loading");
-    void model.provider.query(queryState).then((result) => {
+    setQueryStatus("loading");
+    void model.provider.query(currentPageQueryState).then((result) => {
       if (cancelled) {
         return;
       }
@@ -495,6 +542,7 @@ export function DataTable({
         return areSelectionIdsEqual(current, result.filteredRowIds) ? current : result.filteredRowIds;
       });
       setPageRows((current) => areTablePageRowsEqual(current, result.rows) ? current : result.rows);
+      setHasResolvedQuery(true);
       setQueryStatus("ready");
     }).catch(() => {
       if (cancelled) {
@@ -507,10 +555,11 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, queryStateKey]);
+  }, [model.provider, pageQueryStateKey]);
 
   useEffect(() => {
-    if (!queryState || (!rowSelection?.onVisibleIdsChange && !onRowsRendered && !onSnapshotChange)) {
+    const currentPageQueryState = pageQueryStateRef.current;
+    if (!currentPageQueryState || (!rowSelection?.onVisibleIdsChange && !onRowsRendered && !onSnapshotChange)) {
       return;
     }
 
@@ -523,7 +572,7 @@ export function DataTable({
     }
 
     let cancelled = false;
-    void model.provider.getFilteredRowIds(queryState).then((ids) => {
+    void model.provider.getFilteredRowIds(currentPageQueryState).then((ids) => {
       if (cancelled) {
         return;
       }
@@ -534,7 +583,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [filteredRowCount, filteredRowIds.length, model.provider, onRowsRendered, onSnapshotChange, queryStateKey, queryStatus, rowSelection?.onVisibleIdsChange]);
+  }, [filteredRowCount, filteredRowIds.length, model.provider, onRowsRendered, onSnapshotChange, pageQueryStateKey, queryStatus, rowSelection?.onVisibleIdsChange]);
 
   useEffect(() => {
     if (!onRowsRendered) {
@@ -567,16 +616,16 @@ export function DataTable({
   }, [filteredRowIds, rowSelection]);
 
   useEffect(() => {
-    if (!queryState || !onSnapshotChange) {
+    if (!snapshotQueryState || !onSnapshotChange) {
       return;
     }
 
     onSnapshotChange({
       provider: model.provider,
-      queryState,
+      queryState: snapshotQueryState,
       filteredRowIds,
     });
-  }, [filteredRowIds, model.provider, onSnapshotChange, queryState]);
+  }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState]);
 
   const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
     const currentBootstrap = bootstrapRef.current;
@@ -666,7 +715,7 @@ export function DataTable({
       maxHeight: tableHeight,
     };
   }, [tableHeight]);
-  const visibleViewportStart = queryState?.viewport?.start ?? 0;
+  const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
   const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
   const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? 28 : 36;
 
@@ -807,7 +856,10 @@ export function DataTable({
     );
   }, [defaultIndexColumnWidth, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, pageRows, renderMoreCell, rowClassName, rowSelection, searchSet, showIndexColumn, visibleColumnsInfo, visibleViewportStart]);
 
-  if (!bootstrap || !queryState || bootstrapStatus === "loading" || queryStatus === "loading") {
+  const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
+  const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !hasResolvedQuery);
+
+  if (isInitialLoading) {
     return (
       <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background" style={tableWrapperStyle}>
         <div className="text-sm text-muted-foreground">Loading table data...</div>
@@ -815,7 +867,7 @@ export function DataTable({
     );
   }
 
-  if (bootstrapStatus === "error" || queryStatus === "error") {
+  if (hasLoadError) {
     return (
       <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background text-sm text-destructive" style={tableWrapperStyle}>
         Failed to load table data.
@@ -846,12 +898,7 @@ export function DataTable({
         fixedHeaderContent={renderHeader}
         rangeChanged={handleRangeChanged}
         itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
-        components={{
-          Table: (props) => <table {...props} className="w-full table-fixed border-collapse" />,
-          Scroller: React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((props, ref) => (
-            <div {...props} ref={ref} className={cn("h-full overflow-auto", props.className)} />
-          )),
-        }}
+        components={VIRTUOSO_COMPONENTS}
       />
     </div>
   );

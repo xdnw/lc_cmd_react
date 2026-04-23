@@ -40,8 +40,7 @@ function toQueryArgs(mode: Mode): { readonly [key: string]: string | string[] } 
 }
 
 function buildColumns(
-    selectedIds: Set<string>,
-    onToggleRowSelection: (rowKey: string, rowIdx: number, shiftKey: boolean) => void,
+    getSelectedIds: () => Set<string>,
     rowActions: readonly TemporaryConflictRowAction[],
     canRunTableAction: (action: TemporaryConflictRowAction | TemporaryConflictBulkAction) => boolean,
     canEditActions: boolean,
@@ -88,7 +87,7 @@ function buildColumns(
                             <TemporaryConflictActionsDialogButton
                                 row={row}
                                 rowLabel={row.meta.uuid}
-                                selectedIds={selectedIds}
+                                getSelectedIds={getSelectedIds}
                                 actions={rowActions}
                                 canRunAction={canRunTableAction}
                                 canEdit={canEditActions}
@@ -124,7 +123,12 @@ export default function TemporaryConflicts() {
     const [mode, setMode] = useState<Mode>("mine");
     const [renderedRowKeys, setRenderedRowKeys] = useState<string[]>([]);
     const temporaryConflictOpenersRef = useRef(new Map<string, () => void>());
+    const selectedIdsRef = useRef(selectedIds);
     const { targetConflictId, autoOpenIfAvailable } = useConflictAutoOpen();
+
+    useEffect(() => {
+        selectedIdsRef.current = selectedIds;
+    }, [selectedIds]);
 
     const queryArgs = useMemo(() => toQueryArgs(mode), [mode]);
     const { data, isFetching, isError, error } = useQuery(
@@ -218,6 +222,10 @@ export default function TemporaryConflicts() {
         });
     }, [queryArgs, queryClient]);
 
+    const getSelectedIds = useCallback(() => {
+        return selectedIdsRef.current;
+    }, []);
+
     const selectAllVisible = useCallback(() => {
         addMany(renderedRowKeys);
     }, [addMany, renderedRowKeys]);
@@ -246,8 +254,8 @@ export default function TemporaryConflicts() {
     const setAllMode = useCallback(() => setMode("all"), []);
 
     useEffect(() => {
-        setColumnsInfo(buildColumns(selectedIds, () => undefined, rowActions, canRunTableAction, canEdit || canEditMine, onActionSuccess, rowsByKey, registerConflictOpener));
-    }, [canEdit, canEditMine, canRunTableAction, onActionSuccess, registerConflictOpener, rowActions, rowsByKey, selectedIds]);
+        setColumnsInfo(buildColumns(getSelectedIds, rowActions, canRunTableAction, canEdit || canEditMine, onActionSuccess, rowsByKey, registerConflictOpener));
+    }, [canEdit, canEditMine, canRunTableAction, getSelectedIds, onActionSuccess, registerConflictOpener, rowActions, rowsByKey]);
 
     const permissionErrors = useMemo(() => {
         const errors: string[] = [];

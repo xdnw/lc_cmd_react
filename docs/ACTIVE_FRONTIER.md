@@ -7,7 +7,10 @@
 ## Current State
 
 - The shared table runtime seam now lives on a provider/controller/renderer boundary: `src/pages/custom_table/DataTable.tsx` renders against `src/pages/custom_table/grid` through a `TableRenderModel`, not `react-data-grid`.
+- `DataTable.tsx` now keeps `react-virtuoso` component identities stable across rerenders, limits provider page queries to semantic page-state changes, separates export/snapshot selection state from viewport row queries, and keeps the initial loading shell distinct from later query refreshes so selection clicks and viewport updates do not tear down the table.
+- `AbstractTable.tsx` no longer mirrors non-owned dynamic props like row selection and callback props into local React state, and `useIdSelection()` now returns a memoized helper object. Fresh `#/conflicts` loads no longer hit the previous maximum-update-depth rerender storm.
 - `PreparedDataTable.tsx` now builds direct `JSONValue[][] + ConfigColumns[]` callers through `createPreparedTableModel` and the shared `tableRenderModelFactory`, so the prepared-data path no longer depends on `createLegacyPreparedTableAdapter`.
+- `temporaryConflicts.tsx` and `TemporaryConflictActionsDialogButton.tsx` no longer rebuild the temporary-conflicts column definitions on every selection change just to thread selected IDs into the dialog; the dialog reads the current selection lazily when it opens.
 - `AbstractTable.tsx` now builds metadata with `createWebTableColumnsInfo`, adapts raw `WebTable` rows through `createLegacyWebTableAdapter`, and keeps both load and defer flows on raw rows instead of `createTableInfo` state.
 - `PlaceholderTableDialogButton.tsx` now renders preview tables through the same raw `WebTable -> useLoadedWebTableModel -> DataTable` seam, so `table_util.createTableInfo()` has been deleted.
 - Shared toolbar export/copy now reads provider/query state through `DataTableStateSnapshot` and `provider.exportRows(queryState)` instead of whole-array export.
@@ -15,19 +18,20 @@
 - The headless table slice under `src/pages/custom_table/grid` is now consistently `Table*`-named internally; the temporary `Grid*` compatibility aliases have been removed.
 - `react-data-grid` has been removed from package metadata and the lockfile.
 - Focused validation now covers the cutover seam in `src/pages/custom_table/legacyTableAdapter.test.ts`, `src/pages/custom_table/PreparedDataTable.test.tsx`, `src/pages/custom_table/AbstractTable.test.tsx`, `src/pages/custom_table/DataTable.test.tsx`, and `src/pages/custom_table/grid/providers/inMemoryProvider.test.ts`.
+- `DataTable.test.tsx` now explicitly covers the user-facing runtime regressions from this slice: selection changes do not requery page rows, and follow-up queries keep the table mounted instead of falling back to the initial loading shell.
 - Repo validation for this slice now includes passing `npm run typecheck`, `npm run build-dev`, and targeted shared-table tests after the prepared-model and import-surface refactors.
-- The representative `#/view_table` route has fresh post-port Lighthouse artifacts at `test-results/shared-table-lighthouse-post-port-2.json` and `test-results/shared-table-lighthouse-post-port-3.json`; the runtime fixes reduced post-port main-thread work from the first failed run, but blocking time still regresses materially against the recorded baseline.
+- The representative `#/view_table` route now also has fresh post-fix Lighthouse artifacts at `test-results/shared-table-lighthouse-post-port-4.json` and `test-results/shared-table-lighthouse-post-port-5.json`; the latest rerun (`post-port-5`) improved blocking time back down to `1.01 s`, which is far below the catastrophic 5 s run reported during ad hoc use and slightly better than the previous best post-port rerun, though still materially behind baseline.
 
 ## Remaining Acceptance Gaps
 
 - The new shared seam still uses a legacy adapter bridge for existing `ConfigColumns.render` behavior; rich cells are carried through explicit `custom` cell views, but page definitions still need to move onto first-class/registered `TableCellView` contracts instead of implicit legacy renderer bridging.
 - Prepared-data callers still largely converge on the `PreparedDataTable` convenience wrapper, but the dedicated legacy prepared adapter bridge has been deleted; the remaining architecture question is whether that wrapper stays as a thin shared surface or collapses further into more explicit page-owned seams.
-- The representative `#/view_table` route still lacks fresh post-refactor Lighthouse evidence. The baseline regression remains open until the route is remeasured after the `tableCore` split, lazy customization dialog chunking, and lighter renderer lookup; the bottleneck is still expected to be route-wide JS/React execution, not server latency or table layout.
+- The representative `#/view_table` route still regresses after the latest runtime fixes, but the newest rerun (`shared-table-lighthouse-post-port-5.json`) lands at `Performance 27` and `TBT 1.01 s`, which is better than the earlier post-port reruns and far below the catastrophic ad hoc run, while still materially behind the recorded baseline (`50 ms`). The remaining bottleneck is still expected to be route-wide JS/React execution, not server latency or table layout.
 - The implementation definition of done still requires fixing that route-level performance regression before the shared-table port can be called complete.
 
 ## Next Command Or Slice
 
-- Re-run representative Lighthouse on `#/view_table`, compare the new route chunk/evaluation profile against the existing artifacts, and only then decide whether the next cut belongs in toolbar/action imports, renderer bridging, or page-level command/meta loading.
+- Inspect the latest Lighthouse trace from `shared-table-lighthouse-post-port-5.json` against baseline and target the remaining route-wide execution cost, starting with page bootstrap and renderer/runtime imports that still load before the first table paint.
 
 ## Blockers
 

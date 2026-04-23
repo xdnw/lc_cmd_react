@@ -248,7 +248,7 @@ function TemporaryConflictDetailsDialogContent({
 export default function TemporaryConflictActionsDialogButton({
     row,
     rowLabel,
-    selectedIds,
+    getSelectedIds,
     actions,
     canRunAction,
     canEdit,
@@ -257,7 +257,7 @@ export default function TemporaryConflictActionsDialogButton({
 }: {
     row: TemporaryConflictRow;
     rowLabel: string;
-    selectedIds: Set<string>;
+    getSelectedIds: () => Set<string>;
     actions: readonly TemporaryConflictRowAction[];
     canRunAction: (action: TemporaryConflictRowAction) => boolean;
     canEdit: boolean;
@@ -279,6 +279,7 @@ export default function TemporaryConflictActionsDialogButton({
     }, [onPopupActionSuccess]);
 
     const openDetailsClick = useCallback(() => {
+        const selectedIds = getSelectedIds();
         showDialog(
             `Temporary Conflict: ${row.name}`,
             <TemporaryConflictDetailsDialogContent
@@ -291,7 +292,7 @@ export default function TemporaryConflictActionsDialogButton({
             />,
             { openInNewTab: true, focusNewTab: true, replaceActive: false },
         );
-    }, [actions, canEdit, canRunAction, onPopupActionSuccess, row, selectedIds, showDialog]);
+    }, [actions, canEdit, canRunAction, getSelectedIds, onPopupActionSuccess, row, showDialog]);
 
     const openDetailsClickRef = useRef(openDetailsClick);
     useEffect(() => {

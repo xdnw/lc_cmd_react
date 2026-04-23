@@ -59,6 +59,8 @@ npx lighthouse "http://localhost:5173/#/view_table?type%3DDBNation%26sel%3D*%26c
 - Fresh post-port artifacts:
 	- `test-results/shared-table-lighthouse-post-port-2.json`
 	- `test-results/shared-table-lighthouse-post-port-3.json`
+	- `test-results/shared-table-lighthouse-post-port-4.json`
+	- `test-results/shared-table-lighthouse-post-port-5.json`
 - Command: same as baseline, with `--output-path` set to the post-port artifact.
 
 ### Best Fresh Post-Port Run
@@ -94,3 +96,59 @@ npx lighthouse "http://localhost:5173/#/view_table?type%3DDBNation%26sel%3D*%26c
 
 - The shared-table runtime is no longer the only obvious source of extra work on the route, but the port is not performance-complete yet.
 - The next performance slice should target remaining prepared-data callers and route-level bundle/evaluation cost, using the post-port artifacts above as the comparison point for subsequent fixes.
+
+### Most Recent Rerun After DataTable Runtime Fixes
+
+- Artifact: `test-results/shared-table-lighthouse-post-port-4.json`
+- Audit date: 2026-04-23
+
+| Category | Score |
+| --- | ---: |
+| Performance | 25 |
+| Accessibility | 100 |
+| Best Practices | 96 |
+| SEO | 83 |
+
+| Metric | Baseline | Best Earlier Post-Port | Latest Post-Fix |
+| --- | ---: | ---: | ---: |
+| First Contentful Paint | 6.9 s | 7.0 s | 7.0 s |
+| Largest Contentful Paint | 13.2 s | 13.3 s | 13.2 s |
+| Speed Index | 7.1 s | 7.5 s | 7.9 s |
+| Time to Interactive | 13.2 s | 13.3 s | 13.2 s |
+| Total Blocking Time | 50 ms | 1,060 ms | 1,490 ms |
+| Max Potential First Input Delay | 70 ms | 1,040 ms | 1,420 ms |
+| Cumulative Layout Shift | 0.001 | 0.018 | 0.018 |
+
+### Latest Readout
+
+- The DataTable runtime fixes removed the catastrophic in-app behavior from this slice: selection clicks no longer trigger page refetches, follow-up queries no longer tear down the table shell, and the latest standard Lighthouse rerun did not reproduce the ad hoc `TBT ~5.0 s` regression reported during manual use.
+- That said, the latest controlled rerun is still worse than the best earlier post-port artifact on blocking time (`1.49 s` vs `1.06 s`) and remains far behind the baseline (`50 ms`).
+- FCP, LCP, and TTI stayed effectively flat, which reinforces the earlier conclusion that the remaining regression is dominated by route-wide JavaScript and React execution rather than network latency or table layout.
+
+### Latest Rerun After AbstractTable And Selection Stabilization
+
+- Artifact: `test-results/shared-table-lighthouse-post-port-5.json`
+- Audit date: 2026-04-23
+
+| Category | Score |
+| --- | ---: |
+| Performance | 27 |
+| Accessibility | 100 |
+| Best Practices | 96 |
+| SEO | 83 |
+
+| Metric | Baseline | Post-Port 4 | Post-Port 5 |
+| --- | ---: | ---: | ---: |
+| First Contentful Paint | 6.9 s | 7.0 s | 7.0 s |
+| Largest Contentful Paint | 13.2 s | 13.2 s | 13.2 s |
+| Speed Index | 7.1 s | 7.9 s | 7.5 s |
+| Time to Interactive | 13.2 s | 13.2 s | 13.2 s |
+| Total Blocking Time | 50 ms | 1,490 ms | 1,010 ms |
+| Max Potential First Input Delay | 70 ms | 1,420 ms | 960 ms |
+| Cumulative Layout Shift | 0.001 | 0.018 | 0.018 |
+
+### Latest Readout
+
+- Stabilizing `AbstractTable`'s dynamic props and memoizing `useIdSelection()` removed the fresh-load maximum-update-depth loop on `#/conflicts` and brought the representative `#/view_table` Lighthouse run back to the best post-port range.
+- `post-port-5` is still far behind the baseline on blocking time, but it now beats the previous post-port reruns and no longer matches the catastrophic ad hoc run reported by the user.
+- The remaining acceptance gap is still route-wide JavaScript/React execution rather than table teardown or selection-triggered query churn.

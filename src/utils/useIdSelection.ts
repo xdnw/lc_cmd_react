@@ -58,7 +58,7 @@ export function useIdSelection<T extends IdValue>(initial?: Iterable<T>) {
 
     const list = useMemo(() => Array.from(selectedIds), [selectedIds]);
 
-    return {
+    return useMemo(() => ({
         selectedIds,
         list,
         count: selectedIds.size,
@@ -70,5 +70,5 @@ export function useIdSelection<T extends IdValue>(initial?: Iterable<T>) {
         clear,
         setSelectedIds,
         serialize: () => serializeIdSet(selectedIds as Set<IdValue>),
-    };
+    }), [addMany, clear, has, list, removeMany, selectedIds, setOne, setSelectedIds, toggle]);
 }

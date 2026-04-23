@@ -364,10 +364,11 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
 }) {
   const table = useRef<DataTableHandle>(null);
   const { showDialog } = useDialog();
+  const liveTableProps = useMemo(() => getTableProps(), [getTableProps]);
 
   const initialTablePropsRef = useRef<TableProps | null>(null);
   if (initialTablePropsRef.current === null) {
-    initialTablePropsRef.current = getTableProps();
+    initialTablePropsRef.current = liveTableProps;
   }
   const initialTableProps = initialTablePropsRef.current;
 
@@ -375,17 +376,18 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
   const [selection, setSelection] = useDeepState<{ [key: string]: string }>(initialTableProps.selection);
   const [columns, setColumns] = useDeepState<Map<string, string | null>>(initialTableProps.columns);
   const [sortState, setSortState] = useDeepState<OrderIdx | OrderIdx[] | undefined>(initialTableProps.sort);
-  const [clientColumns, setClientColumns] = useState<ClientColumnOverlay[]>(initialTableProps.clientColumns ?? []);
   const [columnRenderers, setColumnRenderers] = useState<TableProps["columnRenderers"]>(() => initialTableProps.columnRenderers);
-  const [transformRows, setTransformRows] = useState<TableProps["transformRows"]>(() => initialTableProps.transformRows);
-  const [rowClassName, setRowClassName] = useState<TableProps["rowClassName"]>(() => initialTableProps.rowClassName);
-  const [indexCellRenderer, setIndexCellRenderer] = useState<TableProps["indexCellRenderer"]>(() => initialTableProps.indexCellRenderer);
-  const [indexColumnWidth, setIndexColumnWidth] = useState<TableProps["indexColumnWidth"]>(() => initialTableProps.indexColumnWidth);
-  const [onRowsRendered, setOnRowsRendered] = useState<TableProps["onRowsRendered"]>(() => initialTableProps.onRowsRendered);
-  const [onColumnsLoaded, setOnColumnsLoaded] = useState<TableProps["onColumnsLoaded"]>(() => initialTableProps.onColumnsLoaded);
-  const [rowSelection, setRowSelection] = useState<TableProps["rowSelection"]>(() => initialTableProps.rowSelection);
   const [columnOrder, setColumnOrder] = useState<string[] | undefined>(undefined);
   const loadSourceSignatureRef = useRef<string | null>(null);
+
+  const clientColumns = liveTableProps.clientColumns ?? [];
+  const transformRows = liveTableProps.transformRows;
+  const rowClassName = liveTableProps.rowClassName;
+  const indexCellRenderer = liveTableProps.indexCellRenderer;
+  const indexColumnWidth = liveTableProps.indexColumnWidth;
+  const onRowsRendered = liveTableProps.onRowsRendered;
+  const onColumnsLoaded = liveTableProps.onColumnsLoaded;
+  const rowSelection = liveTableProps.rowSelection;
 
   const getLoadSourceSignature = useCallback((props: TableProps) => JSON.stringify({
     type: props.type,
@@ -398,39 +400,30 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
     loadSourceSignatureRef.current = getLoadSourceSignature(initialTableProps);
   }
 
-  const applyDynamicTableProps = useCallback((props: TableProps) => {
-    setClientColumns(props.clientColumns ?? []);
-    setColumnRenderers(props.columnRenderers);
-    setTransformRows(() => props.transformRows);
-    setRowClassName(() => props.rowClassName);
-    setIndexCellRenderer(() => props.indexCellRenderer);
-    setIndexColumnWidth(props.indexColumnWidth);
-    setOnRowsRendered(() => props.onRowsRendered);
-    setOnColumnsLoaded(() => props.onColumnsLoaded);
-    setRowSelection(() => props.rowSelection);
-  }, []);
-
   const applyTableProps = useCallback((props: TableProps) => {
     setType(props.type);
     setSelection(props.selection);
     setColumns(props.columns);
     setSortState(props.sort);
-    applyDynamicTableProps(props);
-  }, [applyDynamicTableProps, setColumns, setSelection, setSortState, setType]);
+    setColumnRenderers(props.columnRenderers);
+  }, [setColumns, setSelection, setSortState, setType]);
 
   const captureLiveTableProps = useCallback(() => {
-    const props = getTableProps();
+    const props = liveTableProps;
     applyTableProps(props);
     return props;
-  }, [applyTableProps, getTableProps]);
+  }, [applyTableProps, liveTableProps]);
+
+  useEffect(() => {
+    setColumnRenderers((current) => current === liveTableProps.columnRenderers ? current : liveTableProps.columnRenderers);
+  }, [liveTableProps.columnRenderers]);
 
   useEffect(() => {
     if (!load) {
       return;
     }
 
-    const props = getTableProps();
-    applyDynamicTableProps(props);
+    const props = liveTableProps;
     const nextSourceSignature = getLoadSourceSignature(props);
     if (nextSourceSignature === loadSourceSignatureRef.current) {
       return;
@@ -441,8 +434,9 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
     setSelection(props.selection);
     setColumns(props.columns);
     setSortState((current) => areSortsEquivalent(current, props.sort) ? current : props.sort);
+    setColumnRenderers(props.columnRenderers);
     setColumnOrder(undefined);
-  }, [applyDynamicTableProps, getLoadSourceSignature, getTableProps, load, setColumns, setSelection, setSortState, setType]);
+  }, [getLoadSourceSignature, liveTableProps, load, setColumns, setSelection, setSortState, setType]);
 
   const highlightRowOrColumn = useCallback((_col?: number, _row?: number) => {
     const tableElement = table.current?.element;

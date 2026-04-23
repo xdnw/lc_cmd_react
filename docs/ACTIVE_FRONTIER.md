@@ -15,15 +15,20 @@
 - The planning doc now resolves those blockers concretely: cells move to a serializable `TableCellModel` with a registry-keyed `custom` escape hatch, and placeholder/client column composition moves into explicit query/bootstrap state keyed by stable column ids.
 - The rewrite/delete boundary is also explicit now: keyed sort/selection/export/composition behavior survives, while arbitrary `ReactNode` cell output, generic grid-wide inline editing, and prepared-array/index-based identities do not survive as shared-table contracts.
 - The shared recommendation and implementation checklist now live in `docs/shared-table-port-checklist.md`.
+- The first headless implementation slice now exists under `src/pages/custom_table/grid`: non-UI controller/state/query/render/provider/export/virtualization modules were copied from the Svelte grid, adapted to local imports, and moved onto a `TableCellModel`-based contract while preserving `Grid*` compatibility aliases for the current port stage.
+- That slice is validated by focused vitest coverage in `src/pages/custom_table/grid/*.test.ts` and `src/pages/custom_table/grid/providers/inMemoryProvider.test.ts`, and the repo-level `npm run typecheck` passes with it in place.
 
 ## Remaining Acceptance Gaps
 
-- None for the planning slice itself. Implementation has not started.
+- The React renderer and shared-table entry points still run on the old prepared-row + `react-data-grid` boundary; nothing in `PreparedDataTable.tsx`, `DataTable.tsx`, `TableToolbar.tsx`, or `AbstractTable.tsx` consumes the new headless core yet.
+- The current headless folder still carries `Grid*` compatibility naming internally; the remaining work is to wire the renderer and shared callers onto the table-model boundary, then collapse the compatibility layer once the old grid path is gone.
+- The implementation definition of done now also requires a Lighthouse baseline on a representative table surface before the cutover, followed by post-port Lighthouse validation and fixes for any materially relevant table latency regressions.
 
 ## Next Command Or Slice
 
-- If implementation begins, port the Svelte headless types/controller/state against the new `TableCellModel` and `TableColumnComposition` contracts first, then cut the React renderer over to those contracts without building migration wrappers.
+- Introduce a React-owned shared table renderer/controller seam that consumes `src/pages/custom_table/grid` bootstrap/query/provider state, then cut `PreparedDataTable.tsx` and `DataTable.tsx` over to that seam without preserving the eager prepared-array contract.
 
 ## Blockers
 
 - Inline editing requirements are still not fully audited; the new shared contract intentionally excludes generic editing, but any product surface that truly needs edits must be identified before old grid behavior is removed there.
+- Repo-level lint remains red because of pre-existing errors in `src/pages/a2/conflict/ConflictActionsDialogButton.tsx` and `src/pages/a2/conflict/ConflictDetectStartControls.tsx`; they are unrelated to this work slice.

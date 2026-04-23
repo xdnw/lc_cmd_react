@@ -237,10 +237,10 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 5. Extract the portable logic from the Svelte grid
 
-- [ ] Port or adapt the framework-agnostic modules first: `types.ts`, `state.ts`, `controller.ts`, `selection.ts`, `queryState.ts`, `renderState.ts`, and the parts of `virtualization.ts` the React renderer actually needs.
-- [ ] Do not port `DataGrid.svelte`, `GridBody.svelte`, `GridCell.svelte`, `GridHeader.svelte`, or `GridFooter.svelte` line-for-line.
-- [ ] Port or adapt `providers/inMemoryProvider.ts` as the first bridge for existing client-side row sources.
-- [ ] Port or adapt `export.ts` if export should move to provider-backed row access instead of whole-array export.
+- [x] Port or adapt the framework-agnostic modules first: `types.ts`, `state.ts`, `controller.ts`, `selection.ts`, `queryState.ts`, `renderState.ts`, and the parts of `virtualization.ts` the React renderer actually needs.
+- [x] Do not port `DataGrid.svelte`, `GridBody.svelte`, `GridCell.svelte`, `GridHeader.svelte`, or `GridFooter.svelte` line-for-line.
+- [x] Port or adapt `providers/inMemoryProvider.ts` as the first bridge for existing client-side row sources.
+- [x] Port or adapt `export.ts` if export should move to provider-backed row access instead of whole-array export.
 - [ ] Port only the internals that still make sense after the React-specific gap decisions above are settled.
 
 ### 6. Define the React-native renderer contract
@@ -273,6 +273,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization.
 - [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
 - [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
+- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done.
 
 ### 10. Remove the old dependency only after parity is real
 

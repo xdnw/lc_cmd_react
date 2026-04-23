@@ -15,6 +15,7 @@ import { sortData } from "./sort";
 import { cn } from "@/lib/utils";
 import SelectionCellButton from "./actions/SelectionCellButton";
 import { getConfigColumnId } from "./table_util";
+import type { TableRowId } from "./grid/types";
 
 // Types
 export type OrderIdx = {
@@ -130,7 +131,7 @@ export type ClientColumnOverlay = {
   headerCellClassName?: string;
 };
 
-export type TableRowSelectionId = number | string;
+export type TableRowSelectionId = TableRowId;
 
 export type TableRowSelection<IdT extends TableRowSelectionId = TableRowSelectionId> = {
   getRowId: (row: JSONValue[], rowIdx: number) => IdT | null | undefined;

@@ -1,29 +1,37 @@
-import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import "react-data-grid/lib/styles.css";
-import {
-  DataGrid,
-  SortColumn,
-  Column,
-  DataGridHandle,
-  RenderCellProps,
-  renderTextEditor
-} from "react-data-grid";
-import { useDialog } from "@/components/layout/DialogContext";
-import { CopyToClipboardTextArea } from "@/components/ui/copytoclipboard";
-import { JSONValue } from "@/lib/internaltypes";
-import { sortData } from "./sort";
-import { cn } from "@/lib/utils";
-import SelectionCellButton from "./actions/SelectionCellButton";
-import { getConfigColumnId } from "./table_util";
-import type { TableRowId } from "./grid/types";
+import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TableVirtuoso } from "react-virtuoso";
 
-// Types
+import { useDialog } from "@/components/layout/DialogContext";
+import SanitizedHtml from "@/components/ui/SanitizedHtml";
+import { CopyToClipboardTextArea } from "@/components/ui/copytoclipboard";
+import { WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN, WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT } from "@/components/ui/virtuosoTuning";
+import type { JSONValue } from "@/lib/internaltypes";
+import { cn } from "@/lib/utils";
+
+import SelectionCellButton from "./actions/SelectionCellButton";
+import {
+  initializeGridController,
+  reconcileGridController,
+  setGridViewport,
+  toggleGridSort,
+} from "./grid/controller";
+import type {
+  TableBootstrapResult,
+  TableCellModel,
+  TableControllerState,
+  TableDataProvider,
+  TablePageRow,
+  TableQueryState,
+  TableRowId,
+  TableSort,
+} from "./grid/types";
+
 export type OrderIdx = {
   idx: number;
   dir: "asc" | "desc";
 };
 
-export type ColumnType = 'string' | 'number' | 'boolean' | 'mixed';
+export type ColumnType = "string" | "number" | "boolean" | "mixed";
 
 export type ConfigColumnSource = "placeholder" | "client";
 
@@ -39,7 +47,7 @@ export type ConfigColumns = {
   columnId?: string;
   source?: ConfigColumnSource;
   render?: ObjectColumnRender;
-  sorted?: ['asc' | 'desc', number];
+  sorted?: ["asc" | "desc", number];
   type?: ColumnType;
   sortable?: boolean;
   exportable?: boolean;
@@ -64,16 +72,65 @@ export interface ObjectColumnRender<T = JSONValue> {
   options?: string[];
 }
 
+export type ClientColumnOverlay = {
+  id: string;
+  title: string;
+  value?: (row: JSONValue[], rowIdx: number) => JSONValue;
+  render?: ObjectColumnRender;
+  sortable?: boolean;
+  exportable?: boolean;
+  editable?: boolean;
+  draggable?: boolean;
+  width?: number;
+  position?: "start" | "end" | number;
+  hideOnMobile?: boolean;
+  cellClassName?: string;
+  headerCellClassName?: string;
+};
+
+export type TableRowSelectionId = TableRowId;
+
+export type TableRowSelection<IdT extends TableRowSelectionId = TableRowSelectionId> = {
+  getRowId: (row: JSONValue[], rowIdx: number) => IdT | null | undefined;
+  selectedIds: ReadonlySet<IdT>;
+  onSelectedIdsChange: (selectedIds: Set<IdT>) => void;
+  onVisibleIdsChange?: (ids: IdT[]) => void;
+  getLabel?: (id: IdT, rowIdx: number) => string;
+  copySelection?: TableSelectionCopyConfig<IdT>;
+  selectedRowClassName?: string;
+  showRowNumber?: boolean;
+  debugTagPrefix?: string;
+};
+
+export type DataTableHandle = {
+  element: HTMLElement | null;
+};
+
+export type TableRenderModel = {
+  provider: TableDataProvider;
+  columnsInfo: ConfigColumns[];
+  getColumnKey: (column: ConfigColumns) => string;
+  getColumnByKey: (columnKey: string) => ConfigColumns | undefined;
+  getRawRowById: (rowId: TableRowId) => JSONValue[] | undefined;
+  getSourceRowIndex: (rowId: TableRowId) => number | undefined;
+  renderCustomCell: (rendererKey: string, props: Record<string, JSONValue>) => ReactNode | null;
+};
+
+export type DataTableStateSnapshot = {
+  provider: TableDataProvider;
+  queryState: TableQueryState;
+  filteredRowIds: TableRowId[];
+};
+
+const INITIAL_VIEWPORT = { start: 0, end: 40 } as const;
+const ROW_HEIGHT = 28;
+
 function formatTableCellText(value: JSONValue): string {
   if (value === null) {
     return "-";
   }
 
-  if (typeof value === "string") {
-    return value;
-  }
-
-  if (typeof value === "number" || typeof value === "boolean") {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
 
@@ -82,6 +139,42 @@ function formatTableCellText(value: JSONValue): string {
   } catch {
     return String(value);
   }
+}
+
+function areSelectionIdsEqual(left: readonly TableRowSelectionId[], right: readonly TableRowSelectionId[]): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((value, index) => value === right[index]);
+}
+
+function areRenderedRowsEquivalent(left: readonly JSONValue[][], right: readonly JSONValue[][]): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((row, index) => row === right[index]);
+}
+
+function areTablePageRowsEqual(left: readonly TablePageRow[], right: readonly TablePageRow[]): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((row, index) => row.id === right[index]?.id);
 }
 
 function TableTextCell({ text }: { text: string }) {
@@ -115,60 +208,6 @@ export function renderTableCellValue(value: JSONValue, context: RenderContext): 
   return <TableTextCell text={formatTableCellText(value)} />;
 }
 
-export type ClientColumnOverlay = {
-  id: string;
-  title: string;
-  value?: (row: JSONValue[], rowIdx: number) => JSONValue;
-  render?: ObjectColumnRender;
-  sortable?: boolean;
-  exportable?: boolean;
-  editable?: boolean;
-  draggable?: boolean;
-  width?: number;
-  position?: 'start' | 'end' | number;
-  hideOnMobile?: boolean;
-  cellClassName?: string;
-  headerCellClassName?: string;
-};
-
-export type TableRowSelectionId = TableRowId;
-
-export type TableRowSelection<IdT extends TableRowSelectionId = TableRowSelectionId> = {
-  getRowId: (row: JSONValue[], rowIdx: number) => IdT | null | undefined;
-  selectedIds: ReadonlySet<IdT>;
-  onSelectedIdsChange: (selectedIds: Set<IdT>) => void;
-  onVisibleIdsChange?: (ids: IdT[]) => void;
-  getLabel?: (id: IdT, rowIdx: number) => string;
-  copySelection?: TableSelectionCopyConfig<IdT>;
-  selectedRowClassName?: string;
-  showRowNumber?: boolean;
-  debugTagPrefix?: string;
-};
-
-function areSelectionIdsEqual(left: readonly TableRowSelectionId[], right: readonly TableRowSelectionId[]): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((value, index) => value === right[index]);
-}
-
-function areRenderedRowsEquivalent(left: readonly JSONValue[][], right: readonly JSONValue[][]): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((row, index) => row === right[index]);
-}
-
 function SelectionIndexCell({
   rowId,
   rowIdx,
@@ -198,30 +237,103 @@ function SelectionIndexCell({
   );
 }
 
-interface ReactDataGridTableProps {
-  table: React.RefObject<DataGridHandle | null>;
-  columnsInfo: ConfigColumns[];
-  data: JSONValue[][];
-  sort?: OrderIdx | OrderIdx[];
-  tableHeight?: string;
-  searchSet: Set<number>;
-  rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
-  showIndexColumn?: boolean;
-  indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
-  indexColumnWidth?: number;
-  onRowsRendered?: (rows: JSONValue[][]) => void;
-  rowSelection?: TableRowSelection;
-  visibleColumns?: number[];
-  setColumns: (columns: ConfigColumns[]) => void;
-  setData: (data: JSONValue[][]) => void;
-  setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void;
-  onColumnsReorderCommitted?: (sourceColumnId: string, targetColumnId: string, nextColumns: ConfigColumns[]) => void;
+function toRequestedSort(sort: OrderIdx | OrderIdx[] | undefined, model: TableRenderModel): TableSort | null {
+  const firstSort = Array.isArray(sort) ? sort[0] : sort;
+  if (!firstSort) {
+    return null;
+  }
+
+  const column = model.columnsInfo.find((entry) => entry.index === firstSort.idx) ?? model.columnsInfo[firstSort.idx];
+  if (!column) {
+    return null;
+  }
+
+  return {
+    key: model.getColumnKey(column),
+    dir: firstSort.dir,
+  };
+}
+
+function toSortState(sort: TableSort | null, model: TableRenderModel): OrderIdx | undefined {
+  if (!sort) {
+    return undefined;
+  }
+
+  const column = model.getColumnByKey(sort.key);
+  if (!column) {
+    return undefined;
+  }
+
+  return {
+    idx: column.index,
+    dir: sort.dir,
+  };
+}
+
+function getVisibleColumnsInfo(columnsInfo: ConfigColumns[], isMobile: boolean): {
+  visibleColumnsInfo: ConfigColumns[];
+  hiddenColumnsInfo: ConfigColumns[];
+} {
+  if (!isMobile) {
+    return {
+      visibleColumnsInfo: columnsInfo,
+      hiddenColumnsInfo: [],
+    };
+  }
+
+  const explicitVisible = columnsInfo.filter((column) => column.hideOnMobile !== true);
+  if (explicitVisible.length > 0) {
+    return {
+      visibleColumnsInfo: explicitVisible,
+      hiddenColumnsInfo: columnsInfo.filter((column) => column.hideOnMobile === true),
+    };
+  }
+
+  const hardLimit = 4;
+  return {
+    visibleColumnsInfo: columnsInfo.slice(0, hardLimit),
+    hiddenColumnsInfo: columnsInfo.slice(hardLimit),
+  };
+}
+
+function renderCellModel(cell: TableCellModel, model: TableRenderModel): ReactNode {
+  const inspectText = cell.inspectText ?? cell.copyText ?? cell.exportText ?? "";
+
+  switch (cell.view.kind) {
+    case "empty":
+      return <span className="text-muted-foreground">-</span>;
+    case "text":
+      return <TableTextCell text={cell.view.text} />;
+    case "number":
+    case "money":
+    case "date":
+    case "badge":
+    case "link":
+    case "action":
+      return <TableTextCell text={cell.view.text} />;
+    case "boolean":
+      return <TableTextCell text={cell.view.value ? (cell.view.trueLabel ?? "True") : (cell.view.falseLabel ?? "False")} />;
+    case "html":
+      return <SanitizedHtml value={cell.view.html} />;
+    case "stack":
+      return (
+        <div className="flex flex-wrap gap-1">
+          {cell.view.items.map((item, index) => <React.Fragment key={index}>{renderCellModel({ view: item }, model)}</React.Fragment>)}
+        </div>
+      );
+    case "custom": {
+      const rendered = model.renderCustomCell(cell.view.rendererKey, cell.view.props);
+      if (rendered) {
+        return rendered;
+      }
+      return <TableTextCell text={inspectText} />;
+    }
+  }
 }
 
 export function DataTable({
   table,
-  columnsInfo,
-  data,
+  model,
   sort,
   tableHeight,
   searchSet,
@@ -231,97 +343,217 @@ export function DataTable({
   indexColumnWidth,
   onRowsRendered,
   rowSelection,
-  visibleColumns, // TODO
   setColumns,
-  setData,
   setSort,
   onColumnsReorderCommitted,
-}: ReactDataGridTableProps) {
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window === "undefined" ? 1024 : window.innerWidth,
-  );
+  onSnapshotChange,
+}: {
+  table: React.RefObject<DataTableHandle | null>;
+  model: TableRenderModel;
+  sort?: OrderIdx | OrderIdx[];
+  tableHeight?: string;
+  searchSet: Set<number>;
+  rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  showIndexColumn?: boolean;
+  indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
+  indexColumnWidth?: number;
+  onRowsRendered?: (rows: JSONValue[][]) => void;
+  rowSelection?: TableRowSelection;
+  setColumns: (columns: ConfigColumns[]) => void;
+  setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void;
+  onColumnsReorderCommitted?: (sourceColumnId: string, targetColumnId: string, nextColumns: ConfigColumns[]) => void;
+  onSnapshotChange?: (snapshot: DataTableStateSnapshot) => void;
+}) {
+  const [viewportWidth, setViewportWidth] = useState<number>(() => typeof window === "undefined" ? 1024 : window.innerWidth);
+  const [bootstrap, setBootstrap] = useState<TableBootstrapResult | null>(null);
+  const [controllerState, setControllerState] = useState<TableControllerState | null>(null);
+  const [pageRows, setPageRows] = useState<TablePageRow[]>([]);
+  const [filteredRowCount, setFilteredRowCount] = useState(0);
+  const [filteredRowIds, setFilteredRowIds] = useState<TableRowId[]>([]);
+  const [draggedColumnKey, setDraggedColumnKey] = useState<string | null>(null);
+  const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
+  const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
+  const isMobile = viewportWidth < 768;
+  const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => getVisibleColumnsInfo(model.columnsInfo, isMobile), [isMobile, model.columnsInfo]);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const bootstrapRef = useRef<TableBootstrapResult | null>(null);
+  const controllerStateRef = useRef<TableControllerState | null>(null);
+  const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
+  const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined") {
+      return undefined;
+    }
+
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const isMobile = viewportWidth < 768;
+  useEffect(() => {
+    bootstrapRef.current = bootstrap;
+  }, [bootstrap]);
 
-  const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => {
-    if (!isMobile) {
-      return {
-        visibleColumnsInfo: columnsInfo,
-        hiddenColumnsInfo: [] as ConfigColumns[],
-      };
-    }
+  useEffect(() => {
+    controllerStateRef.current = controllerState;
+  }, [controllerState]);
 
-    const explicitVisible = columnsInfo.filter((col) => col.hideOnMobile !== true);
-    if (explicitVisible.length > 0) {
-      return {
-        visibleColumnsInfo: explicitVisible,
-        hiddenColumnsInfo: columnsInfo.filter((col) => col.hideOnMobile === true),
-      };
-    }
-
-    const hardLimit = 4;
-    return {
-      visibleColumnsInfo: columnsInfo.slice(0, hardLimit),
-      hiddenColumnsInfo: columnsInfo.slice(hardLimit),
+  useEffect(() => {
+    table.current = { element: rootRef.current };
+    return () => {
+      table.current = { element: null };
     };
-  }, [columnsInfo, isMobile]);
+  }, [table]);
 
-  const initialSort = useMemo<OrderIdx[] | null>(() => {
-    if (!sort) return null;
-    return Array.isArray(sort) ? sort : [sort];
-  }, [sort]);
+  useEffect(() => {
+    let cancelled = false;
+    void model.provider.bootstrap().then((nextBootstrap) => {
+      if (cancelled) {
+        return;
+      }
 
-  const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
+      setBootstrap(nextBootstrap);
+      setControllerState((current) => current
+        ? reconcileGridController(nextBootstrap, { ...current, sort: requestedSort })
+        : initializeGridController(nextBootstrap, {
+          sort: requestedSort,
+          pageSize: "all",
+          viewport: INITIAL_VIEWPORT,
+        }));
+    });
 
-  const selectableRowIds = useMemo(
-    () => rowSelection
-      ? data.map((row, rowIdx) => rowSelection.getRowId(row, rowIdx))
-      : [],
-    [data, rowSelection],
-  );
+    return () => {
+      cancelled = true;
+    };
+  }, [model.provider, requestedSort]);
 
-  const visibleSelectableRowIds = useMemo(() => {
-    if (!rowSelection) {
-      return [] as TableRowSelectionId[];
+  useEffect(() => {
+    if (!bootstrap) {
+      return;
     }
 
-    return selectableRowIds.filter((id): id is TableRowSelectionId => id !== null && id !== undefined);
-  }, [rowSelection, selectableRowIds]);
-  const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
-  const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
+    setControllerState((current) => current
+      ? reconcileGridController(bootstrap, { ...current, sort: requestedSort })
+      : initializeGridController(bootstrap, {
+        sort: requestedSort,
+        pageSize: "all",
+        viewport: INITIAL_VIEWPORT,
+      }));
+  }, [bootstrap, requestedSort]);
+
+  const queryState = useMemo<TableQueryState | null>(() => {
+    if (!controllerState || !bootstrap) {
+      return null;
+    }
+
+    return {
+      sort: controllerState.sort,
+      filters: controllerState.filters,
+      pageIndex: controllerState.pageIndex,
+      pageSize: controllerState.pageSize,
+      visibleColumnKeys: bootstrap.columns.map((column) => column.key),
+      columnOrderKeys: bootstrap.columns.map((column) => column.key),
+      expandedRowIds: controllerState.expandedRowIds,
+      selectedRowIds: rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : controllerState.selectedRowIds,
+      viewport: controllerState.viewport,
+    };
+  }, [bootstrap, controllerState, rowSelection]);
+  const queryStateKey = useMemo(() => queryState ? JSON.stringify(queryState) : "", [queryState]);
+
+  useEffect(() => {
+    if (!queryState) {
+      return;
+    }
+
+    let cancelled = false;
+    void model.provider.query(queryState).then((result) => {
+      if (cancelled) {
+        return;
+      }
+
+      setFilteredRowCount(result.filteredRowCount);
+      setPageRows((current) => areTablePageRowsEqual(current, result.rows) ? current : result.rows);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [model.provider, queryState, queryStateKey]);
+
+  useEffect(() => {
+    if (!queryState || (!rowSelection?.onVisibleIdsChange && !onRowsRendered && !onSnapshotChange)) {
+      return;
+    }
+
+    let cancelled = false;
+    void model.provider.getFilteredRowIds(queryState).then((ids) => {
+      if (cancelled) {
+        return;
+      }
+
+      setFilteredRowIds((current) => areSelectionIdsEqual(current, ids) ? current : ids);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [model.provider, onRowsRendered, onSnapshotChange, queryState, queryStateKey, rowSelection?.onVisibleIdsChange]);
 
   useEffect(() => {
     if (!onRowsRendered) {
       return;
     }
 
-    if (areRenderedRowsEquivalent(lastRenderedRowsRef.current as readonly JSONValue[][], data)) {
+    const renderedRows = filteredRowIds
+      .map((rowId) => model.getRawRowById(rowId))
+      .filter((row): row is JSONValue[] => Boolean(row));
+    if (areRenderedRowsEquivalent(lastRenderedRowsRef.current, renderedRows)) {
       return;
     }
 
-    lastRenderedRowsRef.current = data;
-    onRowsRendered(data);
-  }, [data, onRowsRendered]);
+    lastRenderedRowsRef.current = renderedRows;
+    onRowsRendered(renderedRows);
+  }, [filteredRowIds, model, onRowsRendered]);
 
   useEffect(() => {
     if (!rowSelection?.onVisibleIdsChange) {
       return;
     }
 
+    const visibleSelectableRowIds = filteredRowIds.filter((id): id is TableRowSelectionId => id !== null && id !== undefined);
     if (areSelectionIdsEqual(lastVisibleSelectableRowIdsRef.current, visibleSelectableRowIds)) {
       return;
     }
 
     lastVisibleSelectableRowIdsRef.current = visibleSelectableRowIds;
     rowSelection.onVisibleIdsChange(visibleSelectableRowIds);
-  }, [rowSelection, visibleSelectableRowIds]);
+  }, [filteredRowIds, rowSelection]);
+
+  useEffect(() => {
+    if (!queryState || !onSnapshotChange) {
+      return;
+    }
+
+    onSnapshotChange({
+      provider: model.provider,
+      queryState,
+      filteredRowIds,
+    });
+  }, [filteredRowIds, model.provider, onSnapshotChange, queryState]);
+
+  const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
+    const currentBootstrap = bootstrapRef.current;
+    const currentState = controllerStateRef.current;
+    if (!currentBootstrap || !currentState) {
+      return;
+    }
+
+    setControllerState(setGridViewport(currentBootstrap, currentState, {
+      start: range.startIndex,
+      end: range.endIndex,
+    }));
+  }, []);
 
   const handleSelectionToggle = useCallback((id: TableRowSelectionId, rowIdx: number, shiftKey: boolean) => {
     if (!rowSelection) {
@@ -331,16 +563,15 @@ export function DataTable({
     const shouldSelect = !rowSelection.selectedIds.has(id);
     const nextSelectedIds = new Set(rowSelection.selectedIds);
 
-    if (shiftKey && lastSelectedRowIdx !== null && visibleSelectableRowIds.length > 0) {
+    if (shiftKey && lastSelectedRowIdx !== null && filteredRowIds.length > 0) {
       const start = Math.max(0, Math.min(lastSelectedRowIdx, rowIdx));
-      const end = Math.min(visibleSelectableRowIds.length - 1, Math.max(lastSelectedRowIdx, rowIdx));
-      const rangeIds = visibleSelectableRowIds.slice(start, end + 1);
-
+      const end = Math.min(filteredRowIds.length - 1, Math.max(lastSelectedRowIdx, rowIdx));
+      const rangeIds = filteredRowIds.slice(start, end + 1);
       rangeIds.forEach((rangeId) => {
         if (shouldSelect) {
-          nextSelectedIds.add(rangeId);
+          nextSelectedIds.add(rangeId as TableRowSelectionId);
         } else {
-          nextSelectedIds.delete(rangeId);
+          nextSelectedIds.delete(rangeId as TableRowSelectionId);
         }
       });
     } else if (shouldSelect) {
@@ -351,205 +582,44 @@ export function DataTable({
 
     rowSelection.onSelectedIdsChange(nextSelectedIds);
     setLastSelectedRowIdx(rowIdx);
-  }, [lastSelectedRowIdx, rowSelection, visibleSelectableRowIds]);
+  }, [filteredRowIds, lastSelectedRowIdx, rowSelection]);
 
-  const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
-  const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? 28 : 36;
-
-  // Create column definitions for DataGrid
-  const gridColumns: Column<JSONValue[]>[] = useMemo(() => {
-    const gridCols: Column<JSONValue[]>[] = [];
-    if (showIndexColumn) {
-      gridCols.push({
-        key: "index", name: isCheckboxOnlyIndexColumn ? "" : "#", width: columnsInfo.length === 0 ? undefined : (indexColumnWidth ?? defaultIndexColumnWidth), sortable: false,
-        cellClass: cn(isCheckboxOnlyIndexColumn ? "px-0" : "ps-1", columnsInfo.length === 0 ? "w-full" : undefined),
-        headerCellClass: cn(isCheckboxOnlyIndexColumn ? "px-0" : "ps-1", "text-foreground bg-muted"),
-        renderCell:
-          (props: RenderCellProps<JSONValue[], unknown>): ReactNode => {
-            const rowIndex = props.rowIdx + 1;
-            const rowId = rowSelection?.getRowId(props.row, props.rowIdx);
-
-            if (indexCellRenderer) {
-              return indexCellRenderer({
-                row: props.row,
-                rowIdx: props.rowIdx,
-                rowNumber: rowIndex,
-              });
-            }
-
-            if (rowSelection && rowId !== null && rowId !== undefined) {
-              return (
-                <SelectionIndexCell
-                  rowId={rowId}
-                  rowIdx={props.rowIdx}
-                  rowNumber={rowIndex}
-                  rowSelection={rowSelection}
-                  onToggleRowSelection={handleSelectionToggle}
-                />
-              );
-            }
-
-            return String(rowIndex)
-          },
-      });
+  const handleSortToggle = useCallback((columnKey: string) => {
+    const currentBootstrap = bootstrapRef.current;
+    const currentState = controllerStateRef.current;
+    if (!currentBootstrap || !currentState) {
+      return;
     }
 
-    visibleColumnsInfo.forEach((colInfo, colIndex) => {
-      const dataIndex = colInfo.index;
-      const renderer = colInfo.render?.display;
-      gridCols.push({
-        key: String(dataIndex),
-        name: colInfo.title,
-        sortable: colInfo.sortable ?? true,
-        resizable: true,
-        draggable: colInfo.draggable ?? true,
-        width: colInfo.width ?? undefined,
-        minWidth: Math.max(60, Math.min(180, colInfo.title.length * 9 + 30)),
-        maxWidth: 800,
-        cellClass: cn("px-1 overflow-hidden", colInfo.cellClassName),
-        headerCellClass: cn("px-1 text-foreground bg-muted text-xs", colInfo.headerCellClassName),
-        renderCell: (props: RenderCellProps<JSONValue[], unknown>): ReactNode => {
-          const value = props.row[dataIndex];
-          return renderTableCellValue(value, {
-            row: props.row,
-            rowIdx: props.rowIdx,
-            column: colInfo,
-          });
-        },
-        renderEditCell: colInfo.editable === false ? undefined : renderTextEditor,
-        editable: colInfo.editable ?? true,
-      });
-    });
+    const nextState = toggleGridSort(currentBootstrap, currentState, columnKey);
+    setControllerState(nextState);
+    setSort(toSortState(nextState.sort, model));
+  }, [model, setSort]);
 
-    if (isMobile && hiddenColumnsInfo.length > 0) {
-      gridCols.push({
-        key: "__details",
-        name: "More",
-        sortable: false,
-        resizable: false,
-        draggable: false,
-        width: 84,
-        cellClass: "px-1",
-        headerCellClass: "px-1 text-foreground bg-muted text-xs",
-        renderCell: (props: RenderCellProps<JSONValue[], unknown>): ReactNode => {
-          return (
-            <details className="text-[10px]">
-              <summary className="cursor-pointer select-none">More</summary>
-              <div className="mt-1 max-h-36 overflow-auto rounded border border-border bg-background p-1">
-                {hiddenColumnsInfo.map((hiddenCol) => {
-                  const rawValue = props.row[hiddenCol.index];
-                  return (
-                    <div key={`${hiddenCol.index}-${props.rowIdx}`} className="mb-1">
-                      <span className="font-semibold">{hiddenCol.title}:</span>{" "}
-                      <span>{String(rawValue ?? "-")}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </details>
-          );
-        },
-      });
+  const handleColumnReorder = useCallback((sourceColumnKey: string, targetColumnKey: string) => {
+    const sourceIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === sourceColumnKey);
+    const targetIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === targetColumnKey);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
+      return;
     }
 
-    return gridCols;
-  }, [visibleColumnsInfo, isMobile, hiddenColumnsInfo, columnsInfo.length, defaultIndexColumnWidth, handleSelectionToggle, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, rowSelection, showIndexColumn]);
+    const nextColumns = [...model.columnsInfo];
+    const [movedColumn] = nextColumns.splice(sourceIndex, 1);
+    const adjustedTargetIndex = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
+    nextColumns.splice(adjustedTargetIndex, 0, movedColumn);
+    setColumns(nextColumns);
+    onColumnsReorderCommitted?.(sourceColumnKey, targetColumnKey, nextColumns);
+  }, [model, onColumnsReorderCommitted, setColumns]);
 
-  const noRowsFallback = useMemo(() => {
-    return <div className="flex items-center justify-center h-full text-xl text-center bg-background text-foreground w-full cursor-default">No data to display</div>;
+  const handleHeaderDragStart = useCallback((columnKey: string) => {
+    setDraggedColumnKey(columnKey);
   }, []);
 
-
-  const onColumnsReorder = useCallback((sourceKey: string, targetKey: string) => {
-    // Skip if we're trying to reorder the index column
-    if (sourceKey === "index" || targetKey === "index") return;
-
-    // Convert keys to data indices
-    const sourceDataIndex = Number(sourceKey);
-    const targetDataIndex = Number(targetKey);
-    if (Number.isNaN(sourceDataIndex) || Number.isNaN(targetDataIndex)) return;
-
-    // Find positions in columnsInfo that have these data indices
-    const sourceVisualIndex = columnsInfo.findIndex(col => col.index === sourceDataIndex);
-    const targetVisualIndex = columnsInfo.findIndex(col => col.index === targetDataIndex);
-
-    // If either index is not found, return
-    if (sourceVisualIndex === -1 || targetVisualIndex === -1) return;
-
-    // Move the dragged column to the target position rather than swapping.
-    const newColumns = [...columnsInfo];
-    const [sourceColumn] = newColumns.splice(sourceVisualIndex, 1);
-    const targetColumn = columnsInfo[targetVisualIndex];
-    const adjustedTargetIndex = sourceVisualIndex < targetVisualIndex
-      ? targetVisualIndex - 1
-      : targetVisualIndex;
-    newColumns.splice(adjustedTargetIndex, 0, sourceColumn);
-
-    setColumns(newColumns);
-    const sourceColumnId = getConfigColumnId(sourceColumn);
-    const targetColumnId = getConfigColumnId(targetColumn);
-    if (sourceColumnId && targetColumnId) {
-      onColumnsReorderCommitted?.(sourceColumnId, targetColumnId, newColumns);
-    }
-  }, [columnsInfo, onColumnsReorderCommitted, setColumns]);
-
-  // Sorting state using SortColumn[] type
-  const [sortColumns, setSortColumns] = useState<SortColumn[] | undefined>(() => {
-    return initialSort ? initialSort.map((s) => ({ columnKey: String(s.idx), direction: s.dir === "asc" ? "ASC" : "DESC" })) : undefined;
-  });
-
-  // Handle sort changes triggered by clicking on column headers
-  const handleSort = useCallback((newSort: SortColumn[] | undefined): void => {
-    if (newSort && newSort.length > 0) {
-      const validSort = newSort.filter((s) => !Number.isNaN(Number(s.columnKey)));
-      const sortOrder: OrderIdx[] = validSort.map((s) => ({
-        idx: Number(s.columnKey),
-        dir: s.direction === "ASC" ? "asc" : "desc",
-      }));
-
-      const sortResult = sortData(data, validSort, columnsInfo);
-
-      if (sortResult) {
-        setColumns(sortResult.columns);
-        setData(sortResult.data);
-        setSort(sortOrder);
-        setSortColumns(newSort);
-      }
-
-    } else {
-      setSortColumns(undefined);
-      setSort(undefined);
-    }
-  }, [data, columnsInfo, setColumns, setData, setSort, setSortColumns]);
-
-  const evenClass = useMemo(() => {
-    return cn(
-      "text-foreground w-full hover:bg-muted/60",
-      "bg-muted/30"
-    );
+  const handleHeaderDragEnd = useCallback(() => {
+    setDraggedColumnKey(null);
   }, []);
 
-  const oddClass = useMemo(() => {
-    return cn(
-      "text-foreground w-full hover:bg-muted/60",
-      "bg-transparent"
-    );
-  }, []);
-
-  // todo use the above even/odd
-  const rowClass = useCallback((row: JSONValue[], rowIdx: number) => {
-    const isSelected = searchSet.has(rowIdx);
-    const rowId = rowSelection?.getRowId(row, rowIdx);
-    const isRowSelected = rowId !== null && rowId !== undefined && rowSelection?.selectedIds.has(rowId);
-    const customRowClass = rowClassName?.(row, rowIdx);
-    return cn(
-      rowIdx % 2 === 0 ? evenClass : oddClass,
-      isSelected ? "bg-blue-100 dark:bg-blue-700" : "",
-      isRowSelected ? (rowSelection?.selectedRowClassName ?? "bg-blue-100/80 dark:bg-blue-900/30") : "",
-      customRowClass
-    );
-  }, [searchSet, rowSelection, evenClass, oddClass, rowClassName]);
-
+  const defaultHeight = tableHeight ? "100%" : "70vh";
   const tableWrapperStyle = useMemo(() => {
     if (!tableHeight) {
       return undefined;
@@ -560,47 +630,181 @@ export function DataTable({
       maxHeight: tableHeight,
     };
   }, [tableHeight]);
+  const visibleViewportStart = queryState?.viewport?.start ?? 0;
+  const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
+  const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? 28 : 36;
 
-  const dataGridStyle = useMemo(() => {
-    if (!tableHeight) {
-      return {
-        height: "70vh",
-        maxHeight: "70vh",
-        flex: "1 1 auto",
-      };
+  const renderMoreCell = useCallback((row: TablePageRow) => {
+    if (hiddenColumnsInfo.length === 0) {
+      return null;
     }
 
-    return {
-      height: "100%",
-      maxHeight: "100%",
-      flex: "1 1 auto",
-    };
-  }, [tableHeight]);
+    return (
+      <details className="text-[10px]">
+        <summary className="cursor-pointer select-none">More</summary>
+        <div className="mt-1 max-h-36 overflow-auto rounded border border-border bg-background p-1">
+          {hiddenColumnsInfo.map((hiddenColumn) => {
+            const cell = row.cells[model.getColumnKey(hiddenColumn)];
+            return (
+              <div key={`${model.getColumnKey(hiddenColumn)}-${row.id}`} className="mb-1">
+                <span className="font-semibold">{hiddenColumn.title}:</span>{" "}
+                <span>{cell ? renderCellModel(cell, model) : "-"}</span>
+              </div>
+            );
+          })}
+        </div>
+      </details>
+    );
+  }, [hiddenColumnsInfo, model]);
 
-  const dataGrid = useMemo(() => {
-    return <div className={cn("min-h-0 border border-border rounded-md overflow-x-auto overflow-y-hidden text-xs bg-background", tableHeight && "h-full")} style={tableWrapperStyle}>
-      <DataGrid
-        key={columnsInfo.length}
-        className={`bg-transparent text-xs min-w-200`}
-        style={dataGridStyle}
-        ref={table}
-        columns={gridColumns}
-        rows={data}
-        sortColumns={sortColumns}
-        onSortColumnsChange={handleSort}
-        onColumnsReorder={onColumnsReorder}
-        rowClass={rowClass}
-        rowHeight={28}
-        renderers={{ noRowsFallback }}
-        enableVirtualization={true}
-        onRowsChange={setData}
-      />
-    </div>;
-  }, [columnsInfo, data, dataGridStyle, gridColumns, handleSort, noRowsFallback, onColumnsReorder, rowClass, setData, table, tableHeight, tableWrapperStyle, sortColumns]);
+  const renderHeader = useCallback(() => (
+    <tr>
+      {showIndexColumn ? (
+        <th
+          style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
+          className={cn("border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground", isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
+        >
+          {isCheckboxOnlyIndexColumn ? "" : "#"}
+        </th>
+      ) : null}
+      {visibleColumnsInfo.map((column) => {
+        const columnKey = model.getColumnKey(column);
+        const isSorted = controllerState?.sort?.key === columnKey;
+        const sortIndicator = isSorted ? (controllerState?.sort?.dir === "asc" ? "↑" : "↓") : "";
+        return (
+          <th
+            key={columnKey}
+            draggable={column.draggable !== false}
+            onDragStart={() => handleHeaderDragStart(columnKey)}
+            onDragEnd={handleHeaderDragEnd}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (draggedColumnKey) {
+                handleColumnReorder(draggedColumnKey, columnKey);
+              }
+              handleHeaderDragEnd();
+            }}
+            className={cn(
+              "border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground",
+              column.headerCellClassName,
+              draggedColumnKey === columnKey ? "opacity-60" : undefined,
+            )}
+            style={column.width ? { width: column.width } : undefined}
+          >
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 text-left"
+              onClick={() => handleSortToggle(columnKey)}
+              disabled={column.sortable === false}
+            >
+              <span className="truncate">{column.title}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground">{sortIndicator}</span>
+            </button>
+          </th>
+        );
+      })}
+      {isMobile && hiddenColumnsInfo.length > 0 ? (
+        <th className="border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground">More</th>
+      ) : null}
+    </tr>
+  ), [controllerState?.sort?.dir, controllerState?.sort?.key, defaultIndexColumnWidth, draggedColumnKey, handleColumnReorder, handleHeaderDragEnd, handleHeaderDragStart, handleSortToggle, hiddenColumnsInfo.length, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, showIndexColumn, visibleColumnsInfo]);
+
+  const renderRowCells = useCallback((absoluteIndex: number) => {
+    const row = pageRows[absoluteIndex - visibleViewportStart];
+    if (!row) {
+      return (
+        <td className="border-b border-border px-2 py-1 text-xs text-muted-foreground" colSpan={(showIndexColumn ? 1 : 0) + visibleColumnsInfo.length + (isMobile && hiddenColumnsInfo.length > 0 ? 1 : 0)}>
+          Loading...
+        </td>
+      );
+    }
+
+    const rawRow = model.getRawRowById(row.id) ?? [];
+    const sourceRowIndex = model.getSourceRowIndex(row.id) ?? absoluteIndex;
+    const rowNumber = absoluteIndex + 1;
+    const isHighlighted = searchSet.has(sourceRowIndex);
+    const isSelected = rowSelection?.selectedIds.has(row.id) ?? false;
+    const currentRowClassName = cn(
+      absoluteIndex % 2 === 0 ? "bg-muted/30" : "bg-transparent",
+      "text-foreground hover:bg-muted/60",
+      row.rowClass ?? undefined,
+      isHighlighted ? "bg-blue-100 dark:bg-blue-700" : undefined,
+      isSelected ? (rowSelection?.selectedRowClassName ?? "bg-blue-100/80 dark:bg-blue-900/30") : undefined,
+      rowClassName?.(rawRow, absoluteIndex),
+    );
+
+    return (
+      <>
+        {showIndexColumn ? (
+          <td
+            className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName, isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
+            style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
+          >
+            {indexCellRenderer ? indexCellRenderer({ row: rawRow, rowIdx: absoluteIndex, rowNumber }) : rowSelection ? (
+              <SelectionIndexCell
+                rowId={row.id}
+                rowIdx={absoluteIndex}
+                rowNumber={rowNumber}
+                rowSelection={rowSelection}
+                onToggleRowSelection={handleSelectionToggle}
+              />
+            ) : rowNumber}
+          </td>
+        ) : null}
+        {visibleColumnsInfo.map((column) => {
+          const cell = row.cells[model.getColumnKey(column)];
+          return (
+            <td
+              key={`${row.id}-${model.getColumnKey(column)}`}
+              className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName, column.cellClassName)}
+              style={column.width ? { width: column.width } : undefined}
+            >
+              {cell ? renderCellModel(cell, model) : <span className="text-muted-foreground">-</span>}
+            </td>
+          );
+        })}
+        {isMobile && hiddenColumnsInfo.length > 0 ? (
+          <td className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName)}>{renderMoreCell(row)}</td>
+        ) : null}
+      </>
+    );
+  }, [defaultIndexColumnWidth, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, pageRows, renderMoreCell, rowClassName, rowSelection, searchSet, showIndexColumn, visibleColumnsInfo, visibleViewportStart]);
+
+  if (!bootstrap || !queryState) {
+    return <div ref={rootRef} className="min-h-32 rounded-md border border-border bg-background" style={tableWrapperStyle} />;
+  }
+
+  if (filteredRowCount === 0) {
+    return (
+      <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background text-xl text-foreground" style={tableWrapperStyle}>
+        No data to display
+      </div>
+    );
+  }
 
   return (
-    <>
-      {dataGrid}
-    </>
+    <div
+      ref={rootRef}
+      className={cn("min-h-0 overflow-hidden rounded-md border border-border bg-background", tableHeight ? "h-full" : undefined)}
+      style={tableWrapperStyle}
+    >
+      <TableVirtuoso
+        style={{ height: defaultHeight }}
+        totalCount={filteredRowCount}
+        fixedItemHeight={ROW_HEIGHT}
+        overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
+        increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
+        fixedHeaderContent={renderHeader}
+        rangeChanged={handleRangeChanged}
+        itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
+        components={{
+          Table: (props) => <table {...props} className="w-full table-fixed border-collapse" />,
+          Scroller: React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((props, ref) => (
+            <div {...props} ref={ref} className={cn("h-full overflow-auto", props.className)} />
+          )),
+        }}
+      />
+    </div>
   );
 }

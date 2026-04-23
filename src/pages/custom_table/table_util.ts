@@ -4,7 +4,6 @@ import { WebTable, WebTableError } from '@/lib/apitypes';
 import { getRenderer, isHtmlRenderer } from '@/components/ui/renderers';
 import { ReactNode } from 'react';
 import { CM, STRIP_PREFIXES, getTypeBreakdown, type TypeBreakdown } from '@/utils/Command';
-import { TableInfo } from './AbstractTable';
 import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import { JSONValue } from "@/lib/internaltypes";
@@ -18,6 +17,15 @@ const PLACEHOLDER_COLUMN_ID_PREFIX = "placeholder:";
 const CLIENT_COLUMN_ID_PREFIX = "client:";
 
 type TableUrlColumnsInput = Map<string, string | null> | readonly TableUrlColumnInput[];
+
+type LegacyTableInfo = {
+    data: JSONValue[][],
+    visibleColumns: number[],
+    searchSet: Set<number>,
+    columnsInfo: ConfigColumns[],
+    errors: WebTableError[],
+    sort: OrderIdx | OrderIdx[] | undefined,
+};
 
 type TablePageUrlOptions = {
     type: string;
@@ -67,7 +75,7 @@ export function createTableInfo(
     clientColumns: ClientColumnOverlay[] = [],
     columnRenderers?: Record<string, string | ObjectColumnRender>,
     columnOrder?: readonly string[],
-): TableInfo {
+): LegacyTableInfo {
     const errors: WebTableError[] = newData.errors ?? [];
     const sortColumns = toSortColumns(sort);
 

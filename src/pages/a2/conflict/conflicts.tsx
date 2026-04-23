@@ -4,7 +4,6 @@ import { PERMISSION, TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { ClientColumnOverlay, ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
-import type { TableInfo } from "@/pages/custom_table/AbstractTable";
 import BulkActionsToolbar from "@/pages/custom_table/actions/BulkActionsToolbar";
 import { StaticTable } from "@/pages/custom_table/StaticTable";
 import { usePermission } from "@/utils/PermUtil";
@@ -181,11 +180,8 @@ export default function Conflicts() {
         return [actionsColumn];
     }, [canEdit, canRunTableAction, getColumnsInfo, getSelectedIds, onActionSuccess, registerConflictOpener, rowActions]);
 
-    const transformTableInfo = useCallback((info: TableInfo): TableInfo => {
-        return {
-            ...info,
-            data: [...(info.data as JSONValue[][])].sort(compareConflictsByEndDateDesc),
-        };
+    const transformRows = useCallback((rows: JSONValue[][]) => {
+        return [...rows].sort(compareConflictsByEndDateDesc);
     }, []);
 
     const onColumnsLoaded = useCallback((columns: ConfigColumns[]) => {
@@ -268,7 +264,7 @@ export default function Conflicts() {
                 columns={conflictPlaceholderColumns.aliasedArray()}
                 columnRenderers={conflictColumnRenderers}
                 clientColumns={clientColumns}
-                transformTableInfo={transformTableInfo}
+                transformRows={transformRows}
                 indexColumnWidth={64}
                 onColumnsLoaded={onColumnsLoaded}
                 rowSelection={rowSelection}

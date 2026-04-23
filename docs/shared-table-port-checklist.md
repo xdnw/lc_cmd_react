@@ -205,7 +205,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 1. Decide the clean-break replacement shape
 
-- [ ] Confirm the long-term implementation boundary: move from prepared arrays to a provider/query-state table model, not just a new renderer over `JSONValue[][]`.
+- [x] Confirm the long-term implementation boundary: move from prepared arrays to a provider/query-state table model, not just a new renderer over `JSONValue[][]`.
 - [ ] Decide what the final shared React table entry point is and delete the idea of migration-only wrappers.
 - [ ] Decide whether `AbstractTableWithButtons` still exists after the rewrite or whether its responsibilities are folded into the new shared table surface.
 - [ ] Reject a direct Svelte component port up front and document that the port target is the grid's headless logic, not its `.svelte` files.
@@ -229,10 +229,10 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 4. Define the provider-driven React table contract
 
-- [ ] Introduce a React-owned table contract equivalent in spirit to the Svelte grid's bootstrap/query/export model.
-- [ ] Split table data into `bootstrap` metadata and `query` results so pages no longer have to materialize every visible cell up front.
-- [ ] Decide how selection, visible-row callbacks, and export operate when the table only has a visible slice instead of a fully prepared array.
-- [ ] Decide whether copy/export of all filtered rows requires provider support beyond the currently rendered viewport.
+- [x] Introduce a React-owned table contract equivalent in spirit to the Svelte grid's bootstrap/query/export model.
+- [x] Split table data into `bootstrap` metadata and `query` results so pages no longer have to materialize every visible cell up front.
+- [x] Decide how selection, visible-row callbacks, and export operate when the table only has a visible slice instead of a fully prepared array.
+- [x] Decide whether copy/export of all filtered rows requires provider support beyond the currently rendered viewport.
 - [ ] Decide how placeholder-driven column composition updates bootstrap/query state without reintroducing prepared-array bookkeeping.
 
 ### 5. Extract the portable logic from the Svelte grid
@@ -245,8 +245,8 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 6. Define the React-native renderer contract
 
-- [ ] Create a renderer-level interface that clearly separates column metadata, visible row data, selection state, and toolbar/export state.
-- [ ] If any imperative table ref behavior still matters, replace `DataGridHandle` with a repo-owned handle interface before removing `react-data-grid`.
+- [x] Create a renderer-level interface that clearly separates column metadata, visible row data, selection state, and toolbar/export state.
+- [x] If any imperative table ref behavior still matters, replace `DataGridHandle` with a repo-owned handle interface before removing `react-data-grid`.
 - [ ] Map existing `ConfigColumns` behavior into that interface where possible, then decide what survives versus what should be replaced by provider-native column definitions.
 - [ ] Decide whether the new renderer uses semantic table markup, CSS grid, or a hybrid layout.
 - [ ] Make row identity explicit; do not let row selection depend on array position when stable ids are available.
@@ -254,10 +254,10 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 7. Do the cutover in final-shape code, not migration scaffolding
 
-- [ ] Move sorting, filters, pagination/viewport, visible-column order, and selection state into React-owned controller state that does not depend on `react-data-grid` callback shapes.
+- [x] Move sorting, filters, pagination/viewport, visible-column order, and selection state into React-owned controller state that does not depend on `react-data-grid` callback shapes.
 - [ ] Preserve only user-facing behavior that survives the new design; do not preserve old internal state shapes for their own sake.
-- [ ] Preserve the current `rowSelection.onVisibleIdsChange` behavior when filtering/sorting/virtualization changes the visible slice.
-- [ ] Replace array-based export/copy actions with provider-backed export/copy where necessary.
+- [x] Preserve the current `rowSelection.onVisibleIdsChange` behavior when filtering/sorting/virtualization changes the visible slice.
+- [x] Replace array-based export/copy actions with provider-backed export/copy where necessary.
 - [ ] Treat mobile column collapsing as a renderer concern, not page logic.
 
 ### 8. Scope the first implementation slice tightly
@@ -269,7 +269,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 ### 9. Cover the migration with focused tests
 
 - [ ] Keep only the old tests that still describe desired end-state behavior; delete tests that only lock in the prepared-data implementation shape.
-- [ ] Add controller/provider tests around query-state transitions, row selection, visible-row reporting, and export semantics.
+- [x] Add controller/provider tests around query-state transitions, row selection, visible-row reporting, and export semantics.
 - [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization.
 - [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
 - [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
@@ -277,7 +277,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 ### 10. Remove the old dependency only after parity is real
 
-- [ ] Remove `react-data-grid` only after all `DataTable` callers run through the new renderer without fallback.
+- [x] Remove `react-data-grid` only after all `DataTable` callers run through the new renderer without fallback.
 - [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture.
 - [ ] Re-run shared-table tests plus repo lint/typecheck before deleting compatibility code.
 - [ ] Do not leave dual-path adapters or temporary flags behind.

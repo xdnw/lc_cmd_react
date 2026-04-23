@@ -1,13 +1,13 @@
 import CopyToClipboard from "@/components/ui/copytoclipboard";
 import CommandDialogForm from "@/components/cmd/CommandDialogForm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { downloadTableData, toLegacySelection } from "./table_util";
+import { toLegacySelection } from "./table_util";
 import { ExportTypes } from "@/utils/StringUtil";
+import { downloadCells } from "@/utils/StringUtil";
 import { Button } from "@/components/ui/button";
 import { useDialog } from "@/components/layout/DialogContext";
 import LazyIcon from "@/components/ui/LazyIcon";
-import { JSONValue } from "@/lib/internaltypes";
-import type { ConfigColumns, TableRowSelection } from "./DataTable";
+import type { DataTableStateSnapshot, TableRowSelection } from "./DataTable";
 import type { TableSourceSelectionCopy } from "./TableToolbar";
 import { useCallback, useMemo } from "react";
 
@@ -93,9 +93,8 @@ export function GoogleSheets({ type, selection, columns }: {
     );
 }
 
-export function ExportTable({ data, columns, sourceSelection, rowSelection }: {
-    readonly data: JSONValue[][],
-    readonly columns: ConfigColumns[],
+export function ExportTable({ exportState, sourceSelection, rowSelection }: {
+    readonly exportState?: DataTableStateSnapshot,
     readonly sourceSelection?: TableSourceSelectionCopy,
     readonly rowSelection?: TableRowSelection,
 }) {
@@ -110,21 +109,35 @@ export function ExportTable({ data, columns, sourceSelection, rowSelection }: {
     }, [showDialog]);
 
     // Memoize click handlers to prevent recreation on each render
+    const exportRows = useCallback(async (useClipboard: boolean, type: typeof ExportTypes.CSV) => {
+        if (!exportState) {
+            return;
+        }
+
+        try {
+            const exported = await exportState.provider.exportRows(exportState.queryState);
+            const combinedData = [exported.columns, ...exported.rows.map((row) => row.map((cell) => cell == null ? "" : String(cell)))];
+            showDialog(...downloadCells(combinedData, useClipboard, type));
+        } catch (error) {
+            showDialog("Export failed", String(error), true);
+        }
+    }, [exportState, showDialog]);
+
     const handleDownloadCSV = useCallback(() => {
-        showDialog(...downloadTableData(data, columns, false, ExportTypes.CSV));
-    }, [showDialog, data, columns]);
+        void exportRows(false, ExportTypes.CSV);
+    }, [exportRows]);
 
     const handleCopyCSV = useCallback(() => {
-        showDialog(...downloadTableData(data, columns, true, ExportTypes.CSV));
-    }, [showDialog, data, columns]);
+        void exportRows(true, ExportTypes.CSV);
+    }, [exportRows]);
 
     const handleDownloadTSV = useCallback(() => {
-        showDialog(...downloadTableData(data, columns, false, ExportTypes.TSV));
-    }, [showDialog, data, columns]);
+        void exportRows(false, ExportTypes.TSV);
+    }, [exportRows]);
 
     const handleCopyTSV = useCallback(() => {
-        showDialog(...downloadTableData(data, columns, true, ExportTypes.TSV));
-    }, [showDialog, data, columns]);
+        void exportRows(true, ExportTypes.TSV);
+    }, [exportRows]);
 
     const handleCopySourceSelection = useCallback(() => {
         if (!sourceSelection?.value) {

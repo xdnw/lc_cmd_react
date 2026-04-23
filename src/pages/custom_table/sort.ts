@@ -1,8 +1,12 @@
 import { JSONValue } from "@/lib/internaltypes";
 import { ColumnType, ConfigColumns, OrderIdx } from "./DataTable";
-import { SortColumn } from "react-data-grid";
 
-export function toSortColumns(sort: OrderIdx | OrderIdx[] | undefined): SortColumn[] {
+type LegacySortColumn = {
+    columnKey: string;
+    direction: "ASC" | "DESC";
+};
+
+export function toSortColumns(sort: OrderIdx | OrderIdx[] | undefined): LegacySortColumn[] {
     const sortArray = sort ? Array.isArray(sort) ? sort : [sort] : [];
     return sortArray.map((s) => ({ columnKey: String(s.idx), direction: s.dir === "asc" ? "ASC" : "DESC" }));
 }
@@ -31,7 +35,7 @@ export interface SortOptions {
 
 export function sortData(
     data: JSONValue[][],
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columns: ConfigColumns[],
     options?: SortOptions
 ): {
@@ -99,7 +103,7 @@ export function sortData(
 
 function detectColumnTypesImproved(
     data: JSONValue[][],
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columnMap: Map<number, ConfigColumns>
 ): Map<number, ColumnType> {
     const sampleSize = Math.min(100, data.length);
@@ -172,7 +176,7 @@ type Comparator = {
 };
 
 function createComparatorsImproved(
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columnTypes: Map<number, ColumnType>,
     columnMap: Map<number, ConfigColumns>,
     options?: SortOptions
@@ -452,7 +456,7 @@ function sortPartially(
 /* ---------- Sort state + column metadata ---------- */
 
 function analyzeSortState(
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columns: ConfigColumns[],
     columnMap: Map<number, ConfigColumns>
 ): {
@@ -493,7 +497,7 @@ function analyzeSortState(
 
 function updateColumnSortInfo(
     columns: ConfigColumns[],
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columnMap: Map<number, ConfigColumns>
 ): void {
     for (const col of columns) col.sorted = undefined;
@@ -508,7 +512,7 @@ function updateColumnSortInfo(
 
 function sortUsingPrecomputedKeys(
     data: JSONValue[][],
-    sortColumns: SortColumn[],
+    sortColumns: LegacySortColumn[],
     columnTypes: Map<number, ColumnType>,
     opts: ResolvedOptions
 ): JSONValue[][] {

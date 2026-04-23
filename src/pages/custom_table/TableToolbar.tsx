@@ -19,10 +19,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { JSONValue } from "@/lib/internaltypes";
 import { cn } from "@/lib/utils";
 
-import type { ConfigColumns, TableRowSelection } from "./DataTable";
+import type { DataTableStateSnapshot, TableRowSelection } from "./DataTable";
 import { ExportTable } from "./TableWithExports";
 import { formatColName, getExpressionBreakdown, getPlaceholderStringFunctionType, normalizePlaceholderColumnExpression, type PlaceholderType } from "./table_util";
 
@@ -599,16 +598,14 @@ function TableColumnCustomizationDialog({
 }
 
 export function TableToolbar({
-  data,
-  columns,
+  exportState,
   showCopy = true,
   sourceSelection,
   rowSelection,
   columnCustomization,
   leadingActions,
 }: {
-  data: JSONValue[][];
-  columns: ConfigColumns[];
+  exportState?: DataTableStateSnapshot;
   showCopy?: boolean;
   sourceSelection?: TableSourceSelectionCopy;
   rowSelection?: TableRowSelection;
@@ -639,8 +636,7 @@ export function TableToolbar({
         {leadingActions}
         {showCopy ? (
           <ExportTable
-            data={data}
-            columns={columns}
+            exportState={exportState}
             sourceSelection={sourceSelection}
             rowSelection={rowSelection}
           />

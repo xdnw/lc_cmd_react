@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { DataGridHandle } from "react-data-grid";
 
 import type { JSONValue } from "@/lib/internaltypes";
 
-import { DataTable, type ConfigColumns, type OrderIdx, type TableRowSelection } from "./DataTable";
+import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem, type TableSourceSelectionCopy } from "./TableToolbar";
+import { createLegacyPreparedTableAdapter } from "./legacyTableAdapter";
 import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./table_util";
 
 function areRowsEquivalent(left: JSONValue[][], right: JSONValue[][]): boolean {
@@ -152,10 +152,11 @@ export function PreparedDataTable({
   toolbarLeadingActions?: ReactNode;
   fillAvailableHeight?: boolean;
 }) {
-  const table = useRef<DataGridHandle>(null);
+  const table = useRef<DataTableHandle>(null);
   const [dataState, setDataState] = useState(data);
   const [columnsState, setColumnsState] = useState(() => ensureConfigColumnIds(columnsInfo));
   const [sortState, setSortState] = useState<OrderIdx | OrderIdx[] | undefined>(sort);
+  const [snapshot, setSnapshot] = useState<DataTableStateSnapshot | undefined>(undefined);
   const sourceColumnIdsRef = useRef(ensureConfigColumnIds(columnsInfo).map((column) => getStableConfigColumnId(column)));
   const sourceColumnsInfo = useMemo(() => ensureConfigColumnIds(columnsInfo), [columnsInfo]);
 
@@ -214,8 +215,7 @@ export function PreparedDataTable({
 
   const toolbarNode = (
     <TableToolbar
-      data={dataState}
-      columns={columnsState}
+      exportState={snapshot}
       showCopy={showExports}
       sourceSelection={sourceSelection}
       rowSelection={rowSelection}
@@ -224,11 +224,16 @@ export function PreparedDataTable({
     />
   );
 
+  const model = useMemo(() => createLegacyPreparedTableAdapter({
+    data: dataState,
+    columnsInfo: columnsState,
+    getRowId: rowSelection?.getRowId,
+  }), [columnsState, dataState, rowSelection?.getRowId]);
+
   const tableNode = (
     <DataTable
       table={table}
-      data={dataState}
-      columnsInfo={columnsState}
+      model={model}
       sort={sortState}
       tableHeight={fillAvailableHeight ? "100%" : undefined}
       searchSet={searchSet}
@@ -238,11 +243,10 @@ export function PreparedDataTable({
       indexColumnWidth={indexColumnWidth}
       onRowsRendered={onRowsRendered}
       rowSelection={rowSelection}
-      visibleColumns={visibleColumns}
       setColumns={setColumnsState}
-      setData={setDataState}
       setSort={setSortState}
       onColumnsReorderCommitted={effectiveColumnCustomization ? columnsReorderHandler : undefined}
+      onSnapshotChange={setSnapshot}
     />
   );
 

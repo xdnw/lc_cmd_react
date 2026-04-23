@@ -42,15 +42,15 @@ vi.mock("./table_util", () => ({
 
 vi.mock("./DataTable", () => ({
   DataTable: function MockDataTable({
-    columnsInfo,
+    model,
     tableHeight,
   }: {
-    columnsInfo: Array<{ title: string }>;
+    model: { columnsInfo: Array<{ title: string }> };
     tableHeight?: string;
   }) {
     return (
       <div data-testid="prepared-columns" data-table-height={tableHeight ?? "default"}>
-        {columnsInfo.map((column) => column.title).join("|")}
+        {model.columnsInfo.map((column) => column.title).join("|")}
       </div>
     );
   },

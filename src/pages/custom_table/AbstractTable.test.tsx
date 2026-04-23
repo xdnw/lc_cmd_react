@@ -63,8 +63,8 @@ vi.mock("./table_util", () => {
 });
 
 vi.mock("./DataTable", () => ({
-  DataTable: function MockDataTable({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) {
-    return <div data-testid="data-table-columns">{columnsInfo.map((column) => column.title).join("|")}</div>;
+  DataTable: function MockDataTable({ model }: { model: { columnsInfo: Array<{ title: string }> } }) {
+    return <div data-testid="data-table-columns">{model.columnsInfo.map((column) => column.title).join("|")}</div>;
   },
 }));
 

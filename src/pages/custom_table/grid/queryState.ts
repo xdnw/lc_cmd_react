@@ -1,19 +1,19 @@
-import type { GridPageSize, GridQueryState, GridSort } from "./types";
+import type { TablePageSize, TableQueryState, TableSort } from "./types";
 
-export type PersistedGridQueryState = Partial<
+export type PersistedTableQueryState = Partial<
     Pick<
-        GridQueryState,
+        TableQueryState,
         "sort" | "filters" | "pageSize" | "visibleColumnKeys" | "columnOrderKeys"
     >
 >;
 
-const GRID_PAGE_SIZE_VALUES: GridPageSize[] = [10, 25, 50, 100, "all"];
+const TABLE_PAGE_SIZE_VALUES: TablePageSize[] = [10, 25, 50, 100, "all"];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeSort(value: unknown): GridSort | undefined {
+function normalizeSort(value: unknown): TableSort | undefined {
     if (!isPlainObject(value)) return undefined;
 
     const key = typeof value.key === "string" ? value.key.trim() : "";
@@ -54,19 +54,19 @@ function normalizeStringArray(value: unknown): string[] | undefined {
     return next.length > 0 ? next : undefined;
 }
 
-function normalizePageSize(value: unknown): GridPageSize | undefined {
-    if (!GRID_PAGE_SIZE_VALUES.includes(value as GridPageSize)) {
+function normalizePageSize(value: unknown): TablePageSize | undefined {
+    if (!TABLE_PAGE_SIZE_VALUES.includes(value as TablePageSize)) {
         return undefined;
     }
-    return value as GridPageSize;
+    return value as TablePageSize;
 }
 
-function normalizePersistedGridQueryState(
-    value: Partial<GridQueryState> | Record<string, unknown> | null | undefined,
-): PersistedGridQueryState {
+function normalizePersistedTableQueryState(
+    value: Partial<TableQueryState> | Record<string, unknown> | null | undefined,
+): PersistedTableQueryState {
     if (!isPlainObject(value)) return {};
 
-    const next: PersistedGridQueryState = {};
+    const next: PersistedTableQueryState = {};
     const sort = normalizeSort(value.sort);
     const filters = normalizeFilters(value.filters);
     const pageSize = normalizePageSize(value.pageSize);
@@ -93,8 +93,8 @@ function normalizePersistedGridQueryState(
 }
 
 function sortsEqual(
-    left: GridSort | null | undefined,
-    right: GridSort | null | undefined,
+    left: TableSort | null | undefined,
+    right: TableSort | null | undefined,
 ): boolean {
     if (!left && !right) return true;
     if (!left || !right) return false;
@@ -125,13 +125,13 @@ function filtersEqual(
     });
 }
 
-export function createGridQueryStateOverride(
-    state: Partial<GridQueryState> | null | undefined,
-    defaults?: Partial<GridQueryState> | null,
-): PersistedGridQueryState | null {
-    const normalizedState = normalizePersistedGridQueryState(state);
-    const normalizedDefaults = normalizePersistedGridQueryState(defaults);
-    const next: PersistedGridQueryState = {};
+export function createTableQueryStateOverride(
+    state: Partial<TableQueryState> | null | undefined,
+    defaults?: Partial<TableQueryState> | null,
+): PersistedTableQueryState | null {
+    const normalizedState = normalizePersistedTableQueryState(state);
+    const normalizedDefaults = normalizePersistedTableQueryState(defaults);
+    const next: PersistedTableQueryState = {};
 
     if (!sortsEqual(normalizedState.sort, normalizedDefaults.sort) && normalizedState.sort) {
         next.sort = normalizedState.sort;
@@ -165,37 +165,37 @@ export function createGridQueryStateOverride(
     return Object.keys(next).length > 0 ? next : null;
 }
 
-export function serializeGridQueryState(
-    state: Partial<GridQueryState> | null | undefined,
-    defaults?: Partial<GridQueryState> | null,
+export function serializeTableQueryState(
+    state: Partial<TableQueryState> | null | undefined,
+    defaults?: Partial<TableQueryState> | null,
 ): string | null {
-    const next = createGridQueryStateOverride(state, defaults);
+    const next = createTableQueryStateOverride(state, defaults);
     return next ? JSON.stringify(next) : null;
 }
 
-export function parseGridQueryState(
+export function parseTableQueryState(
     rawValue: string | null | undefined,
-): PersistedGridQueryState | null {
+): PersistedTableQueryState | null {
     if (!rawValue) return null;
 
     try {
         const parsed = JSON.parse(rawValue) as Record<string, unknown>;
-        const normalized = normalizePersistedGridQueryState(parsed);
+        const normalized = normalizePersistedTableQueryState(parsed);
         return Object.keys(normalized).length > 0 ? normalized : null;
     } catch {
         return null;
     }
 }
 
-export function parseGridPageSizeQueryState(
+export function parseTablePageSizeQueryState(
     rawValue: string | null | undefined,
-): GridPageSize | null {
-    return parseGridQueryState(rawValue)?.pageSize ?? null;
+): TablePageSize | null {
+    return parseTableQueryState(rawValue)?.pageSize ?? null;
 }
 
-export function serializeGridPageSizeQueryState(
-    pageSize: GridPageSize | null | undefined,
-    defaultPageSize: GridPageSize = 10,
+export function serializeTablePageSizeQueryState(
+    pageSize: TablePageSize | null | undefined,
+    defaultPageSize: TablePageSize = 10,
 ): string | null {
     const normalizedPageSize = normalizePageSize(pageSize);
     if (!normalizedPageSize || normalizedPageSize === defaultPageSize) {

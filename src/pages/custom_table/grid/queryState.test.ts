@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { GridQueryState } from "./types";
+import type { TableQueryState } from "./types";
 import {
-    createGridQueryStateOverride,
-    parseGridPageSizeQueryState,
-    parseGridQueryState,
-    serializeGridPageSizeQueryState,
-    serializeGridQueryState,
+    createTableQueryStateOverride,
+    parseTablePageSizeQueryState,
+    parseTableQueryState,
+    serializeTablePageSizeQueryState,
+    serializeTableQueryState,
 } from "./queryState";
 
-const DEFAULTS: Partial<GridQueryState> = {
+const DEFAULTS: Partial<TableQueryState> = {
     sort: { key: "end", dir: "desc" },
     filters: {},
     pageSize: 10,
@@ -16,7 +16,7 @@ const DEFAULTS: Partial<GridQueryState> = {
     columnOrderKeys: ["name", "start", "end", "status"],
 };
 
-function createState(overrides?: Partial<GridQueryState>): GridQueryState {
+function createState(overrides?: Partial<TableQueryState>): TableQueryState {
     return {
         sort: { key: "end", dir: "desc" },
         filters: {},
@@ -38,8 +38,8 @@ describe("grid query state", () => {
             selectedRowIds: [202],
         });
 
-        expect(createGridQueryStateOverride(state, DEFAULTS)).toBeNull();
-        expect(serializeGridQueryState(state, DEFAULTS)).toBeNull();
+        expect(createTableQueryStateOverride(state, DEFAULTS)).toBeNull();
+        expect(serializeTableQueryState(state, DEFAULTS)).toBeNull();
     });
 
     it("round-trips non-default sort, filters, page size, and column state", () => {
@@ -56,10 +56,10 @@ describe("grid query state", () => {
             selectedRowIds: [42],
         });
 
-        const serialized = serializeGridQueryState(state, DEFAULTS);
+        const serialized = serializeTableQueryState(state, DEFAULTS);
 
         expect(serialized).not.toBeNull();
-        expect(parseGridQueryState(serialized)).toEqual({
+        expect(parseTableQueryState(serialized)).toEqual({
             sort: { key: "wars", dir: "asc" },
             filters: {
                 category: "GREAT",
@@ -72,9 +72,9 @@ describe("grid query state", () => {
     });
 
     it("ignores invalid payloads", () => {
-        expect(parseGridQueryState("{")).toBeNull();
+        expect(parseTableQueryState("{")).toBeNull();
         expect(
-            parseGridQueryState(
+            parseTableQueryState(
                 JSON.stringify({
                     sort: { key: "", dir: "sideways" },
                     filters: { category: "   " },
@@ -87,14 +87,14 @@ describe("grid query state", () => {
     });
 
     it("round-trips page-size-only route persistence", () => {
-        expect(serializeGridPageSizeQueryState(10)).toBeNull();
+        expect(serializeTablePageSizeQueryState(10)).toBeNull();
 
-        const serialized = serializeGridPageSizeQueryState("all");
+        const serialized = serializeTablePageSizeQueryState("all");
 
         expect(serialized).toBe(JSON.stringify({ pageSize: "all" }));
-        expect(parseGridPageSizeQueryState(serialized)).toBe("all");
+        expect(parseTablePageSizeQueryState(serialized)).toBe("all");
         expect(
-            parseGridPageSizeQueryState(
+            parseTablePageSizeQueryState(
                 JSON.stringify({
                     sort: { key: "wars", dir: "asc" },
                     pageSize: 25,

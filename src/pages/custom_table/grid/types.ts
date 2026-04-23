@@ -157,6 +157,7 @@ export type TablePageResult = {
     totalRowCount: number;
     filteredRowCount: number;
     allFilteredRowsSelected: boolean;
+    filteredRowIds?: TableRowId[];
     rows: TablePageRow[];
     summaryByColumnKey: TableSummaryByColumnKey;
 };
@@ -177,28 +178,6 @@ export interface TableDataProvider {
     getFilteredRowIds(state: TableQueryState): Promise<TableRowId[]>;
     exportRows(state: TableQueryState): Promise<TableExportResult>;
 }
-
-export type GridRowId = TableRowId;
-export type GridCellActionArgs = TableCellActionArgs;
-export type GridCellView = TableCellView;
-export type GridCellModel = TableCellModel;
-export type GridSortKind = TableSortKind;
-export type GridPageSize = TablePageSize;
-export type GridColumnTextFilterUi = TableColumnTextFilterUi;
-export type GridColumnSelectionFilterUi = TableColumnSelectionFilterUi;
-export type GridColumnFilterUi = TableColumnFilterUi;
-export type GridColumnDefinition = TableColumnDefinition;
-export type GridSort = TableSort;
-export type GridViewport = TableViewport;
-export type GridQueryState = TableQueryState;
-export type GridControllerState = TableControllerState;
-export type GridBootstrapResult = TableBootstrapResult;
-export type GridPageRow = TablePageRow;
-export type GridSummaryValue = TableSummaryValue;
-export type GridSummaryByColumnKey = TableSummaryByColumnKey;
-export type GridPageResult = TablePageResult;
-export type GridExportResult = TableExportResult;
-export type GridDataProvider = TableDataProvider;
 
 function defaultTextForView(view: TableCellView): string {
     switch (view.kind) {

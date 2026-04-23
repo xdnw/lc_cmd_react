@@ -1,49 +1,49 @@
 import {
     getOrderedColumns,
     getVisibleColumns,
-    normalizeGridControllerState,
-    toGridQueryState,
+    normalizeTableControllerState,
+    toTableQueryState,
 } from "../state";
-import { resolveGridRowWindow } from "../virtualization";
+import { resolveTableRowWindow } from "../virtualization";
 import { createTableCellModel } from "../types";
 import type {
-    GridBootstrapResult,
-    GridCellModel,
-    GridCellView,
-    GridColumnDefinition,
-    GridDataProvider,
-    GridExportResult,
-    GridPageResult,
-    GridPageRow,
-    GridQueryState,
-    GridRowId,
-    GridSort,
-    GridSummaryByColumnKey,
+    TableBootstrapResult,
+    TableCellModel,
+    TableCellView,
+    TableColumnDefinition,
+    TableDataProvider,
+    TableExportResult,
+    TablePageResult,
+    TablePageRow,
+    TableQueryState,
+    TableRowId,
+    TableSort,
+    TableSummaryByColumnKey,
     TableExportCell,
 } from "../types";
 
 type InMemorySortValue = string | number | null;
 
 type InMemoryRowMeta<Row> = {
-    id: GridRowId;
+    id: TableRowId;
     index: number;
     raw: Row;
     rowClass: string | null;
 };
 
-export type InMemoryGridColumn<Row> = GridColumnDefinition & {
-    getCell: (row: Row) => GridCellModel;
-    getSummaryValue?: (row: Row, cell: GridCellModel) => number | null;
+export type InMemoryTableColumn<Row> = TableColumnDefinition & {
+    getCell: (row: Row) => TableCellModel;
+    getSummaryValue?: (row: Row, cell: TableCellModel) => number | null;
     exportColumns?: string[];
-    getExportCells?: (row: Row, cell: GridCellModel) => TableExportCell[];
+    getExportCells?: (row: Row, cell: TableCellModel) => TableExportCell[];
 };
 
-export type InMemoryGridProviderOptions<Row> = {
+export type InMemoryTableProviderOptions<Row> = {
     rows: Row[];
-    columns: InMemoryGridColumn<Row>[];
-    getRowId: (row: Row) => GridRowId;
+    columns: InMemoryTableColumn<Row>[];
+    getRowId: (row: Row) => TableRowId;
     getRowClass?: (row: Row) => string | null | undefined;
-    defaultSort?: GridSort | null;
+    defaultSort?: TableSort | null;
     defaultVisibleColumnKeys?: string[];
 };
 
@@ -51,7 +51,7 @@ function lowerCase(value: string): string {
     return value.trim().toLowerCase();
 }
 
-function viewText(cell: GridCellView): string {
+function viewText(cell: TableCellView): string {
     switch (cell.kind) {
         case "text":
         case "number":
@@ -77,7 +77,7 @@ function viewText(cell: GridCellView): string {
     }
 }
 
-function defaultSortValue(cell: GridCellModel): InMemorySortValue {
+function defaultSortValue(cell: TableCellModel): InMemorySortValue {
     if (cell.sortValue !== undefined) {
         if (typeof cell.sortValue === "string") {
             return lowerCase(cell.sortValue);
@@ -112,11 +112,11 @@ function defaultSortValue(cell: GridCellModel): InMemorySortValue {
     }
 }
 
-function defaultFilterText(cell: GridCellModel): string {
+function defaultFilterText(cell: TableCellModel): string {
     return lowerCase(cell.filterText ?? viewText(cell.view));
 }
 
-function defaultSummaryValue(cell: GridCellModel): number | null {
+function defaultSummaryValue(cell: TableCellModel): number | null {
     switch (cell.view.kind) {
         case "number":
         case "money":
@@ -126,7 +126,7 @@ function defaultSummaryValue(cell: GridCellModel): number | null {
     }
 }
 
-function defaultExportCells(cell: GridCellModel): TableExportCell[] {
+function defaultExportCells(cell: TableCellModel): TableExportCell[] {
     return [cell.exportText ?? viewText(cell.view)];
 }
 
@@ -149,31 +149,31 @@ function compareSortValues(
     return dir === "asc" ? base : -base;
 }
 
-export function createInMemoryGridProvider<Row>(
-    options: InMemoryGridProviderOptions<Row>,
-): GridDataProvider {
+export function createInMemoryTableProvider<Row>(
+    options: InMemoryTableProviderOptions<Row>,
+): TableDataProvider {
     const rowMetas: InMemoryRowMeta<Row>[] = options.rows.map((row, index) => ({
         id: options.getRowId(row),
         index,
         raw: row,
         rowClass: options.getRowClass?.(row) ?? null,
     }));
-    const rowMetaById = new Map<GridRowId, InMemoryRowMeta<Row>>(
+    const rowMetaById = new Map<TableRowId, InMemoryRowMeta<Row>>(
         rowMetas.map((row) => [row.id, row]),
     );
-    const columnByKey = new Map<string, InMemoryGridColumn<Row>>(
+    const columnByKey = new Map<string, InMemoryTableColumn<Row>>(
         options.columns.map((column) => [column.key, column]),
     );
-    const cellCache = new Map<GridRowId, Map<string, GridCellModel>>();
-    const sortCache = new Map<GridRowId, Map<string, InMemorySortValue>>();
-    const filterCache = new Map<GridRowId, Map<string, string>>();
+    const cellCache = new Map<TableRowId, Map<string, TableCellModel>>();
+    const sortCache = new Map<TableRowId, Map<string, InMemorySortValue>>();
+    const filterCache = new Map<TableRowId, Map<string, string>>();
     const filteredRowsCache = new Map<string, InMemoryRowMeta<Row>[]>();
-    const filteredRowIdsCache = new Map<string, GridRowId[]>();
+    const filteredRowIdsCache = new Map<string, TableRowId[]>();
     const filteredRowSequenceKeyCache = new Map<string, string>();
-    const pageResultCache = new Map<string, GridPageResult>();
-    const summaryCache = new Map<string, GridPageResult["summaryByColumnKey"]>();
+    const pageResultCache = new Map<string, TablePageResult>();
+    const summaryCache = new Map<string, TablePageResult["summaryByColumnKey"]>();
 
-    const bootstrap: GridBootstrapResult = {
+    const bootstrap: TableBootstrapResult = {
         columns: options.columns.map((column) => ({
             key: column.key,
             title: column.title,
@@ -195,7 +195,7 @@ export function createInMemoryGridProvider<Row>(
         rowCount: rowMetas.length,
     };
 
-    function buildFilterSortCacheKey(state: GridQueryState): string {
+    function buildFilterSortCacheKey(state: TableQueryState): string {
         const filters = Object.entries(state.filters)
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([key, value]) => `${key}:${lowerCase(value)}`)
@@ -204,16 +204,16 @@ export function createInMemoryGridProvider<Row>(
         return `${sort}::${filters}`;
     }
 
-    function serializeRowId(rowId: GridRowId): string {
+    function serializeRowId(rowId: TableRowId): string {
         return `${typeof rowId === "number" ? "n" : "s"}:${String(rowId)}`;
     }
 
-    function buildRowIdSequenceKey(rowIds: GridRowId[]): string {
+    function buildRowIdSequenceKey(rowIds: TableRowId[]): string {
         return `${rowIds.length}:${rowIds.map(serializeRowId).join("|")}`;
     }
 
     function getFilteredRowSequenceKey(
-        state: GridQueryState,
+        state: TableQueryState,
         filteredRows: InMemoryRowMeta<Row>[],
     ): string {
         const filterSortCacheKey = buildFilterSortCacheKey(state);
@@ -229,7 +229,7 @@ export function createInMemoryGridProvider<Row>(
 
     function buildSummaryCacheKey(
         filteredRowSequenceKey: string,
-        state: GridQueryState,
+        state: TableQueryState,
     ): string {
         const selected = [...state.selectedRowIds]
             .map(serializeRowId)
@@ -241,7 +241,7 @@ export function createInMemoryGridProvider<Row>(
 
     function buildPageResultCacheKey(options: {
         visibleRows: InMemoryRowMeta<Row>[];
-        state: GridQueryState;
+        state: TableQueryState;
         filteredRowCount: number;
         allFilteredRowsSelected: boolean;
     }): string {
@@ -252,7 +252,7 @@ export function createInMemoryGridProvider<Row>(
         return `${options.filteredRowCount}::${options.allFilteredRowsSelected ? 1 : 0}::${visibleColumns}::${visibleRowSequenceKey}`;
     }
 
-    function getCell(row: InMemoryRowMeta<Row>, columnKey: string): GridCellModel {
+    function getCell(row: InMemoryRowMeta<Row>, columnKey: string): TableCellModel {
         let rowCells = cellCache.get(row.id);
         if (!rowCells) {
             rowCells = new Map();
@@ -316,8 +316,8 @@ export function createInMemoryGridProvider<Row>(
             : defaultSummaryValue(cell);
     }
 
-    function getFilteredSortedRows(state: GridQueryState): InMemoryRowMeta<Row>[] {
-        const normalized = normalizeGridControllerState(bootstrap, state);
+    function getFilteredSortedRows(state: TableQueryState): InMemoryRowMeta<Row>[] {
+        const normalized = normalizeTableControllerState(bootstrap, state);
         const cacheKey = buildFilterSortCacheKey(normalized);
         const cached = filteredRowsCache.get(cacheKey);
         if (cached) return cached;
@@ -353,11 +353,11 @@ export function createInMemoryGridProvider<Row>(
 
     function buildPageRows(
         rows: InMemoryRowMeta<Row>[],
-        state: GridQueryState,
-    ): GridPageRow[] {
+        state: TableQueryState,
+    ): TablePageRow[] {
         const visibleColumns = getVisibleColumns(bootstrap, state);
         return rows.map((row) => {
-            const cells: Record<string, GridCellModel> = {};
+            const cells: Record<string, TableCellModel> = {};
             for (const column of visibleColumns) {
                 cells[column.key] = getCell(row, column.key);
             }
@@ -371,8 +371,8 @@ export function createInMemoryGridProvider<Row>(
 
     function buildSummary(
         filteredRows: InMemoryRowMeta<Row>[],
-        state: GridQueryState,
-    ): GridSummaryByColumnKey {
+        state: TableQueryState,
+    ): TableSummaryByColumnKey {
         const cacheKey = buildSummaryCacheKey(
             getFilteredRowSequenceKey(state, filteredRows),
             state,
@@ -387,7 +387,7 @@ export function createInMemoryGridProvider<Row>(
                 ? filteredRows.filter((row) => selectedRowIds.has(row.id))
                 : filteredRows;
 
-        const summaryByColumnKey: GridSummaryByColumnKey = {};
+        const summaryByColumnKey: TableSummaryByColumnKey = {};
         for (const column of visibleColumns) {
             if (column.summary !== "sum-avg") continue;
             let count = 0;
@@ -409,7 +409,7 @@ export function createInMemoryGridProvider<Row>(
 
     function areAllFilteredRowsSelected(
         filteredRows: InMemoryRowMeta<Row>[],
-        selectedRowIds: GridRowId[],
+        selectedRowIds: TableRowId[],
     ): boolean {
         if (filteredRows.length === 0) return false;
         const selected = new Set(selectedRowIds);
@@ -418,9 +418,9 @@ export function createInMemoryGridProvider<Row>(
 
     function sliceRows(
         rows: InMemoryRowMeta<Row>[],
-        state: GridQueryState,
+        state: TableQueryState,
     ): InMemoryRowMeta<Row>[] {
-        const window = resolveGridRowWindow({
+        const window = resolveTableRowWindow({
             pageIndex: state.pageIndex,
             pageSize: state.pageSize,
             viewport: state.viewport,
@@ -435,8 +435,8 @@ export function createInMemoryGridProvider<Row>(
         },
 
         async query(state) {
-            const normalized = toGridQueryState(
-                normalizeGridControllerState(bootstrap, state),
+            const normalized = toTableQueryState(
+                normalizeTableControllerState(bootstrap, state),
             );
             const filteredRows = getFilteredSortedRows(normalized);
             const visibleRows = sliceRows(filteredRows, normalized);
@@ -453,10 +453,11 @@ export function createInMemoryGridProvider<Row>(
             const cached = pageResultCache.get(pageResultCacheKey);
             if (cached) return cached;
 
-            const result: GridPageResult = {
+            const result: TablePageResult = {
                 totalRowCount: rowMetas.length,
                 filteredRowCount: filteredRows.length,
                 allFilteredRowsSelected,
+                filteredRowIds: filteredRows.map((row) => row.id),
                 rows: buildPageRows(visibleRows, normalized),
                 summaryByColumnKey: {},
             };
@@ -466,8 +467,8 @@ export function createInMemoryGridProvider<Row>(
         },
 
         async querySummary(state) {
-            const normalized = toGridQueryState(
-                normalizeGridControllerState(bootstrap, state),
+            const normalized = toTableQueryState(
+                normalizeTableControllerState(bootstrap, state),
             );
             const filteredRows = getFilteredSortedRows(normalized);
             return buildSummary(filteredRows, normalized);
@@ -476,8 +477,8 @@ export function createInMemoryGridProvider<Row>(
         async getRowDetails(rowId, state) {
             const row = rowMetaById.get(rowId);
             if (!row) return null;
-            const normalized = toGridQueryState(
-                normalizeGridControllerState(bootstrap, state),
+            const normalized = toTableQueryState(
+                normalizeTableControllerState(bootstrap, state),
             );
             const visibleKeys = new Set(normalized.visibleColumnKeys);
             const detailColumns = getOrderedColumns(bootstrap, normalized).filter(
@@ -486,7 +487,7 @@ export function createInMemoryGridProvider<Row>(
             );
             if (detailColumns.length === 0) return null;
 
-            const cells: Record<string, GridCellModel> = {};
+            const cells: Record<string, TableCellModel> = {};
             for (const column of detailColumns) {
                 cells[column.key] = getCell(row, column.key);
             }
@@ -499,8 +500,8 @@ export function createInMemoryGridProvider<Row>(
         },
 
         async getFilteredRowIds(state) {
-            const normalized = toGridQueryState(
-                normalizeGridControllerState(bootstrap, state),
+            const normalized = toTableQueryState(
+                normalizeTableControllerState(bootstrap, state),
             );
             const cacheKey = buildFilterSortCacheKey(normalized);
             const cached = filteredRowIdsCache.get(cacheKey);
@@ -509,9 +510,9 @@ export function createInMemoryGridProvider<Row>(
             return rows.map((row) => row.id);
         },
 
-        async exportRows(state): Promise<GridExportResult> {
-            const normalized = toGridQueryState(
-                normalizeGridControllerState(bootstrap, state),
+        async exportRows(state): Promise<TableExportResult> {
+            const normalized = toTableQueryState(
+                normalizeTableControllerState(bootstrap, state),
             );
             const visibleColumns = getVisibleColumns(bootstrap, normalized);
             const filteredRows = getFilteredSortedRows(normalized);

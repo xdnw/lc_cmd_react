@@ -1,8 +1,8 @@
-import type { GridControllerState, GridRowId } from "./types";
+import type { TableControllerState, TableRowId } from "./types";
 
-function uniqueRowIds(values: GridRowId[]): GridRowId[] {
-    const seen = new Set<GridRowId>();
-    const next: GridRowId[] = [];
+function uniqueRowIds(values: TableRowId[]): TableRowId[] {
+    const seen = new Set<TableRowId>();
+    const next: TableRowId[] = [];
     for (const value of values) {
         if (seen.has(value)) continue;
         seen.add(value);
@@ -12,11 +12,11 @@ function uniqueRowIds(values: GridRowId[]): GridRowId[] {
 }
 
 export function toggleRowSelection(
-    state: GridControllerState,
-    orderedRowIds: GridRowId[],
-    rowId: GridRowId,
+    state: TableControllerState,
+    orderedRowIds: TableRowId[],
+    rowId: TableRowId,
     shiftKey: boolean,
-): GridControllerState {
+): TableControllerState {
     const selected = new Set(state.selectedRowIds);
     const rowAlreadySelected = selected.has(rowId);
 
@@ -57,9 +57,9 @@ export function toggleRowSelection(
 }
 
 export function toggleAllFilteredRows(
-    state: GridControllerState,
-    filteredRowIds: GridRowId[],
-): GridControllerState {
+    state: TableControllerState,
+    filteredRowIds: TableRowId[],
+): TableControllerState {
     const selected = new Set(state.selectedRowIds);
     const allFilteredSelected =
         filteredRowIds.length > 0 &&
@@ -86,8 +86,8 @@ export function toggleAllFilteredRows(
 }
 
 export function clearRowSelection(
-    state: GridControllerState,
-): GridControllerState {
+    state: TableControllerState,
+): TableControllerState {
     return {
         ...state,
         selectedRowIds: [],

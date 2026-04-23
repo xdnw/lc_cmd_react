@@ -14,7 +14,7 @@ function compareSelectionTokens(left: string, right: string): number {
     });
 }
 
-export function encodeGridSelectionFilterValue(ids: TableSelectionFilterId[]): string {
+export function encodeTableSelectionFilterValue(ids: TableSelectionFilterId[]): string {
     const normalized = Array.from(
         new Set(ids.map(normalizeSelectionToken).filter((value): value is string => value != null)),
     ).sort(compareSelectionTokens);
@@ -24,7 +24,7 @@ export function encodeGridSelectionFilterValue(ids: TableSelectionFilterId[]): s
         : "";
 }
 
-export function parseGridSelectionFilterValue(
+export function parseTableSelectionFilterValue(
     value: string | null | undefined,
 ): string[] | null {
     const normalized = typeof value === "string" ? value.trim() : "";
@@ -47,8 +47,8 @@ export function parseGridSelectionFilterValue(
     ).sort(compareSelectionTokens);
 }
 
-export function isGridSelectionFilterValue(
+export function isTableSelectionFilterValue(
     value: string | null | undefined,
 ): boolean {
-    return parseGridSelectionFilterValue(value) !== null;
+    return parseTableSelectionFilterValue(value) !== null;
 }

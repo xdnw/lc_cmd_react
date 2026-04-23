@@ -53,3 +53,44 @@ npx lighthouse "http://localhost:5173/#/view_table?type%3DDBNation%26sel%3D*%26c
 - Re-run the same command after the shared-table renderer cutover.
 - Compare at minimum: Performance score, FCP, LCP, Speed Index, TTI, TBT, and unused-JavaScript findings.
 - If post-port performance regresses materially on this route, inspect whether the regression comes from table render work, route bootstrap/hydration, or unchanged app-shell bundle cost before attributing it to the new grid.
+
+## Post-Port Validation
+
+- Fresh post-port artifacts:
+	- `test-results/shared-table-lighthouse-post-port-2.json`
+	- `test-results/shared-table-lighthouse-post-port-3.json`
+- Command: same as baseline, with `--output-path` set to the post-port artifact.
+
+### Best Fresh Post-Port Run
+
+- Artifact: `test-results/shared-table-lighthouse-post-port-2.json`
+- Audit date: 2026-04-23
+
+| Category | Score |
+| --- | ---: |
+| Performance | 26 |
+| Accessibility | 100 |
+| Best Practices | 96 |
+| SEO | 83 |
+
+| Metric | Baseline | Post-Port |
+| --- | ---: | ---: |
+| First Contentful Paint | 6.9 s | 7.0 s |
+| Largest Contentful Paint | 13.2 s | 13.3 s |
+| Speed Index | 7.1 s | 7.5 s |
+| Time to Interactive | 13.2 s | 13.3 s |
+| Total Blocking Time | 50 ms | 1,060 ms |
+| Max Potential First Input Delay | 70 ms | 1,040 ms |
+| Cumulative Layout Shift | 0.001 | 0.018 |
+
+### Readout
+
+- The first post-port Lighthouse run exposed a worse `TBT` profile than baseline; follow-up runtime fixes reduced that post-port main-thread work from roughly `3.4 s` to roughly `2.9 s` and lowered `scriptEvaluation` from roughly `2.84 s` to roughly `2.47 s` in the best fresh rerun.
+- Those fixes were table-runtime specific: they removed redundant snapshot parent updates, stopped forcing full filtered-id snapshots through every export-state update, and removed an extra legacy row-wrapper layer before the in-memory provider.
+- Even after those cuts, the representative `#/view_table` route still regresses materially versus baseline on blocking time. The remaining dominant cost is route-wide JavaScript/React execution in this dev-server workflow, not server latency or table layout.
+- `Reduce unused JavaScript` remains the largest concrete Lighthouse opportunity, still near `1.99 MiB` of estimated savings on this route.
+
+### Current Conclusion
+
+- The shared-table runtime is no longer the only obvious source of extra work on the route, but the port is not performance-complete yet.
+- The next performance slice should target remaining prepared-data callers and route-level bundle/evaluation cost, using the post-port artifacts above as the comparison point for subsequent fixes.

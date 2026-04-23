@@ -1,6 +1,6 @@
-import type { GridDataProvider, GridQueryState, TableExportCell } from "./types";
+import type { TableDataProvider, TableQueryState, TableExportCell } from "./types";
 
-export type GridExportBundle = {
+export type TableExportBundle = {
     baseFileName: string;
     datasetKey: string;
     datasetLabel: string;
@@ -22,19 +22,19 @@ function coerceExportCell(value: unknown): TableExportCell {
     return String(value);
 }
 
-export async function buildGridExportBundle(options: {
-    provider: GridDataProvider;
-    state: GridQueryState;
+export async function buildTableExportBundle(options: {
+    provider: TableDataProvider;
+    state: TableQueryState;
     baseFileName: string;
     datasetKey?: string;
     datasetLabel?: string;
-}): Promise<GridExportBundle> {
+}): Promise<TableExportBundle> {
     const exported = await options.provider.exportRows(options.state);
     const rows = exported.rows.map((row) => row.map((cell) => coerceExportCell(cell)));
 
     return {
         baseFileName: options.baseFileName,
-        datasetKey: options.datasetKey ?? "grid",
+        datasetKey: options.datasetKey ?? "table",
         datasetLabel: options.datasetLabel ?? "Current table",
         columns: exported.columns,
         rows,

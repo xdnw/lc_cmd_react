@@ -1,23 +1,23 @@
-import type { GridPageSize, GridViewport } from "./types";
+import type { TablePageSize, TableViewport } from "./types";
 
-export const GRID_VIRTUAL_MIN_ROWS = 48;
+export const TABLE_VIRTUAL_MIN_ROWS = 48;
 
-const GRID_VIRTUAL_VISIBLE_ROW_MULTIPLIER = 2;
-const GRID_VIRTUAL_COMPACT_VISIBLE_ROW_MULTIPLIER = 4;
-const GRID_VIRTUAL_WINDOW_CHUNK_COUNT = 2;
-const GRID_VIRTUAL_COMPACT_WINDOW_CHUNK_COUNT = 3;
+const TABLE_VIRTUAL_VISIBLE_ROW_MULTIPLIER = 2;
+const TABLE_VIRTUAL_COMPACT_VISIBLE_ROW_MULTIPLIER = 4;
+const TABLE_VIRTUAL_WINDOW_CHUNK_COUNT = 2;
+const TABLE_VIRTUAL_COMPACT_WINDOW_CHUNK_COUNT = 3;
 
-export type GridRowWindow = {
+export type TableRowWindow = {
     start: number;
     end: number;
 };
 
-export type GridVirtualWindow = GridRowWindow & {
+export type TableVirtualWindow = TableRowWindow & {
     paddingTop: number;
     paddingBottom: number;
 };
 
-export type GridRowHeightEstimateResult = {
+export type TableRowHeightEstimateResult = {
     estimate: number;
     seeded: boolean;
 };
@@ -35,11 +35,11 @@ function getAllRowsFallbackEnd(totalRows: number, fallbackRowCount?: number): nu
     if (totalRows <= 0) return 0;
     return Math.min(
         totalRows,
-        Math.max(1, Math.floor(fallbackRowCount ?? GRID_VIRTUAL_MIN_ROWS)),
+        Math.max(1, Math.floor(fallbackRowCount ?? TABLE_VIRTUAL_MIN_ROWS)),
     );
 }
 
-export function resolveGridVirtualMinimumRows(options: {
+export function resolveTableVirtualMinimumRows(options: {
     containerHeight: number;
     rowHeight: number;
     baseMinimumRows?: number;
@@ -48,34 +48,34 @@ export function resolveGridVirtualMinimumRows(options: {
 }): number {
     const baseMinimumRows = Math.max(
         1,
-        Math.floor(options.baseMinimumRows ?? GRID_VIRTUAL_MIN_ROWS),
+        Math.floor(options.baseMinimumRows ?? TABLE_VIRTUAL_MIN_ROWS),
     );
     const rowHeight = clampSize(options.rowHeight);
     const containerHeight = clampSize(options.containerHeight);
     const visibleRows = Math.max(1, Math.ceil(containerHeight / rowHeight));
     const visibleRowMultiplier = options.compactViewport || options.coarsePointer
-        ? GRID_VIRTUAL_COMPACT_VISIBLE_ROW_MULTIPLIER
-        : GRID_VIRTUAL_VISIBLE_ROW_MULTIPLIER;
+        ? TABLE_VIRTUAL_COMPACT_VISIBLE_ROW_MULTIPLIER
+        : TABLE_VIRTUAL_VISIBLE_ROW_MULTIPLIER;
 
     return Math.max(baseMinimumRows, visibleRows * visibleRowMultiplier);
 }
 
-export function resolveGridVirtualWindowChunkCount(options: {
+export function resolveTableVirtualWindowChunkCount(options: {
     compactViewport?: boolean;
     coarsePointer?: boolean;
 }): number {
     return options.compactViewport || options.coarsePointer
-        ? GRID_VIRTUAL_COMPACT_WINDOW_CHUNK_COUNT
-        : GRID_VIRTUAL_WINDOW_CHUNK_COUNT;
+        ? TABLE_VIRTUAL_COMPACT_WINDOW_CHUNK_COUNT
+        : TABLE_VIRTUAL_WINDOW_CHUNK_COUNT;
 }
 
-export function resolveGridRowHeightEstimate(options: {
+export function resolveTableRowHeightEstimate(options: {
     measuredHeights: number[];
     currentEstimate: number;
-    pageSize: GridPageSize;
+    pageSize: TablePageSize;
     seeded: boolean;
     minimumRowHeight?: number;
-}): GridRowHeightEstimateResult {
+}): TableRowHeightEstimateResult {
     const heights = options.measuredHeights.filter(
         (value) => Number.isFinite(value) && value > 0,
     );
@@ -113,13 +113,13 @@ export function resolveGridRowHeightEstimate(options: {
     };
 }
 
-export function resolveGridRowWindow(options: {
+export function resolveTableRowWindow(options: {
     pageIndex: number;
-    pageSize: GridPageSize;
-    viewport?: GridViewport;
+    pageSize: TablePageSize;
+    viewport?: TableViewport;
     totalRows: number;
     fallbackRowCount?: number;
-}): GridRowWindow {
+}): TableRowWindow {
     const totalRows = Math.max(0, Math.floor(options.totalRows));
     if (options.pageSize !== "all") {
         const safePageSize = Math.max(1, Math.floor(options.pageSize));
@@ -142,12 +142,12 @@ export function resolveGridRowWindow(options: {
     return { start: 0, end: fallbackEnd };
 }
 
-export function getGridInitialViewport(options: {
+export function getTableInitialViewport(options: {
     totalRows: number;
     containerHeight: number;
     rowHeight: number;
     minimumRows?: number;
-}): GridRowWindow {
+}): TableRowWindow {
     const totalRows = Math.max(0, Math.floor(options.totalRows));
     if (totalRows === 0) return { start: 0, end: 0 };
 
@@ -156,17 +156,17 @@ export function getGridInitialViewport(options: {
     const visibleRows = Math.max(1, Math.ceil(containerHeight / rowHeight));
     const end = Math.min(
         totalRows,
-        Math.max(visibleRows * 2, Math.floor(options.minimumRows ?? GRID_VIRTUAL_MIN_ROWS)),
+        Math.max(visibleRows * 2, Math.floor(options.minimumRows ?? TABLE_VIRTUAL_MIN_ROWS)),
     );
     return { start: 0, end };
 }
 
-export function getGridVisibleRange(options: {
+export function getTableVisibleRange(options: {
     scrollTop: number;
     containerHeight: number;
     rowHeight: number;
     totalRows: number;
-}): GridRowWindow {
+}): TableRowWindow {
     const totalRows = Math.max(0, Math.floor(options.totalRows));
     if (totalRows === 0) return { start: 0, end: 0 };
 
@@ -182,14 +182,14 @@ export function getGridVisibleRange(options: {
     return { start, end };
 }
 
-export function getGridBufferedWindow(options: {
+export function getTableBufferedWindow(options: {
     scrollTop: number;
     containerHeight: number;
     rowHeight: number;
     totalRows: number;
     minimumRows?: number;
-}): GridRowWindow {
-    const visible = getGridVisibleRange(options);
+}): TableRowWindow {
+    const visible = getTableVisibleRange(options);
     const totalRows = Math.max(0, Math.floor(options.totalRows));
     if (totalRows === 0) return { start: 0, end: 0 };
 
@@ -199,7 +199,7 @@ export function getGridBufferedWindow(options: {
     const targetWindowRows = Math.min(
         totalRows,
         Math.max(
-            Math.floor(options.minimumRows ?? GRID_VIRTUAL_MIN_ROWS) * 2,
+            Math.floor(options.minimumRows ?? TABLE_VIRTUAL_MIN_ROWS) * 2,
             visibleRows * 4,
         ),
     );
@@ -214,9 +214,9 @@ export function getGridBufferedWindow(options: {
     return { start, end };
 }
 
-export function isGridRangeWithinWindow(options: {
-    range: GridRowWindow;
-    window: GridRowWindow;
+export function isTableRangeWithinWindow(options: {
+    range: TableRowWindow;
+    window: TableRowWindow;
     marginRows: number;
 }): boolean {
     const marginRows = Math.max(0, Math.floor(options.marginRows));
@@ -224,14 +224,14 @@ export function isGridRangeWithinWindow(options: {
         options.range.end <= options.window.end - marginRows;
 }
 
-export function getGridVirtualWindow(options: {
+export function getTableVirtualWindow(options: {
     scrollTop: number;
     containerHeight: number;
     rowHeight: number;
     totalRows: number;
     minimumRows?: number;
     windowChunkCount?: number;
-}): GridVirtualWindow {
+}): TableVirtualWindow {
     const totalRows = Math.max(0, Math.floor(options.totalRows));
     if (totalRows === 0) {
         return { start: 0, end: 0, paddingTop: 0, paddingBottom: 0 };
@@ -242,11 +242,11 @@ export function getGridVirtualWindow(options: {
     const visibleRows = Math.max(1, Math.ceil(containerHeight / rowHeight));
     const chunkRows = Math.max(
         visibleRows * 2,
-        Math.floor(options.minimumRows ?? GRID_VIRTUAL_MIN_ROWS),
+        Math.floor(options.minimumRows ?? TABLE_VIRTUAL_MIN_ROWS),
     );
     const windowChunkCount = Math.max(
         1,
-        Math.floor(options.windowChunkCount ?? GRID_VIRTUAL_WINDOW_CHUNK_COUNT),
+        Math.floor(options.windowChunkCount ?? TABLE_VIRTUAL_WINDOW_CHUNK_COUNT),
     );
     const visibleStart = clampInt(
         options.scrollTop / rowHeight,

@@ -1,15 +1,15 @@
 import type {
-    GridCellModel,
-    GridCellActionArgs,
-    GridCellView,
-    GridPageResult,
-    GridPageRow,
-    GridSummaryByColumnKey,
+    TableCellModel,
+    TableCellActionArgs,
+    TableCellView,
+    TablePageResult,
+    TablePageRow,
+    TableSummaryByColumnKey,
 } from "./types";
 
 function areActionArgsEqual(
-    left: GridCellActionArgs | undefined,
-    right: GridCellActionArgs | undefined,
+    left: TableCellActionArgs | undefined,
+    right: TableCellActionArgs | undefined,
 ): boolean {
     if (!left && !right) return true;
     if (!left || !right) return false;
@@ -24,75 +24,75 @@ function areActionArgsEqual(
     });
 }
 
-export function areGridCellViewsEqual(
-    left: GridCellView,
-    right: GridCellView,
+export function areTableCellViewsEqual(
+    left: TableCellView,
+    right: TableCellView,
 ): boolean {
     if (left === right) return true;
     if (left.kind !== right.kind) return false;
 
     switch (left.kind) {
         case "text":
-            return left.text === (right as GridCellView & { kind: "text" }).text;
+            return left.text === (right as TableCellView & { kind: "text" }).text;
         case "number":
         case "money":
             return (
-                left.text === (right as GridCellView & { kind: "number" | "money" }).text &&
-                left.value === (right as GridCellView & { kind: "number" | "money" }).value
+                left.text === (right as TableCellView & { kind: "number" | "money" }).text &&
+                left.value === (right as TableCellView & { kind: "number" | "money" }).value
             );
         case "date":
             return (
-                left.text === (right as GridCellView & { kind: "date" }).text &&
-                left.value === (right as GridCellView & { kind: "date" }).value
+                left.text === (right as TableCellView & { kind: "date" }).text &&
+                left.value === (right as TableCellView & { kind: "date" }).value
             );
         case "boolean":
             return (
-                left.value === (right as GridCellView & { kind: "boolean" }).value &&
+                left.value === (right as TableCellView & { kind: "boolean" }).value &&
                 (left.trueLabel ?? "") ===
-                    ((right as GridCellView & { kind: "boolean" }).trueLabel ?? "") &&
+                    ((right as TableCellView & { kind: "boolean" }).trueLabel ?? "") &&
                 (left.falseLabel ?? "") ===
-                    ((right as GridCellView & { kind: "boolean" }).falseLabel ?? "")
+                    ((right as TableCellView & { kind: "boolean" }).falseLabel ?? "")
             );
         case "badge":
             return (
-                left.text === (right as GridCellView & { kind: "badge" }).text &&
+                left.text === (right as TableCellView & { kind: "badge" }).text &&
                 (left.tone ?? "default") ===
-                    ((right as GridCellView & { kind: "badge" }).tone ?? "default")
+                    ((right as TableCellView & { kind: "badge" }).tone ?? "default")
             );
         case "link":
             return (
-                left.text === (right as GridCellView & { kind: "link" }).text &&
-                left.href === (right as GridCellView & { kind: "link" }).href &&
+                left.text === (right as TableCellView & { kind: "link" }).text &&
+                left.href === (right as TableCellView & { kind: "link" }).href &&
                 (left.external ?? false) ===
-                    ((right as GridCellView & { kind: "link" }).external ?? false)
+                    ((right as TableCellView & { kind: "link" }).external ?? false)
             );
         case "html":
-            return left.html === (right as GridCellView & { kind: "html" }).html;
+            return left.html === (right as TableCellView & { kind: "html" }).html;
         case "action":
             return (
-                left.text === (right as GridCellView & { kind: "action" }).text &&
+                left.text === (right as TableCellView & { kind: "action" }).text &&
                 left.actionId ===
-                    (right as GridCellView & { kind: "action" }).actionId &&
+                    (right as TableCellView & { kind: "action" }).actionId &&
                 (left.disabled ?? false) ===
-                    ((right as GridCellView & { kind: "action" }).disabled ?? false) &&
+                    ((right as TableCellView & { kind: "action" }).disabled ?? false) &&
                 (left.title ?? "") ===
-                    ((right as GridCellView & { kind: "action" }).title ?? "") &&
+                    ((right as TableCellView & { kind: "action" }).title ?? "") &&
                 areActionArgsEqual(
                     left.args,
-                    (right as GridCellView & { kind: "action" }).args,
+                    (right as TableCellView & { kind: "action" }).args,
                 )
             );
         case "stack": {
-            const rightItems = (right as GridCellView & { kind: "stack" }).items;
+            const rightItems = (right as TableCellView & { kind: "stack" }).items;
             return (
                 left.items.length === rightItems.length &&
                 left.items.every((item, index) =>
-                    areGridCellViewsEqual(item, rightItems[index]),
+                    areTableCellViewsEqual(item, rightItems[index]),
                 )
             );
         }
         case "custom": {
-            const rightCustom = right as GridCellView & { kind: "custom" };
+            const rightCustom = right as TableCellView & { kind: "custom" };
             const leftPropEntries = Object.entries(left.props).sort(([a], [b]) => a.localeCompare(b));
             const rightPropEntries = Object.entries(rightCustom.props).sort(([a], [b]) => a.localeCompare(b));
             return (
@@ -109,9 +109,9 @@ export function areGridCellViewsEqual(
     }
 }
 
-function areGridRowCellsEqual(
-    left: Record<string, GridCellModel>,
-    right: Record<string, GridCellModel>,
+function areTableRowCellsEqual(
+    left: Record<string, TableCellModel>,
+    right: Record<string, TableCellModel>,
 ): boolean {
     const leftKeys = Object.keys(left).sort();
     const rightKeys = Object.keys(right).sort();
@@ -122,19 +122,19 @@ function areGridRowCellsEqual(
         return (
             key === rightKey &&
             right[rightKey] != null &&
-            areGridCellModelsEqual(left[key], right[rightKey])
+            areTableCellModelsEqual(left[key], right[rightKey])
         );
     });
 }
 
-export function areGridCellModelsEqual(
-    left: GridCellModel,
-    right: GridCellModel,
+export function areTableCellModelsEqual(
+    left: TableCellModel,
+    right: TableCellModel,
 ): boolean {
     if (left === right) return true;
 
     return (
-        areGridCellViewsEqual(left.view, right.view) &&
+        areTableCellViewsEqual(left.view, right.view) &&
         left.sortValue === right.sortValue &&
         left.filterText === right.filterText &&
         left.exportText === right.exportText &&
@@ -144,9 +144,9 @@ export function areGridCellModelsEqual(
     );
 }
 
-export function areGridPageRowsEqual(
-    left: GridPageRow[],
-    right: GridPageRow[],
+export function areTablePageRowsEqual(
+    left: TablePageRow[],
+    right: TablePageRow[],
 ): boolean {
     if (left === right) return true;
     if (left.length !== right.length) return false;
@@ -156,14 +156,14 @@ export function areGridPageRowsEqual(
         return (
             row.id === rightRow?.id &&
             (row.rowClass ?? null) === (rightRow?.rowClass ?? null) &&
-            areGridRowCellsEqual(row.cells, rightRow?.cells ?? {})
+            areTableRowCellsEqual(row.cells, rightRow?.cells ?? {})
         );
     });
 }
 
-export function areGridPageResultsEqual(
-    left: GridPageResult | null | undefined,
-    right: GridPageResult | null | undefined,
+export function areTablePageResultsEqual(
+    left: TablePageResult | null | undefined,
+    right: TablePageResult | null | undefined,
 ): boolean {
     if (left === right) return true;
     if (!left || !right) return false;
@@ -172,13 +172,13 @@ export function areGridPageResultsEqual(
         left.totalRowCount === right.totalRowCount &&
         left.filteredRowCount === right.filteredRowCount &&
         left.allFilteredRowsSelected === right.allFilteredRowsSelected &&
-        areGridPageRowsEqual(left.rows, right.rows)
+        areTablePageRowsEqual(left.rows, right.rows)
     );
 }
 
-export function areGridSummaryByColumnKeyEqual(
-    left: GridSummaryByColumnKey,
-    right: GridSummaryByColumnKey,
+export function areTableSummaryByColumnKeyEqual(
+    left: TableSummaryByColumnKey,
+    right: TableSummaryByColumnKey,
 ): boolean {
     if (left === right) return true;
 

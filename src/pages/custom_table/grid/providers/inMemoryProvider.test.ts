@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createInMemoryGridProvider } from "./inMemoryProvider";
-import type { GridQueryState } from "../types";
+import { createInMemoryTableProvider } from "./inMemoryProvider";
+import type { TableQueryState } from "../types";
 
 type Row = {
     id: number;
@@ -14,7 +14,7 @@ const ROWS: Row[] = Array.from({ length: 120 }, (_, index) => ({
     score: 1000 - index,
 }));
 
-function createState(overrides?: Partial<GridQueryState>): GridQueryState {
+function createState(overrides?: Partial<TableQueryState>): TableQueryState {
     return {
         sort: { key: "score", dir: "desc" },
         filters: {},
@@ -30,7 +30,7 @@ function createState(overrides?: Partial<GridQueryState>): GridQueryState {
 
 describe("inMemory grid provider", () => {
     it("keeps all-rows mode bounded to the requested viewport", async () => {
-        const provider = createInMemoryGridProvider({
+        const provider = createInMemoryTableProvider({
             rows: ROWS,
             getRowId: (row) => row.id,
             columns: [
@@ -77,7 +77,7 @@ describe("inMemory grid provider", () => {
     });
 
     it("reuses query and summary results for equivalent filter matches", async () => {
-        const provider = createInMemoryGridProvider({
+        const provider = createInMemoryTableProvider({
             rows: ROWS,
             getRowId: (row) => row.id,
             columns: [

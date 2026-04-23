@@ -10,11 +10,12 @@ import { cn } from "@/lib/utils";
 
 import SelectionCellButton from "./actions/SelectionCellButton";
 import {
-  initializeGridController,
-  reconcileGridController,
-  setGridViewport,
-  toggleGridSort,
+  initializeTableController,
+  reconcileTableController,
+  setTableViewport,
+  toggleTableSort,
 } from "./grid/controller";
+import { serializeTableQueryState } from "./grid/queryState";
 import type {
   TableBootstrapResult,
   TableCellModel,
@@ -124,6 +125,8 @@ export type DataTableStateSnapshot = {
 
 const INITIAL_VIEWPORT = { start: 0, end: 40 } as const;
 const ROW_HEIGHT = 28;
+
+type AsyncStatus = "idle" | "loading" | "ready" | "error";
 
 function formatTableCellText(value: JSONValue): string {
   if (value === null) {
@@ -370,6 +373,8 @@ export function DataTable({
   const [pageRows, setPageRows] = useState<TablePageRow[]>([]);
   const [filteredRowCount, setFilteredRowCount] = useState(0);
   const [filteredRowIds, setFilteredRowIds] = useState<TableRowId[]>([]);
+  const [bootstrapStatus, setBootstrapStatus] = useState<AsyncStatus>("idle");
+  const [queryStatus, setQueryStatus] = useState<AsyncStatus>("idle");
   const [draggedColumnKey, setDraggedColumnKey] = useState<string | null>(null);
   const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
   const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
@@ -408,19 +413,27 @@ export function DataTable({
 
   useEffect(() => {
     let cancelled = false;
+    setBootstrapStatus("loading");
     void model.provider.bootstrap().then((nextBootstrap) => {
       if (cancelled) {
         return;
       }
 
       setBootstrap(nextBootstrap);
+      setBootstrapStatus("ready");
       setControllerState((current) => current
-        ? reconcileGridController(nextBootstrap, { ...current, sort: requestedSort })
-        : initializeGridController(nextBootstrap, {
+        ? reconcileTableController(nextBootstrap, { ...current, sort: requestedSort })
+        : initializeTableController(nextBootstrap, {
           sort: requestedSort,
           pageSize: "all",
           viewport: INITIAL_VIEWPORT,
         }));
+    }).catch(() => {
+      if (cancelled) {
+        return;
+      }
+
+      setBootstrapStatus("error");
     });
 
     return () => {
@@ -434,8 +447,8 @@ export function DataTable({
     }
 
     setControllerState((current) => current
-      ? reconcileGridController(bootstrap, { ...current, sort: requestedSort })
-      : initializeGridController(bootstrap, {
+      ? reconcileTableController(bootstrap, { ...current, sort: requestedSort })
+      : initializeTableController(bootstrap, {
         sort: requestedSort,
         pageSize: "all",
         viewport: INITIAL_VIEWPORT,
@@ -459,7 +472,7 @@ export function DataTable({
       viewport: controllerState.viewport,
     };
   }, [bootstrap, controllerState, rowSelection]);
-  const queryStateKey = useMemo(() => queryState ? JSON.stringify(queryState) : "", [queryState]);
+  const queryStateKey = useMemo(() => serializeTableQueryState(queryState) ?? "", [queryState]);
 
   useEffect(() => {
     if (!queryState) {
@@ -467,22 +480,45 @@ export function DataTable({
     }
 
     let cancelled = false;
+    setQueryStatus((current) => current === "ready" ? "loading" : "loading");
     void model.provider.query(queryState).then((result) => {
       if (cancelled) {
         return;
       }
 
       setFilteredRowCount(result.filteredRowCount);
+      setFilteredRowIds((current) => {
+        if (!result.filteredRowIds) {
+          return current;
+        }
+
+        return areSelectionIdsEqual(current, result.filteredRowIds) ? current : result.filteredRowIds;
+      });
       setPageRows((current) => areTablePageRowsEqual(current, result.rows) ? current : result.rows);
+      setQueryStatus("ready");
+    }).catch(() => {
+      if (cancelled) {
+        return;
+      }
+
+      setQueryStatus("error");
     });
 
     return () => {
       cancelled = true;
     };
-  }, [model.provider, queryState, queryStateKey]);
+  }, [model.provider, queryStateKey]);
 
   useEffect(() => {
     if (!queryState || (!rowSelection?.onVisibleIdsChange && !onRowsRendered && !onSnapshotChange)) {
+      return;
+    }
+
+    if (queryStatus !== "ready") {
+      return;
+    }
+
+    if (filteredRowIds.length > 0 || filteredRowCount === 0) {
       return;
     }
 
@@ -498,7 +534,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, onRowsRendered, onSnapshotChange, queryState, queryStateKey, rowSelection?.onVisibleIdsChange]);
+  }, [filteredRowCount, filteredRowIds.length, model.provider, onRowsRendered, onSnapshotChange, queryStateKey, queryStatus, rowSelection?.onVisibleIdsChange]);
 
   useEffect(() => {
     if (!onRowsRendered) {
@@ -549,7 +585,7 @@ export function DataTable({
       return;
     }
 
-    setControllerState(setGridViewport(currentBootstrap, currentState, {
+    setControllerState(setTableViewport(currentBootstrap, currentState, {
       start: range.startIndex,
       end: range.endIndex,
     }));
@@ -591,7 +627,7 @@ export function DataTable({
       return;
     }
 
-    const nextState = toggleGridSort(currentBootstrap, currentState, columnKey);
+    const nextState = toggleTableSort(currentBootstrap, currentState, columnKey);
     setControllerState(nextState);
     setSort(toSortState(nextState.sort, model));
   }, [model, setSort]);
@@ -771,8 +807,20 @@ export function DataTable({
     );
   }, [defaultIndexColumnWidth, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, pageRows, renderMoreCell, rowClassName, rowSelection, searchSet, showIndexColumn, visibleColumnsInfo, visibleViewportStart]);
 
-  if (!bootstrap || !queryState) {
-    return <div ref={rootRef} className="min-h-32 rounded-md border border-border bg-background" style={tableWrapperStyle} />;
+  if (!bootstrap || !queryState || bootstrapStatus === "loading" || queryStatus === "loading") {
+    return (
+      <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background" style={tableWrapperStyle}>
+        <div className="text-sm text-muted-foreground">Loading table data...</div>
+      </div>
+    );
+  }
+
+  if (bootstrapStatus === "error" || queryStatus === "error") {
+    return (
+      <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background text-sm text-destructive" style={tableWrapperStyle}>
+        Failed to load table data.
+      </div>
+    );
   }
 
   if (filteredRowCount === 0) {

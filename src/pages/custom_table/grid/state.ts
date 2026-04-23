@@ -1,16 +1,16 @@
 import type {
-    GridBootstrapResult,
-    GridColumnDefinition,
-    GridControllerState,
-    GridPageSize,
-    GridQueryState,
-    GridRowId,
-    GridSort,
-    GridViewport,
+    TableBootstrapResult,
+    TableColumnDefinition,
+    TableControllerState,
+    TablePageSize,
+    TableQueryState,
+    TableRowId,
+    TableSort,
+    TableViewport,
 } from "./types";
 
-export const GRID_PAGE_SIZE_OPTIONS: GridPageSize[] = [10, 25, 50, 100, "all"];
-export const GRID_DEFAULT_PAGE_SIZE: GridPageSize = 10;
+export const TABLE_PAGE_SIZE_OPTIONS: TablePageSize[] = [10, 25, 50, 100, "all"];
+export const TABLE_DEFAULT_PAGE_SIZE: TablePageSize = 10;
 
 function uniqueKeys(values: string[]): string[] {
     const seen = new Set<string>();
@@ -23,9 +23,9 @@ function uniqueKeys(values: string[]): string[] {
     return next;
 }
 
-function uniqueRowIds(values: GridRowId[]): GridRowId[] {
-    const seen = new Set<GridRowId>();
-    const next: GridRowId[] = [];
+function uniqueRowIds(values: TableRowId[]): TableRowId[] {
+    const seen = new Set<TableRowId>();
+    const next: TableRowId[] = [];
     for (const value of values) {
         if (seen.has(value)) continue;
         seen.add(value);
@@ -35,14 +35,14 @@ function uniqueRowIds(values: GridRowId[]): GridRowId[] {
 }
 
 export function getColumnByKey(
-    bootstrap: GridBootstrapResult,
+    bootstrap: TableBootstrapResult,
     key: string,
-): GridColumnDefinition | undefined {
+): TableColumnDefinition | undefined {
     return bootstrap.columns.find((column) => column.key === key);
 }
 
 export function getAlwaysVisibleColumnKeys(
-    bootstrap: GridBootstrapResult,
+    bootstrap: TableBootstrapResult,
 ): string[] {
     return bootstrap.columns
         .filter((column) => column.alwaysVisible)
@@ -50,7 +50,7 @@ export function getAlwaysVisibleColumnKeys(
 }
 
 export function normalizeColumnOrderKeys(
-    bootstrap: GridBootstrapResult,
+    bootstrap: TableBootstrapResult,
     requested: string[] | null | undefined,
 ): string[] {
     const allKeys = bootstrap.columns.map((column) => column.key);
@@ -63,7 +63,7 @@ export function normalizeColumnOrderKeys(
 }
 
 export function normalizeVisibleColumnKeys(
-    bootstrap: GridBootstrapResult,
+    bootstrap: TableBootstrapResult,
     requested: string[] | null | undefined,
     fallback: string[] | null | undefined = bootstrap.defaultVisibleColumnKeys,
 ): string[] {
@@ -82,7 +82,7 @@ export function normalizeVisibleColumnKeys(
 }
 
 export function normalizeFilters(
-    bootstrap: GridBootstrapResult,
+    bootstrap: TableBootstrapResult,
     filters: Record<string, string> | null | undefined,
 ): Record<string, string> {
     const next: Record<string, string> = {};
@@ -99,16 +99,16 @@ export function normalizeFilters(
     return next;
 }
 
-export function normalizePageSize(value: GridPageSize | null | undefined): GridPageSize {
-    return GRID_PAGE_SIZE_OPTIONS.includes(value ?? GRID_DEFAULT_PAGE_SIZE)
-        ? (value ?? GRID_DEFAULT_PAGE_SIZE)
-        : GRID_DEFAULT_PAGE_SIZE;
+export function normalizePageSize(value: TablePageSize | null | undefined): TablePageSize {
+    return TABLE_PAGE_SIZE_OPTIONS.includes(value ?? TABLE_DEFAULT_PAGE_SIZE)
+        ? (value ?? TABLE_DEFAULT_PAGE_SIZE)
+        : TABLE_DEFAULT_PAGE_SIZE;
 }
 
 export function normalizeSort(
-    bootstrap: GridBootstrapResult,
-    sort: GridSort | null | undefined,
-): GridSort | null {
+    bootstrap: TableBootstrapResult,
+    sort: TableSort | null | undefined,
+): TableSort | null {
     if (!sort) return bootstrap.defaultSort ?? null;
     const column = getColumnByKey(bootstrap, sort.key);
     if (!column || column.sortable === false) {
@@ -121,18 +121,18 @@ export function normalizeSort(
 }
 
 export function normalizeViewport(
-    viewport: GridViewport | null | undefined,
-): GridViewport | undefined {
+    viewport: TableViewport | null | undefined,
+): TableViewport | undefined {
     if (!viewport) return undefined;
     const start = Math.max(0, Math.floor(viewport.start));
     const end = Math.max(start, Math.floor(viewport.end));
     return { start, end };
 }
 
-export function normalizeGridControllerState(
-    bootstrap: GridBootstrapResult,
-    state?: Partial<GridControllerState> | Partial<GridQueryState> | null,
-): GridControllerState {
+export function normalizeTableControllerState(
+    bootstrap: TableBootstrapResult,
+    state?: Partial<TableControllerState> | Partial<TableQueryState> | null,
+): TableControllerState {
     const pageSize = normalizePageSize(state?.pageSize);
     const visibleColumnKeys = normalizeVisibleColumnKeys(
         bootstrap,
@@ -154,18 +154,18 @@ export function normalizeGridControllerState(
         selectedRowIds: uniqueRowIds(state?.selectedRowIds ?? []),
         viewport: pageSize === "all" ? normalizeViewport(state?.viewport) : undefined,
         selectionAnchorRowId:
-            (state as GridControllerState | undefined)?.selectionAnchorRowId ?? null,
+            (state as TableControllerState | undefined)?.selectionAnchorRowId ?? null,
     };
 }
 
-export function createGridControllerState(
-    bootstrap: GridBootstrapResult,
-    overrides?: Partial<GridControllerState> | Partial<GridQueryState> | null,
-): GridControllerState {
-    return normalizeGridControllerState(bootstrap, overrides);
+export function createTableControllerState(
+    bootstrap: TableBootstrapResult,
+    overrides?: Partial<TableControllerState> | Partial<TableQueryState> | null,
+): TableControllerState {
+    return normalizeTableControllerState(bootstrap, overrides);
 }
 
-export function toGridQueryState(state: GridControllerState): GridQueryState {
+export function toTableQueryState(state: TableControllerState): TableQueryState {
     return {
         sort: state.sort,
         filters: { ...state.filters },
@@ -180,19 +180,19 @@ export function toGridQueryState(state: GridControllerState): GridQueryState {
 }
 
 export function getOrderedColumns(
-    bootstrap: GridBootstrapResult,
-    state: GridQueryState | GridControllerState,
-): GridColumnDefinition[] {
+    bootstrap: TableBootstrapResult,
+    state: TableQueryState | TableControllerState,
+): TableColumnDefinition[] {
     const order = normalizeColumnOrderKeys(bootstrap, state.columnOrderKeys);
     return order
         .map((key) => getColumnByKey(bootstrap, key))
-        .filter((column): column is GridColumnDefinition => !!column);
+        .filter((column): column is TableColumnDefinition => !!column);
 }
 
 export function getVisibleColumns(
-    bootstrap: GridBootstrapResult,
-    state: GridQueryState | GridControllerState,
-): GridColumnDefinition[] {
+    bootstrap: TableBootstrapResult,
+    state: TableQueryState | TableControllerState,
+): TableColumnDefinition[] {
     const visible = new Set(
         normalizeVisibleColumnKeys(bootstrap, state.visibleColumnKeys),
     );
@@ -202,9 +202,9 @@ export function getVisibleColumns(
 }
 
 export function getHiddenDetailColumns(
-    bootstrap: GridBootstrapResult,
-    state: GridQueryState | GridControllerState,
-): GridColumnDefinition[] {
+    bootstrap: TableBootstrapResult,
+    state: TableQueryState | TableControllerState,
+): TableColumnDefinition[] {
     const visible = new Set(
         normalizeVisibleColumnKeys(bootstrap, state.visibleColumnKeys),
     );

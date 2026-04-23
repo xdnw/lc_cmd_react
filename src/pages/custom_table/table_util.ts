@@ -1,13 +1,12 @@
 import { downloadCells, ExportType } from "../../utils/StringUtil";
 import { DEFAULT_TABS } from "../../lib/layouts";
-import { WebTable, WebTableError } from '@/lib/apitypes';
+import { WebTable } from '@/lib/apitypes';
 import { getRenderer, isHtmlRenderer } from '@/components/ui/renderers';
 import { ReactNode } from 'react';
 import { CM, STRIP_PREFIXES, getTypeBreakdown, type TypeBreakdown } from '@/utils/Command';
 import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import { JSONValue } from "@/lib/internaltypes";
-import { sortData, toSortColumns } from "./sort";
 import { toSelAndModifierString } from "@/lib/selection";
 
 export type PlaceholderType = Parameters<typeof CM.placeholders>[0];
@@ -17,15 +16,6 @@ const PLACEHOLDER_COLUMN_ID_PREFIX = "placeholder:";
 const CLIENT_COLUMN_ID_PREFIX = "client:";
 
 type TableUrlColumnsInput = Map<string, string | null> | readonly TableUrlColumnInput[];
-
-type LegacyTableInfo = {
-    data: JSONValue[][],
-    visibleColumns: number[],
-    searchSet: Set<number>,
-    columnsInfo: ConfigColumns[],
-    errors: WebTableError[],
-    sort: OrderIdx | OrderIdx[] | undefined,
-};
 
 type TablePageUrlOptions = {
     type: string;
@@ -66,60 +56,6 @@ function getTablePageUrl(page: "custom_table" | "view_table", { type, sel, selAn
         columns: toColumnMap(columns),
         sort,
     })}`;
-}
-
-export function createTableInfo(
-    newData: WebTable,
-    sort: OrderIdx | OrderIdx[] | undefined,
-    columns: Map<string, string | null>,
-    clientColumns: ClientColumnOverlay[] = [],
-    columnRenderers?: Record<string, string | ObjectColumnRender>,
-    columnOrder?: readonly string[],
-): LegacyTableInfo {
-    const errors: WebTableError[] = newData.errors ?? [];
-    const sortColumns = toSortColumns(sort);
-
-    const header: string[] = columns.size > 0 ? Array.from(columns).map(([key, value]) => value ?? key) : newData.cells[0] as string[];
-    let data = newData.cells.slice(1);
-    const renderFuncNames = newData.renderers;
-    const columnKeys = Array.from(columns.keys());
-    let columnsInfo: ConfigColumns[] = header.map((col: string, index: number) => {
-        const overrideRenderer = resolveColumnRendererOverride(columnRenderers, columnKeys[index], col);
-        const backendRenderer = renderFuncNames ? getRenderer(renderFuncNames[index]) : undefined;
-
-        return {
-            title: formatColName(col),
-            index: index,
-            key: columnKeys[index],
-            columnId: columnKeys[index] ? toPlaceholderColumnId(columnKeys[index]) : undefined,
-            source: "placeholder",
-            // Explicit client renderer overrides backend renderer metadata when provided.
-            render: overrideRenderer ?? backendRenderer,
-        };
-    });
-
-    const sorted = (!sort || (Array.isArray(sort) && sort.length === 0) || data.length <= 1) ? undefined : sortData(data, sortColumns, columnsInfo);
-    if (sorted) {
-        data = sorted.data;
-        columnsInfo = sorted.columns;
-    }
-
-    const withClientColumns = applyClientColumns(data, columnsInfo, clientColumns);
-    data = withClientColumns.data;
-    columnsInfo = applyColumnOrder(withClientColumns.columnsInfo, columnOrder);
-
-    const visibleColumns = Array.from(Array(columnsInfo.length).keys());
-    // searchSet
-    const searchSet: Set<number> = new Set<number>();
-
-    return {
-        errors: errors,
-        columnsInfo: columnsInfo,
-        data: data,
-        visibleColumns: visibleColumns,
-        searchSet: searchSet,
-        sort: sort
-    };
 }
 
 export function toPlaceholderColumnId(key: string): string {

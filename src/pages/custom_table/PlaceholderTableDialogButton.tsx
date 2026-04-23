@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useDialog, type ShowDialogArg } from "@/components/layout/DialogContext";
@@ -7,15 +7,20 @@ import { Button, type ButtonProps } from "@/components/ui/button";
 import type { WebTable } from "@/lib/apitypes";
 import { TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
-import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx } from "@/pages/custom_table/DataTable";
-import type { TableColumnCustomization, TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
-import { createTableInfo, formatColName, getStableConfigColumnId, normalizePlaceholderColumnExpression, toColumnMap, toPlaceholderColumnId, type TableUrlColumnInput, type PlaceholderType } from "@/pages/custom_table/table_util";
+import { DataTable, type ClientColumnOverlay, type ConfigColumns, type DataTableHandle, type DataTableStateSnapshot, type ObjectColumnRender, type OrderIdx } from "@/pages/custom_table/DataTable";
+import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
+import { formatColName, getStableConfigColumnId, normalizePlaceholderColumnExpression, toColumnMap, toPlaceholderColumnId, type TableUrlColumnInput, type PlaceholderType } from "@/pages/custom_table/table_util";
+import { useLoadedWebTableModel } from "@/pages/custom_table/useLoadedWebTableModel";
 
 const DEFAULT_DIALOG_OPTIONS: ShowDialogArg = {
   openInNewTab: true,
   focusNewTab: true,
   replaceActive: false,
+};
+
+const EMPTY_WEB_TABLE: WebTable = {
+  cells: [],
+  errors: [],
 };
 
 function areCustomizationItemsEqual(
@@ -36,6 +41,34 @@ function areCustomizationItemsEqual(
       && (item.valueEditable ?? false) === (other.valueEditable ?? false)
       && (item.titleEditable ?? false) === (other.titleEditable ?? false)
       && (item.removable ?? true) === (other.removable ?? true);
+  });
+}
+
+function areColumnsEquivalent(left: readonly ConfigColumns[], right: readonly ConfigColumns[]): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  return left.every((column, index) => {
+    const other = right[index];
+    return getStableConfigColumnId(column) === getStableConfigColumnId(other)
+      && column.title === other.title
+      && column.index === other.index
+      && column.key === other.key
+      && column.source === other.source
+      && column.width === other.width
+      && column.sortable === other.sortable
+      && column.editable === other.editable
+      && column.draggable === other.draggable
+      && column.exportable === other.exportable
+      && column.hideOnMobile === other.hideOnMobile
+      && column.cellClassName === other.cellClassName
+      && column.headerCellClassName === other.headerCellClassName
+      && column.render === other.render;
   });
 }
 
@@ -148,6 +181,8 @@ function PlaceholderTableDialogContent({
   hiddenColumns?: readonly string[];
 }) {
   const [customizationItems, setCustomizationItems] = useState<TableColumnCustomizationItem[] | null>(null);
+  const [sortState, setSortState] = useState<OrderIdx | OrderIdx[] | undefined>(sort);
+  const [snapshot, setSnapshot] = useState<DataTableStateSnapshot | undefined>(undefined);
   const hiddenColumnKeys = useMemo(
     () => new Set((hiddenColumns ?? []).map((column) => column.toLowerCase().trim())),
     [hiddenColumns],
@@ -195,20 +230,23 @@ function PlaceholderTableDialogContent({
     ...bulkQueryOptions(TABLE.endpoint, queryArgs),
     enabled: selection.trim().length > 0,
   });
-
-  const tableInfo = useMemo(() => {
-    const table = tableQuery.data?.data as WebTable | null | undefined;
-    if (!table) {
-      return null;
-    }
-
-    return createTableInfo(table, sort, requestedColumns, clientColumns ?? [], columnRenderers);
-  }, [clientColumns, columnRenderers, requestedColumns, sort, tableQuery.data?.data]);
-  const allColumnsInfo = useMemo(() => tableInfo?.columnsInfo ?? [], [tableInfo]);
+  const webTable = useMemo(() => ((tableQuery.data?.data as WebTable | null | undefined) ?? EMPTY_WEB_TABLE), [tableQuery.data?.data]);
+  const table = useRef<DataTableHandle>(null);
+  const { sourceColumnsInfo, setColumnsInfo, model } = useLoadedWebTableModel({
+    webTable,
+    columns: requestedColumns,
+    clientColumns,
+    columnRenderers,
+  });
+  const allColumnsInfo = useMemo(() => sourceColumnsInfo, [sourceColumnsInfo]);
   const defaultCustomizationItems = useMemo(
     () => createPlaceholderTableDefaultItems(allColumnsInfo, hiddenColumnKeys),
     [allColumnsInfo, hiddenColumnKeys],
   );
+
+  useEffect(() => {
+    setSortState((current) => current === sort ? current : sort);
+  }, [sort]);
 
   useEffect(() => {
     if (allColumnsInfo.length === 0) {
@@ -248,12 +286,40 @@ function PlaceholderTableDialogContent({
       } satisfies ConfigColumns;
     })
     .filter((column): column is ConfigColumns => Boolean(column)), [columnsById, effectiveCustomizationItems]);
+  useEffect(() => {
+    setColumnsInfo((current) => areColumnsEquivalent(current, displayedColumns) ? current : displayedColumns);
+  }, [displayedColumns, setColumnsInfo]);
   const handleApplyCustomization = useCallback((nextItems: TableColumnCustomizationItem[]) => {
     setCustomizationItems((current) => {
       const normalizedItems = normalizePlaceholderTableCustomizationItems(nextItems, allColumnsInfo, defaultCustomizationItems);
       return current && areCustomizationItemsEqual(current, normalizedItems) ? current : normalizedItems;
     });
   }, [allColumnsInfo, defaultCustomizationItems]);
+  const getCustomizationItemsForColumns = useCallback((nextColumns: ConfigColumns[]) => {
+    const currentItemsById = new Map(effectiveCustomizationItems.map((item) => [item.id, item]));
+    return nextColumns.map<TableColumnCustomizationItem>((column) => {
+      const columnId = getStableConfigColumnId(column);
+      const currentItem = currentItemsById.get(columnId);
+      const isPlaceholder = column.source !== "client";
+
+      return currentItem ? {
+        ...currentItem,
+        title: column.title,
+      } : {
+        id: columnId,
+        source: isPlaceholder ? "placeholder" : "client",
+        title: column.title,
+        rawTitle: column.title,
+        value: isPlaceholder ? column.key : undefined,
+        valueEditable: isPlaceholder,
+        titleEditable: true,
+        removable: true,
+      };
+    });
+  }, [effectiveCustomizationItems]);
+  const handleColumnsReorderCommitted = useCallback((_sourceColumnId: string, _targetColumnId: string, nextColumns: ConfigColumns[]) => {
+    handleApplyCustomization(getCustomizationItemsForColumns(nextColumns));
+  }, [getCustomizationItemsForColumns, handleApplyCustomization]);
   const columnCustomization = useMemo<TableColumnCustomization>(() => ({
     items: effectiveCustomizationItems,
     composer: {
@@ -270,23 +336,33 @@ function PlaceholderTableDialogContent({
     );
   }
 
-  if (tableQuery.error || !tableInfo) {
+  if (tableQuery.error) {
     return <div className="text-sm text-destructive">Failed to load table data.</div>;
   }
 
-  if (tableInfo.data.length === 0) {
+  if (webTable.cells.length <= 1) {
     return <div className="text-sm text-muted-foreground">No rows matched this selection.</div>;
   }
 
   return (
-    <PreparedDataTable
-      columnsInfo={displayedColumns}
-      data={tableInfo.data}
-      sort={sort}
-      showExports={false}
-      showIndexColumn={showIndexColumn}
-      columnCustomization={columnCustomization}
-    />
+    <>
+      <TableToolbar
+        exportState={snapshot}
+        showCopy={false}
+        columnCustomization={columnCustomization}
+      />
+      <DataTable
+        table={table}
+        model={model}
+        sort={sortState}
+        searchSet={new Set<number>()}
+        showIndexColumn={showIndexColumn}
+        setColumns={setColumnsInfo}
+        setSort={setSortState}
+        onColumnsReorderCommitted={handleColumnsReorderCommitted}
+        onSnapshotChange={setSnapshot}
+      />
+    </>
   );
 }
 

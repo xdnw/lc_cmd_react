@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-    areGridCellModelsEqual,
-    areGridCellViewsEqual,
-    areGridPageResultsEqual,
-    areGridSummaryByColumnKeyEqual,
+    areTableCellModelsEqual,
+    areTableCellViewsEqual,
+    areTablePageResultsEqual,
+    areTableSummaryByColumnKeyEqual,
 } from "./renderState";
-import type { GridPageResult, GridSummaryByColumnKey } from "./types";
+import type { TablePageResult, TableSummaryByColumnKey } from "./types";
 
-function createCell(view: GridPageResult["rows"][number]["cells"][string]) {
+function createCell(view: TablePageResult["rows"][number]["cells"][string]) {
     return view;
 }
 
-function createResult(overrides?: Partial<GridPageResult>): GridPageResult {
+function createResult(overrides?: Partial<TablePageResult>): TablePageResult {
     return {
         totalRowCount: 4,
         filteredRowCount: 2,
@@ -97,7 +97,7 @@ describe("grid render state", () => {
             ],
         });
 
-        expect(areGridPageResultsEqual(left, right)).toBe(true);
+        expect(areTablePageResultsEqual(left, right)).toBe(true);
     });
 
     it("detects meaningful row content changes", () => {
@@ -140,22 +140,22 @@ describe("grid render state", () => {
             ],
         });
 
-        expect(areGridPageResultsEqual(left, right)).toBe(false);
+        expect(areTablePageResultsEqual(left, right)).toBe(false);
     });
 
     it("compares summaries and cell views structurally", () => {
-        const leftSummary: GridSummaryByColumnKey = {
+        const leftSummary: TableSummaryByColumnKey = {
             damage: { sum: 100, avg: 50 },
         };
-        const rightSummary: GridSummaryByColumnKey = {
+        const rightSummary: TableSummaryByColumnKey = {
             damage: { sum: 100, avg: 50 },
         };
 
-        expect(areGridSummaryByColumnKeyEqual(leftSummary, rightSummary)).toBe(
+        expect(areTableSummaryByColumnKeyEqual(leftSummary, rightSummary)).toBe(
             true,
         );
         expect(
-            areGridCellViewsEqual(
+            areTableCellViewsEqual(
                 {
                     kind: "action",
                     text: "Open",
@@ -171,7 +171,7 @@ describe("grid render state", () => {
             ),
         ).toBe(true);
         expect(
-            areGridCellModelsEqual(
+            areTableCellModelsEqual(
                 {
                     view: { kind: "text", text: "Rose" },
                     filterText: "Rose",

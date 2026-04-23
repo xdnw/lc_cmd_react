@@ -1,7 +1,36 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import React from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { renderTableCellValue, type RenderContext } from "./DataTable";
+import { DataTable, renderTableCellValue, type ConfigColumns, type DataTableHandle, type RenderContext, type TableRenderModel, type TableRowSelection } from "./DataTable";
+import type { TableBootstrapResult, TableDataProvider, TablePageResult, TableQueryState, TableRowId } from "./grid/types";
+
+vi.mock("react-virtuoso", () => ({
+  TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components }: {
+    totalCount: number;
+    fixedHeaderContent?: () => React.ReactNode;
+    itemContent: (index: number) => React.ReactNode;
+    components?: {
+      Table?: React.ComponentType<React.TableHTMLAttributes<HTMLTableElement>>;
+      Scroller?: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+    };
+  }) => {
+    const Table = components?.Table ?? ((props: React.TableHTMLAttributes<HTMLTableElement>) => <table {...props} />);
+    const Scroller = components?.Scroller ?? ((props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />);
+    return (
+      <Scroller>
+        <Table>
+          <thead>{fixedHeaderContent?.()}</thead>
+          <tbody>
+            {Array.from({ length: totalCount }, (_, index) => (
+              <tr key={index}>{itemContent(index)}</tr>
+            ))}
+          </tbody>
+        </Table>
+      </Scroller>
+    );
+  },
+}));
 
 const showDialogMock = vi.fn();
 
@@ -55,5 +84,160 @@ describe("renderTableCellValue", () => {
 
     expect(showDialogMock).toHaveBeenCalledTimes(1);
     expect(showDialogMock.mock.calls[0]?.[0]).toBe("Cell value");
+  });
+});
+
+function createBootstrap(): TableBootstrapResult {
+  return {
+    columns: [
+      {
+        key: "name",
+        title: "Name",
+        sortable: "text",
+        filterable: true,
+      },
+    ],
+    defaultSort: null,
+    defaultVisibleColumnKeys: ["name"],
+    rowCount: 1,
+  };
+}
+
+function createPageResult(overrides?: Partial<TablePageResult>): TablePageResult {
+  return {
+    totalRowCount: 1,
+    filteredRowCount: 1,
+    allFilteredRowsSelected: false,
+    filteredRowIds: ["row-1"],
+    rows: [
+      {
+        id: "row-1",
+        cells: {
+          "placeholder:name": {
+            view: { kind: "text", text: "Alpha" },
+          },
+        },
+      },
+    ],
+    summaryByColumnKey: {},
+    ...overrides,
+  };
+}
+
+function createModel(provider: TableDataProvider): TableRenderModel {
+  const columnsInfo: ConfigColumns[] = [
+    {
+      title: "Name",
+      index: 0,
+      key: "name",
+      columnId: "placeholder:name",
+      source: "placeholder",
+      sortable: true,
+      draggable: true,
+    },
+  ];
+
+  return {
+    provider,
+    columnsInfo,
+    getColumnKey: (column) => column.columnId ?? column.key ?? String(column.index),
+    getColumnByKey: (columnKey) => columnsInfo.find((column) => (column.columnId ?? column.key) === columnKey),
+    getRawRowById: () => ["Alpha"],
+    getSourceRowIndex: () => 0,
+    renderCustomCell: () => null,
+  };
+}
+
+function createSelection(selectedIds: ReadonlySet<TableRowId> = new Set()): TableRowSelection {
+  return {
+    getRowId: (_row, rowIdx) => rowIdx,
+    selectedIds,
+    onSelectedIdsChange: vi.fn(),
+  };
+}
+
+describe("DataTable", () => {
+  it("shows a loading state before the initial query resolves", async () => {
+    let resolveQuery: ((result: TablePageResult) => void) | null = null;
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockImplementation(() => new Promise<TablePageResult>((resolve) => {
+        resolveQuery = resolve;
+      })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Loading table data...")).toBeTruthy();
+    expect(screen.queryByText("No data to display")).toBeNull();
+
+    await waitFor(() => {
+      expect(resolveQuery).toBeTypeOf("function");
+    });
+
+    await act(async () => {
+      resolveQuery?.(createPageResult());
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+  });
+
+  it("does not rerun provider query for equivalent query state on rerender", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+    const model = createModel(provider);
+    const setColumns = vi.fn();
+    const setSort = vi.fn();
+
+    const { rerender } = render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={model}
+        searchSet={new Set()}
+        rowSelection={createSelection(new Set(["row-9"]))}
+        setColumns={setColumns}
+        setSort={setSort}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    rerender(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={model}
+        searchSet={new Set()}
+        rowSelection={createSelection(new Set(["row-9"]))}
+        setColumns={setColumns}
+        setSort={setSort}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+    });
   });
 });

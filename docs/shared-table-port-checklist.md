@@ -270,15 +270,15 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 
 - [ ] Keep only the old tests that still describe desired end-state behavior; delete tests that only lock in the prepared-data implementation shape.
 - [x] Add controller/provider tests around query-state transitions, row selection, visible-row reporting, and export semantics.
-- [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization.
+- [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization. (This slice added focused `DataTable` interaction coverage for loading state, snapshot stability, header sort toggling, and row selection, but the broader renderer matrix remains open.)
 - [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
 - [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
-- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (user note: before is at: H:\Github\lc_cmd_react\docs\shared-table-port-lighthouse.md)
+- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (user note: before is at: H:\Github\lc_cmd_react\docs\shared-table-port-lighthouse.md; post-port reruns now exist, but `TBT` is still materially worse than baseline.)
 
 ### 10. Remove the old dependency only after parity is real
 
 - [x] Remove `react-data-grid` only after all `DataTable` callers run through the new renderer without fallback.
-- [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture.
+- [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture. (`createTableInfo()` is now deleted; `PreparedDataTable` and the legacy prepared adapter still remain for existing prepared-data callers.)
 - [ ] Re-run shared-table tests plus repo lint/typecheck before deleting compatibility code.
 - [ ] Do not leave dual-path adapters or temporary flags behind.
 

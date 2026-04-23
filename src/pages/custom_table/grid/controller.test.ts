@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-    clearGridSelection,
-    hideAllGridColumns,
-    initializeGridController,
-    moveGridColumn,
-    setGridFilter,
-    setGridPageIndex,
-    setGridPageSize,
-    setGridViewport,
-    showAllGridColumns,
-    toggleGridColumnVisibility,
-    toggleGridRowSelection,
-    toggleGridSort,
+    clearTableSelection,
+    hideAllTableColumns,
+    initializeTableController,
+    moveTableColumn,
+    setTableFilter,
+    setTablePageIndex,
+    setTablePageSize,
+    setTableViewport,
+    showAllTableColumns,
+    toggleTableColumnVisibility,
+    toggleTableRowSelection,
+    toggleTableSort,
 } from "./controller";
-import type { GridBootstrapResult } from "./types";
+import type { TableBootstrapResult } from "./types";
 
-const BOOTSTRAP: GridBootstrapResult = {
+const BOOTSTRAP: TableBootstrapResult = {
     columns: [
         {
             key: "name",
@@ -54,7 +54,7 @@ const BOOTSTRAP: GridBootstrapResult = {
 
 describe("grid controller", () => {
     it("initializes from bootstrap defaults", () => {
-        const state = initializeGridController(BOOTSTRAP, null);
+        const state = initializeTableController(BOOTSTRAP, null);
 
         expect(state.sort).toEqual({ key: "damage", dir: "desc" });
         expect(state.visibleColumnKeys).toEqual(["name", "damage", "wars"]);
@@ -63,85 +63,85 @@ describe("grid controller", () => {
     });
 
     it("toggles sort with numeric desc and text asc defaults", () => {
-        let state = initializeGridController(BOOTSTRAP, null);
+        let state = initializeTableController(BOOTSTRAP, null);
 
-        state = toggleGridSort(BOOTSTRAP, state, "wars");
+        state = toggleTableSort(BOOTSTRAP, state, "wars");
         expect(state.sort).toEqual({ key: "wars", dir: "desc" });
 
-        state = toggleGridSort(BOOTSTRAP, state, "wars");
+        state = toggleTableSort(BOOTSTRAP, state, "wars");
         expect(state.sort).toEqual({ key: "wars", dir: "asc" });
 
-        state = toggleGridSort(BOOTSTRAP, state, "name");
+        state = toggleTableSort(BOOTSTRAP, state, "name");
         expect(state.sort).toEqual({ key: "name", dir: "asc" });
     });
 
     it("resets paging when filters or page size change", () => {
-        let state = initializeGridController(BOOTSTRAP, {
+        let state = initializeTableController(BOOTSTRAP, {
             pageIndex: 3,
             pageSize: 25,
         });
 
-        state = setGridFilter(BOOTSTRAP, state, "name", "Rose");
+        state = setTableFilter(BOOTSTRAP, state, "name", "Rose");
         expect(state.pageIndex).toBe(0);
         expect(state.filters).toEqual({ name: "Rose" });
 
-        state = setGridPageIndex(BOOTSTRAP, state, 2);
-        state = setGridPageSize(BOOTSTRAP, state, "all");
+        state = setTablePageIndex(BOOTSTRAP, state, 2);
+        state = setTablePageSize(BOOTSTRAP, state, "all");
         expect(state.pageIndex).toBe(0);
         expect(state.pageSize).toBe("all");
         expect(state.viewport).toEqual({ start: 0, end: 0 });
     });
 
     it("keeps always-visible columns while hiding and reordering others", () => {
-        let state = initializeGridController(BOOTSTRAP, null);
+        let state = initializeTableController(BOOTSTRAP, null);
 
-        state = toggleGridColumnVisibility(BOOTSTRAP, state, "wars");
+        state = toggleTableColumnVisibility(BOOTSTRAP, state, "wars");
         expect(state.visibleColumnKeys).toEqual(["name", "damage"]);
 
-        state = hideAllGridColumns(BOOTSTRAP, state);
+        state = hideAllTableColumns(BOOTSTRAP, state);
         expect(state.visibleColumnKeys).toEqual(["name"]);
 
-        state = showAllGridColumns(BOOTSTRAP, state);
+        state = showAllTableColumns(BOOTSTRAP, state);
         expect(state.visibleColumnKeys).toEqual(["name", "damage", "wars", "share"]);
 
-        state = moveGridColumn(BOOTSTRAP, state, "wars", -1);
+        state = moveTableColumn(BOOTSTRAP, state, "wars", -1);
         expect(state.columnOrderKeys).toEqual(["name", "wars", "damage", "share"]);
     });
 
     it("supports row-id selection and shift ranges", () => {
-        let state = initializeGridController(BOOTSTRAP, null);
+        let state = initializeTableController(BOOTSTRAP, null);
         const filteredRowIds = [101, 102, 103, 104];
 
-        state = toggleGridRowSelection(BOOTSTRAP, state, filteredRowIds, 102, false);
+        state = toggleTableRowSelection(BOOTSTRAP, state, filteredRowIds, 102, false);
         expect(state.selectedRowIds).toEqual([102]);
 
-        state = toggleGridRowSelection(BOOTSTRAP, state, filteredRowIds, 104, true);
+        state = toggleTableRowSelection(BOOTSTRAP, state, filteredRowIds, 104, true);
         expect(state.selectedRowIds).toEqual([102, 103, 104]);
 
-        state = clearGridSelection(BOOTSTRAP, state);
+        state = clearTableSelection(BOOTSTRAP, state);
         expect(state.selectedRowIds).toEqual([]);
         expect(state.selectionAnchorRowId).toBeNull();
     });
 
     it("treats equivalent filter and paging updates as no-ops", () => {
-        const filteredState = initializeGridController(BOOTSTRAP, {
+        const filteredState = initializeTableController(BOOTSTRAP, {
             filters: { name: "Rose" },
             pageIndex: 2,
         });
 
-        expect(setGridFilter(BOOTSTRAP, filteredState, "name", "  Rose  ")).toBe(
+        expect(setTableFilter(BOOTSTRAP, filteredState, "name", "  Rose  ")).toBe(
             filteredState,
         );
-        expect(setGridPageIndex(BOOTSTRAP, filteredState, 2)).toBe(filteredState);
+        expect(setTablePageIndex(BOOTSTRAP, filteredState, 2)).toBe(filteredState);
 
-        const allRowsState = initializeGridController(BOOTSTRAP, {
+        const allRowsState = initializeTableController(BOOTSTRAP, {
             pageSize: "all",
             viewport: { start: 24, end: 48 },
         });
 
-        expect(setGridPageSize(BOOTSTRAP, allRowsState, "all")).toBe(allRowsState);
+        expect(setTablePageSize(BOOTSTRAP, allRowsState, "all")).toBe(allRowsState);
         expect(
-            setGridViewport(BOOTSTRAP, allRowsState, { start: 24, end: 48 }),
+            setTableViewport(BOOTSTRAP, allRowsState, { start: 24, end: 48 }),
         ).toBe(allRowsState);
     });
 });

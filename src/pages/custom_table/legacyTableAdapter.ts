@@ -4,7 +4,7 @@ import type { JSONValue } from "@/lib/internaltypes";
 import type { WebTable } from "@/lib/apitypes";
 import { getRenderer } from "@/components/ui/renderers";
 
-import { createInMemoryGridProvider, type InMemoryGridColumn } from "./grid/providers/inMemoryProvider";
+import { createInMemoryTableProvider, type InMemoryTableColumn } from "./grid/providers/inMemoryProvider";
 import type {
   TableCellModel,
   TableCellScalar,
@@ -229,7 +229,7 @@ export function createLegacyPreparedTableAdapter(options: {
   }));
   const rowById = new Map(rows.map((row) => [row.rowId, row]));
   const columnByKey = new Map(options.columnsInfo.map((column) => [getLegacyColumnKey(column), column]));
-  const inMemoryColumns: InMemoryGridColumn<LegacyPreparedRow>[] = options.columnsInfo.map((column) => ({
+  const inMemoryColumns: InMemoryTableColumn<LegacyPreparedRow>[] = options.columnsInfo.map((column) => ({
     key: getLegacyColumnKey(column),
     title: column.title,
     sortable: toSortKind(column.type, column.sortable),
@@ -243,7 +243,7 @@ export function createLegacyPreparedTableAdapter(options: {
     },
   }));
 
-  const provider = createInMemoryGridProvider({
+  const provider = createInMemoryTableProvider({
     rows,
     columns: inMemoryColumns,
     getRowId: (row) => row.rowId,
@@ -513,7 +513,7 @@ export function createLegacyWebTableAdapter(options: {
     return row.raw[column.index];
   }
 
-  const inMemoryColumns: InMemoryGridColumn<LegacyPreparedRow>[] = options.columnsInfo.map((column) => ({
+  const inMemoryColumns: InMemoryTableColumn<LegacyPreparedRow>[] = options.columnsInfo.map((column) => ({
     key: getLegacyColumnKey(column),
     title: column.title,
     sortable: toSortKind(column.type, column.sortable),
@@ -527,7 +527,7 @@ export function createLegacyWebTableAdapter(options: {
     },
   }));
 
-  const provider = createInMemoryGridProvider({
+  const provider = createInMemoryTableProvider({
     rows,
     columns: inMemoryColumns,
     getRowId: (row) => row.rowId,

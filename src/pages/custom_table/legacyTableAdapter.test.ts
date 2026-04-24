@@ -2,8 +2,9 @@ import { createElement, isValidElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { queryAllRows } from "./legacyTableAdapter";
-import { createInMemoryDataTableModel, getInMemoryLegacyConfigRendererKey } from "./inMemoryTableModel";
+import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 import type { ConfigColumns } from "./DataTable";
+import { createLegacyRendererColumnBridge, getLegacyRendererCustomCellKey } from "./legacyRendererNormalization";
 
 describe("createInMemoryDataTableModel", () => {
   it("maps primitive, html, and rich renderer cells onto table cell models", async () => {
@@ -19,19 +20,25 @@ describe("createInMemoryDataTableModel", () => {
         index: 1,
         key: "html",
         sortable: true,
-        render: {
-          isHtml: true,
-          display: (value) => String(value),
-        },
+        ...createLegacyRendererColumnBridge({
+          columnKey: "placeholder:html",
+          renderer: {
+            isHtml: true,
+            display: (value) => String(value),
+          },
+        }),
       },
       {
         title: "Rich",
         index: 2,
         key: "rich",
         sortable: false,
-        render: {
-          display: (value: unknown) => createElement("strong", null, String(value)),
-        },
+        ...createLegacyRendererColumnBridge({
+          columnKey: "placeholder:rich",
+          renderer: {
+            display: (value: unknown) => createElement("strong", null, String(value)),
+          },
+        }),
       },
     ];
 
@@ -56,7 +63,7 @@ describe("createInMemoryDataTableModel", () => {
     if (richCell?.view.kind !== "custom") {
       throw new Error("Expected a custom rich cell view");
     }
-    expect(richCell.view.rendererKey).toBe(getInMemoryLegacyConfigRendererKey());
+    expect(richCell.view.rendererKey).toBe(getLegacyRendererCustomCellKey("placeholder:rich"));
 
     const rendered = adapter.renderCustomCell(richCell.view.rendererKey, richCell.view.props);
     expect(isValidElement(rendered)).toBe(true);

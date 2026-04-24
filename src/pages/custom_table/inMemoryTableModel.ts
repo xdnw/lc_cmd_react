@@ -2,7 +2,7 @@ import type { JSONValue } from "@/lib/internaltypes";
 
 import type { ConfigColumns } from "./DataTable";
 import type { TableRowId } from "./grid/types";
-import { buildInMemoryTableRenderModel, getLegacyConfigRendererKey, getTableRenderModelColumnKey } from "./tableRenderModelFactory";
+import { buildInMemoryTableRenderModel, getTableRenderModelColumnKey } from "./tableRenderModelFactory";
 
 type InMemoryTableRow = {
   raw: JSONValue[];
@@ -11,7 +11,7 @@ type InMemoryTableRow = {
   rowClass: string | null;
 };
 
-export { getLegacyConfigRendererKey as getInMemoryLegacyConfigRendererKey, getTableRenderModelColumnKey as getInMemoryColumnKey };
+export { getTableRenderModelColumnKey as getInMemoryColumnKey };
 
 export function createInMemoryDataTableModel(options: {
   data: JSONValue[][];

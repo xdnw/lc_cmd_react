@@ -1,19 +1,10 @@
-import type { ReactNode } from "react";
-
 import type { JSONValue } from "@/lib/internaltypes";
 
 import { createInMemoryTableProvider, type InMemoryTableColumn } from "./grid/providers/inMemoryProvider";
-import type {
-  TableCellModel,
-  TableCellScalar,
-  TableCellView,
-  TableRowId,
-} from "./grid/types";
-import { createTableCellModel } from "./grid/types";
+import type { TableCellModel, TableCellView, TableRowId } from "./grid/types";
 import type { TableRenderModel } from "./DataTable";
 import type { ConfigColumns, ColumnType, TableCustomCellRenderers } from "./DataTable";
-
-const LEGACY_CONFIG_RENDERER_KEY = "legacy-config-renderer";
+import { createConfigColumnCellModel } from "./legacyRendererNormalization";
 
 type InMemoryTableRenderRow = {
   raw: JSONValue[];
@@ -21,10 +12,6 @@ type InMemoryTableRenderRow = {
   rowId: TableRowId;
   rowClass: string | null;
 };
-
-export function getLegacyConfigRendererKey(): string {
-  return LEGACY_CONFIG_RENDERER_KEY;
-}
 
 export function getTableRenderModelColumnKey(column: ConfigColumns): string {
   if (column.columnId) {
@@ -39,22 +26,6 @@ export function getTableRenderModelColumnKey(column: ConfigColumns): string {
   return `column:${column.index}`;
 }
 
-function formatTableCellText(value: JSONValue): string {
-  if (value === null) {
-    return "-";
-  }
-
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
-
 function toSortKind(type: ColumnType | undefined, sortable: boolean | undefined): false | "text" | "number" | "date" {
   if (sortable === false) {
     return false;
@@ -65,127 +36,6 @@ function toSortKind(type: ColumnType | undefined, sortable: boolean | undefined)
   }
 
   return "text";
-}
-
-function toPrimitiveSortValue(value: JSONValue): TableCellScalar | undefined {
-  if (value === null) {
-    return null;
-  }
-
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
-
-  return undefined;
-}
-
-function toDefaultCellView(value: JSONValue): TableCellView {
-  if (value === null) {
-    return { kind: "empty" };
-  }
-
-  if (typeof value === "string") {
-    return { kind: "text", text: value };
-  }
-
-  if (typeof value === "number") {
-    return { kind: "number", text: String(value), value };
-  }
-
-  if (typeof value === "boolean") {
-    return { kind: "boolean", value };
-  }
-
-  return { kind: "text", text: formatTableCellText(value), monospace: true };
-}
-
-function toRenderedCellView(rendered: ReactNode, fallback: JSONValue): TableCellView {
-  if (typeof rendered === "string") {
-    return { kind: "text", text: rendered };
-  }
-
-  if (typeof rendered === "number") {
-    return { kind: "number", text: String(rendered), value: rendered };
-  }
-
-  if (typeof rendered === "boolean") {
-    return { kind: "boolean", value: rendered };
-  }
-
-  return {
-    kind: "custom",
-    rendererKey: LEGACY_CONFIG_RENDERER_KEY,
-    props: {
-      fallbackValue: fallback,
-    },
-  };
-}
-
-function createConfigCellModel<RowT extends InMemoryTableRenderRow>(options: {
-  value: JSONValue;
-  row: RowT;
-  column: ConfigColumns;
-}): TableCellModel {
-  const { value, row, column } = options;
-  const renderer = column.render;
-  const columnKey = getTableRenderModelColumnKey(column);
-  const sortValue = toPrimitiveSortValue(value);
-  const fallbackText = formatTableCellText(value);
-
-  if (column.cell) {
-    return createTableCellModel(column.cell(value, {
-      row: row.raw,
-      rowIdx: row.rowIdx,
-      rowId: row.rowId,
-      column,
-      columnKey,
-    }));
-  }
-
-  if (!renderer) {
-    return createTableCellModel({
-      view: toDefaultCellView(value),
-      sortValue,
-      exportText: fallbackText,
-      inspectText: fallbackText,
-      copyText: fallbackText,
-    });
-  }
-
-  if (renderer.isHtml && typeof value === "string") {
-    return createTableCellModel({
-      view: { kind: "html", html: value },
-      sortValue,
-      filterText: fallbackText,
-      exportText: fallbackText,
-      inspectText: fallbackText,
-      copyText: fallbackText,
-    });
-  }
-
-  const rendered = renderer.display(value, {
-    row: row.raw,
-    rowIdx: row.rowIdx,
-    column,
-  });
-  const renderedView = toRenderedCellView(rendered, value);
-  if (renderedView.kind === "custom") {
-    renderedView.props = {
-      rowId: row.rowId,
-      rowIdx: row.rowIdx,
-      columnKey,
-      fallbackValue: value,
-    };
-  }
-
-  return createTableCellModel({
-    view: renderedView,
-    sortValue,
-    filterText: fallbackText,
-    exportText: fallbackText,
-    inspectText: fallbackText,
-    copyText: fallbackText,
-  });
 }
 
 function mergeCustomCellRenderers(columnsInfo: readonly ConfigColumns[]): TableCustomCellRenderers {
@@ -240,9 +90,21 @@ export function buildInMemoryTableRenderModel<RowT extends InMemoryTableRenderRo
     filterable: true,
     exportLabel: column.title,
     detailsEligible: true,
-    getCell: (row) => createConfigCellModel({ value: options.getValue(row, column), row, column }),
+    getCell: (row) => createConfigColumnCellModel(options.getValue(row, column), {
+      row: row.raw,
+      rowIdx: row.rowIdx,
+      rowId: row.rowId,
+      column,
+      columnKey: getTableRenderModelColumnKey(column),
+    }),
     getExportCells: (row) => {
-      const cell = createConfigCellModel({ value: options.getValue(row, column), row, column });
+      const cell = createConfigColumnCellModel(options.getValue(row, column), {
+        row: row.raw,
+        rowIdx: row.rowIdx,
+        rowId: row.rowId,
+        column,
+        columnKey: getTableRenderModelColumnKey(column),
+      });
       return [getExportText(cell)];
     },
   }));
@@ -262,33 +124,6 @@ export function buildInMemoryTableRenderModel<RowT extends InMemoryTableRenderRo
     getColumnByKey: (columnKey) => columnByKey.get(columnKey),
     getRawRowById: (rowId) => rowById.get(rowId)?.raw,
     getSourceRowIndex: (rowId) => rowById.get(rowId)?.rowIdx,
-    renderCustomCell: (rendererKey, props) => {
-      const customRenderer = customCellRenderers[rendererKey];
-      if (customRenderer) {
-        return customRenderer(props);
-      }
-
-      if (rendererKey !== LEGACY_CONFIG_RENDERER_KEY) {
-        return null;
-      }
-
-      const rowId = props.rowId;
-      const columnKey = typeof props.columnKey === "string" ? props.columnKey : null;
-      if ((typeof rowId !== "string" && typeof rowId !== "number") || !columnKey) {
-        return null;
-      }
-
-      const row = rowById.get(rowId);
-      const column = columnByKey.get(columnKey);
-      if (!row || !column?.render) {
-        return null;
-      }
-
-      return column.render.display(options.getValue(row, column), {
-        row: row.raw,
-        rowIdx: row.rowIdx,
-        column,
-      });
-    },
+    renderCustomCell: (rendererKey, props) => customCellRenderers[rendererKey]?.(props) ?? null,
   };
 }

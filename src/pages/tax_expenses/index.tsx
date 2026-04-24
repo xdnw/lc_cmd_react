@@ -24,8 +24,9 @@ import { bulkQueryOptions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
 import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
-import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import type { ClientColumnOverlay, ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
 import { createTableCellModel } from "@/pages/custom_table/grid/types";
+import { createLegacyRendererColumnBridge } from "@/pages/custom_table/legacyRendererNormalization";
 import PlaceholderTableDialogButton from "@/pages/custom_table/PlaceholderTableDialogButton";
 import type { TableColumnCustomization, TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
 import { formatColName, normalizePlaceholderColumnExpression, toPlaceholderColumnId, type TableUrlColumnInput } from "@/pages/custom_table/table_util";
@@ -368,12 +369,15 @@ function buildProjectTableColumns(nationId: number): readonly TableUrlColumnInpu
   ];
 }
 
-function buildProjectCostRenderer(rawCostIndex: number): ObjectColumnRender {
-  return createCopyableResourceMapRenderer({
+function createProjectCostColumnBridge(rawCostIndex: number) {
+  return createLegacyRendererColumnBridge({
+    columnKey: PROJECT_COST_COLUMN_KEY,
+    renderer: createCopyableResourceMapRenderer({
     getButtonLabel: (value) => <span className="block overflow-hidden text-ellipsis whitespace-nowrap font-mono">{formatMonetaryAmount(Number(value ?? 0))}</span>,
     getCopySource: (_value, context) => context?.row[rawCostIndex] as JSONValue | null | undefined,
     getTitle: (copyText, value) => `${formatMonetaryAmount(Number(value ?? 0))}\n${copyText}\nClick to copy the raw resource map.`,
     className: cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "font-mono"),
+    }),
   });
 }
 
@@ -609,20 +613,19 @@ function ProjectsButton({
   children: ReactNode;
   className?: string;
 }) {
-  const projectCostRenderer = useMemo(() => buildProjectCostRenderer(3), []);
   const projectClientColumns = useMemo<ClientColumnOverlay[]>(() => [
     {
       id: "project-cost",
       title: "Cost",
       value: (row) => row[4] ?? null,
-      render: projectCostRenderer,
+      ...createProjectCostColumnBridge(3),
       sortable: true,
       exportable: false,
       editable: false,
       draggable: false,
       width: 116,
     },
-  ], [projectCostRenderer]);
+  ], []);
 
   if (nationId <= 0) {
     return <span className={cn("text-muted-foreground", className)}>-</span>;
@@ -1422,11 +1425,14 @@ function NationTable({
         columnId: toPlaceholderColumnId(normalizedValue),
         source: "placeholder",
         index: queryIndex,
+        ...createLegacyRendererColumnBridge({
+          columnKey: toPlaceholderColumnId(normalizedValue),
+          renderer: rendererType,
+        }),
         sortable: true,
         editable: false,
         draggable: false,
         width: 140,
-        render: rendererType ? getRenderer(rendererType) : undefined,
       } satisfies ConfigColumns;
     }).filter((column): column is ConfigColumns => Boolean(column));
   }, [

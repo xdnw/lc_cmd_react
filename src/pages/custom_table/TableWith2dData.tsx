@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { getRenderer } from "../../components/ui/renderers";
 import type { ConfigColumns, OrderIdx } from "./DataTable";
+import { createLegacyRendererColumnBridge } from "./legacyRendererNormalization";
 
 import { InMemoryDataTable } from "./InMemoryDataTable";
 
@@ -9,7 +9,10 @@ export function TableWith2DData({ columns, data, renderers, sort }: { columns: s
         columns.map((col, index) => ({
             title: col,
             index,
-            render: renderers?.[index] ? getRenderer(renderers[index] as string) : undefined,
+            ...createLegacyRendererColumnBridge({
+                columnKey: `column:${index}`,
+                renderer: renderers?.[index],
+            }),
         }))
     ), [columns, renderers]);
 

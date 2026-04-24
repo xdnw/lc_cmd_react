@@ -5,7 +5,8 @@ import type { WebTable } from "@/lib/apitypes";
 import { getRenderer } from "@/components/ui/renderers";
 
 import type { TableDataProvider, TableQueryState, TableRowId } from "./grid/types";
-import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender } from "./DataTable";
+import type { ClientColumnOverlay, ConfigColumns } from "./DataTable";
+import { createLegacyRendererColumnBridge, resolveColumnRendererOverride, type ColumnRendererInput } from "./legacyRendererNormalization";
 import { buildInMemoryTableRenderModel, getTableRenderModelColumnKey } from "./tableRenderModelFactory";
 
 type LegacyPreparedRow = {
@@ -41,10 +42,6 @@ export async function queryAllRows(provider: TableDataProvider): Promise<Awaited
   return provider.query(queryState);
 }
 
-export function getLegacyRendererForColumn(column: ConfigColumns): ObjectColumnRender | undefined {
-  return column.render;
-}
-
 export function toLegacyPlaceholderColumnId(key: string): string {
   return `placeholder:${key}`;
 }
@@ -59,43 +56,6 @@ function formatColName(value: string): string {
   }
 
   return value.split("{").join("").split("}").join("");
-}
-
-function normalizeRendererLookupKey(value: string): string {
-  const normalized = value.toLowerCase().trim();
-  if (normalized.startsWith("{") && normalized.endsWith("}")) {
-    const mention = normalized.slice(1, -1);
-    return mention.replace(/\(.+\)$/, "");
-  }
-  return normalized;
-}
-
-function resolveColumnRendererOverride(
-  columnRenderers: Record<string, string | ObjectColumnRender> | undefined,
-  columnKey: string | undefined,
-  columnTitle: string | undefined,
-): ObjectColumnRender | undefined {
-  if (!columnRenderers) {
-    return undefined;
-  }
-
-  const candidateKeys = [columnKey, columnTitle]
-    .filter((value): value is string => Boolean(value))
-    .map((value) => normalizeRendererLookupKey(value));
-  if (candidateKeys.length === 0) {
-    return undefined;
-  }
-
-  const match = Object.entries(columnRenderers).find(([rendererKey]) => {
-    const normalizedRendererKey = normalizeRendererLookupKey(rendererKey);
-    return candidateKeys.includes(normalizedRendererKey);
-  });
-  if (!match) {
-    return undefined;
-  }
-
-  const override = match[1];
-  return typeof override === "string" ? getRenderer(override) : override;
 }
 
 function applyColumnOrder(columnsInfo: ConfigColumns[], columnOrder?: readonly string[]): ConfigColumns[] {
@@ -146,9 +106,11 @@ function mergeWebTableClientColumns(
     key: overlay.id,
     columnId: toLegacyClientColumnId(overlay.id),
     source: "client",
-    cell: overlay.cell,
-    customCellRenderers: overlay.customCellRenderers,
-    render: overlay.render,
+    ...createLegacyRendererColumnBridge({
+      columnKey: toLegacyClientColumnId(overlay.id),
+      cell: overlay.cell,
+      customCellRenderers: overlay.customCellRenderers,
+    }),
     sortable: overlay.sortable ?? false,
     exportable: overlay.exportable ?? false,
     editable: overlay.editable ?? false,
@@ -200,7 +162,7 @@ export function createWebTableColumnsInfo(options: {
   webTable: WebTable;
   requestedColumns: Map<string, string | null>;
   clientColumns?: ClientColumnOverlay[];
-  columnRenderers?: Record<string, string | ObjectColumnRender>;
+  columnRenderers?: Record<string, ColumnRendererInput>;
   columnOrder?: readonly string[];
 }): ConfigColumns[] {
   const requestedKeys = Array.from(options.requestedColumns.keys());
@@ -210,6 +172,7 @@ export function createWebTableColumnsInfo(options: {
   const renderFuncNames = options.webTable.renderers ?? [];
   const placeholderColumns = header.map<ConfigColumns>((columnTitle, index) => {
     const columnKey = requestedKeys[index];
+    const bridgeColumnKey = columnKey ? toLegacyPlaceholderColumnId(columnKey) : `column:${index}`;
     const overrideRenderer = resolveColumnRendererOverride(options.columnRenderers, columnKey, columnTitle);
     const backendRenderer = renderFuncNames[index] ? getRenderer(renderFuncNames[index]) : undefined;
     return {
@@ -218,7 +181,10 @@ export function createWebTableColumnsInfo(options: {
       key: columnKey,
       columnId: columnKey ? toLegacyPlaceholderColumnId(columnKey) : undefined,
       source: "placeholder",
-      render: overrideRenderer ?? backendRenderer,
+      ...createLegacyRendererColumnBridge({
+        columnKey: bridgeColumnKey,
+        renderer: overrideRenderer ?? backendRenderer,
+      }),
       sortable: true,
       exportable: true,
       editable: false,

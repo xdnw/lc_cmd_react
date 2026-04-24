@@ -171,7 +171,8 @@ Before moving on, nothing remains as a port-completion blocker for this workstre
 
 - The last blocking regression was route-level `#/view_table` main-thread time. The fresh rerun at `test-results/shared-table-lighthouse-post-port-6.json` restores the route to `Performance 55` with `TBT 40 ms`, which matches or slightly beats the recorded baseline on blocking time.
 - `PreparedDataTable` and `preparedTableModel` are gone. Page-owned eager local-row callers now enter the shared table through `InMemoryDataTable`, which names the final in-memory boundary directly instead of preserving the prepared-array migration term.
-- Page-owned rich-cell callers in rankings, records, settings validation, tax expenses, temporary conflicts, and the conflicts action overlay now use first-class `TableCellView` data via `ConfigColumns.cell` / `ClientColumnOverlay.cell` plus explicit custom renderer registries. The remaining `ConfigColumns.render` bridge is now limited to backend-driven or generic compatibility paths.
+- Page-owned rich-cell callers in rankings, records, settings validation, tax expenses, temporary conflicts, and the conflicts action overlay now use first-class `TableCellView` data via `ConfigColumns.cell` / `ClientColumnOverlay.cell` plus explicit custom renderer registries.
+- Backend-driven and generic renderer inputs now normalize immediately into `cell` factories plus per-column custom renderer registries via `legacyRendererNormalization.ts`; production shared-table column contracts no longer carry `ConfigColumns.render`, and `tableRenderModelFactory` no longer keeps the old legacy-render fallback path alive.
 - The old inline-editing audit is no longer a blocker: there are no live shared-table callers using `onRowsChange` or `editable: true` today.
 
 Historical note: many unchecked items below were design prompts during the port, not current acceptance blockers. Use `docs/ACTIVE_FRONTIER.md` for the live finish line.

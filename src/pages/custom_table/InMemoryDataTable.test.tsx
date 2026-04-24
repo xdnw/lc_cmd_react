@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InMemoryDataTable } from "./InMemoryDataTable";
 import type { ConfigColumns, TableRowSelection } from "./DataTable";
+import { createTableCellModel } from "./grid/types";
 
 const { createInMemoryDataTableModelMock } = vi.hoisted(() => ({
   createInMemoryDataTableModelMock: vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
@@ -132,9 +133,7 @@ function createColumns(renderSuffix: string): ConfigColumns[] {
       sortable: true,
       editable: false,
       draggable: false,
-      render: {
-        display: (value) => `${String(value)}-${renderSuffix}`,
-      },
+      cell: (value) => createTableCellModel({ view: { kind: "text", text: `${String(value)}-${renderSuffix}` } }),
     },
     {
       title: "Second",
@@ -144,9 +143,7 @@ function createColumns(renderSuffix: string): ConfigColumns[] {
       sortable: true,
       editable: false,
       draggable: false,
-      render: {
-        display: (value) => `${String(value)}-${renderSuffix}`,
-      },
+      cell: (value) => createTableCellModel({ view: { kind: "text", text: `${String(value)}-${renderSuffix}` } }),
     },
   ];
 }

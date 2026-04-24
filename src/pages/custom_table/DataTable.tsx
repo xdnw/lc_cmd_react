@@ -52,7 +52,6 @@ export type ConfigColumns = {
   source?: ConfigColumnSource;
   cell?: TableCellModelFactory;
   customCellRenderers?: TableCustomCellRenderers;
-  render?: ObjectColumnRender;
   sorted?: ["asc" | "desc", number];
   type?: ColumnType;
   sortable?: boolean;
@@ -91,7 +90,6 @@ export type ClientColumnOverlay = {
   value?: (row: JSONValue[], rowIdx: number) => JSONValue;
   cell?: TableCellModelFactory;
   customCellRenderers?: TableCustomCellRenderers;
-  render?: ObjectColumnRender;
   sortable?: boolean;
   exportable?: boolean;
   editable?: boolean;
@@ -167,22 +165,6 @@ const VIRTUOSO_COMPONENTS = {
 } as const;
 
 type AsyncStatus = "idle" | "loading" | "ready" | "error";
-
-function formatTableCellText(value: JSONValue): string {
-  if (value === null) {
-    return "-";
-  }
-
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
 
 function areSelectionIdsEqual(left: readonly TableRowSelectionId[], right: readonly TableRowSelectionId[]): boolean {
   if (left === right) {
@@ -266,18 +248,6 @@ function TableTextCell({
       {text}
     </button>
   );
-}
-
-export function renderTableCellValue(value: JSONValue, context: RenderContext): ReactNode {
-  const renderer = context.column.render?.display;
-  if (renderer) {
-    const rendered = renderer(value, context);
-    if (typeof rendered === "string" || typeof rendered === "number") {
-      return <TableTextCell text={String(rendered)} inspectText={formatTableCellText(value)} />;
-    }
-    return rendered;
-  }
-  return <TableTextCell text={formatTableCellText(value)} />;
 }
 
 function SelectionIndexCell({

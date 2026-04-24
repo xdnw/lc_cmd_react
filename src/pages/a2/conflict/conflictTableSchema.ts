@@ -1,6 +1,7 @@
 import type { JSONValue } from "@/lib/internaltypes";
 import { COMMANDS } from "@/lib/commands";
-import { renderTableCellValue, type ConfigColumns, type ObjectColumnRender } from "@/pages/custom_table/DataTable";
+import type { ConfigColumns } from "@/pages/custom_table/DataTable";
+import { getConfigColumnDisplayText, renderConfigColumnValue } from "@/pages/custom_table/legacyRendererNormalization";
 import { CM } from "@/utils/Command";
 import type { ReactNode } from "react";
 
@@ -122,10 +123,12 @@ export function renderConflictCell(row: ConflictRow, key: ConflictColumnKey, col
     const column = getColumnByKey(key, columnsInfo);
 
     if (column) {
-        return renderTableCellValue(rawValue, {
+        return renderConfigColumnValue(rawValue, {
             row: row.raw,
             rowIdx: 0,
             column,
+            rowId: row.id,
+            columnKey: column.columnId ?? column.key ?? `column:${column.index}`,
         });
     }
 
@@ -144,19 +147,19 @@ export function resolveConflictEnumLabel(
     columnsInfo?: ConfigColumns[],
 ): string | null {
     const column = getColumnByKey(key, columnsInfo);
-    const raw = getConflictRawValue(row.raw, key);
-    const opts = (column?.render as ObjectColumnRender | undefined)?.options;
-
-    if (!column?.render?.isEnum || !Array.isArray(opts)) {
+    if (!column) {
         return null;
     }
 
-    const idx = Number(raw);
-    if (Number.isNaN(idx) || !opts[idx]) {
-        return null;
-    }
+    const display = getConfigColumnDisplayText(getConflictRawValue(row.raw, key), {
+        row: row.raw,
+        rowIdx: 0,
+        rowId: row.id,
+        column,
+        columnKey: column.columnId ?? column.key ?? `column:${column.index}`,
+    }).trim();
 
-    return opts[idx];
+    return display ? display : null;
 }
 
 export function turnToTimestampPrefill(turn: number): string {

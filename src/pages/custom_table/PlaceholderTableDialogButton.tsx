@@ -68,7 +68,8 @@ function areColumnsEquivalent(left: readonly ConfigColumns[], right: readonly Co
       && column.hideOnMobile === other.hideOnMobile
       && column.cellClassName === other.cellClassName
       && column.headerCellClassName === other.headerCellClassName
-      && column.render === other.render;
+      && column.cell === other.cell
+      && column.customCellRenderers === other.customCellRenderers;
   });
 }
 

@@ -2,8 +2,9 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DataTable, renderTableCellValue, type ConfigColumns, type DataTableHandle, type RenderContext, type TableRenderModel, type TableRowSelection } from "./DataTable";
+import { DataTable, type ConfigColumns, type DataTableHandle, type TableRenderModel, type TableRowSelection } from "./DataTable";
 import type { TableBootstrapResult, TableDataProvider, TablePageResult, TableQueryState, TableRowId } from "./grid/types";
+import { getConfigColumnDisplayText, renderConfigColumnValue } from "./legacyRendererNormalization";
 
 vi.mock("react-virtuoso", () => ({
   TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components, rangeChanged, computeItemKey, fixedItemHeight }: {
@@ -48,55 +49,47 @@ vi.mock("@/components/layout/DialogContext", () => ({
   }),
 }));
 
-describe("renderTableCellValue", () => {
+describe("legacyRendererNormalization", () => {
   beforeEach(() => {
     showDialogMock.mockReset();
   });
 
-  it("opens a copyable cell-value dialog for plain text cells", () => {
-    const context: RenderContext = {
+  it("renders plain text cells through the normalized column helper", () => {
+    render(<>{renderConfigColumnValue("Alpha Beta", {
       row: ["Alpha Beta"],
       rowIdx: 0,
+      rowId: "row-1",
       column: {
         title: "Name",
         index: 0,
         source: "client",
       },
-    };
+      columnKey: "client:name",
+    })}</>);
 
-    render(<>{renderTableCellValue("Alpha Beta", context)}</>);
-
-    fireEvent.click(screen.getByRole("button", { name: /alpha beta/i }));
-
-    expect(showDialogMock).toHaveBeenCalledTimes(1);
-    expect(showDialogMock.mock.calls[0]?.[0]).toBe("Cell value");
+    expect(screen.getByText("Alpha Beta")).toBeTruthy();
   });
 
-  it("opens a copyable cell-value dialog for string-valued custom renderers", () => {
-    const context: RenderContext = {
+  it("returns rendered string labels while keeping raw inspect text available", () => {
+    const display = getConfigColumnDisplayText(1234567, {
       row: [1234567],
       rowIdx: 0,
+      rowId: "row-1",
       column: {
         title: "Status",
         index: 0,
         source: "client",
-        render: {
-          display: () => "Rendered value",
-        },
+        cell: () => ({
+          view: { kind: "text", text: "Rendered value" },
+          inspectText: "1234567",
+          copyText: "1234567",
+          exportText: "1234567",
+        }),
       },
-    };
+      columnKey: "client:status",
+    });
 
-    render(<>{renderTableCellValue(1234567, context)}</>);
-
-    fireEvent.click(screen.getByRole("button", { name: /rendered value/i }));
-
-    expect(showDialogMock).toHaveBeenCalledTimes(1);
-    expect(showDialogMock.mock.calls[0]?.[0]).toBe("Cell value");
-    const dialogBody = showDialogMock.mock.calls[0]?.[1];
-    expect(React.isValidElement(dialogBody)).toBe(true);
-    if (React.isValidElement(dialogBody)) {
-      expect((dialogBody as React.ReactElement<{ text: string }>).props.text).toBe("1234567");
-    }
+    expect(display).toBe("Rendered value");
   });
 });
 

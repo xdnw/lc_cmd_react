@@ -1,10 +1,8 @@
 import { downloadCells, ExportType } from "../../utils/StringUtil";
 import { DEFAULT_TABS } from "../../lib/layouts";
 import { WebTable } from '@/lib/apitypes';
-import { getRenderer, isHtmlRenderer } from '@/components/ui/renderers';
-import { ReactNode } from 'react';
 import { CM, STRIP_PREFIXES, getTypeBreakdown, type TypeBreakdown } from '@/utils/Command';
-import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx } from "./DataTable";
+import type { ConfigColumns, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import { JSONValue } from "@/lib/internaltypes";
 import { toSelAndModifierString } from "@/lib/selection";
@@ -334,19 +332,6 @@ export function getColumnOrder(columnsInfo: readonly ConfigColumns[]): string[] 
         .filter((columnId): columnId is string => Boolean(columnId));
 }
 
-export function getReactSlots(columnsInfo: ConfigColumns[]): { [key: number]: ((data: unknown, row: unknown, rowData: object[]) => ReactNode) } | undefined {
-    const reactSlots: { [key: number]: (data: unknown, row: unknown, rowData: object[]) => ReactNode } = {};
-    for (let i = 0; i < columnsInfo.length; i++) {
-        const col = columnsInfo[i];
-        if (col.render && isHtmlRenderer(col.render as ObjectColumnRender)) {
-            const tmpRender = ((col.render as ObjectColumnRender).display) as ((data: object) => ReactNode);
-            col.render = undefined;
-            reactSlots[i + 1] = (data, row, rowData: object[]) => tmpRender(rowData[i]);
-        }
-    }
-    return reactSlots ? reactSlots : undefined;
-}
-
 export function formatColName(str: string): string {
     if (str.includes("{")) {
         for (const prefix of STRIP_PREFIXES) {
@@ -478,110 +463,3 @@ export function getQueryString(
     return params.toString();
 }
 
-function applyClientColumns(
-    data: JSONValue[][],
-    columnsInfo: ConfigColumns[],
-    clientColumns: ClientColumnOverlay[]
-): { data: JSONValue[][], columnsInfo: ConfigColumns[] } {
-    if (!clientColumns.length) {
-        return { data, columnsInfo };
-    }
-
-    const baseIndex = columnsInfo.length > 0
-        ? Math.max(...columnsInfo.map((c) => c.index)) + 1
-        : 0;
-
-    const overlayColumns: ConfigColumns[] = clientColumns.map((overlay, index) => ({
-        title: overlay.title,
-        index: baseIndex + index,
-        key: overlay.id,
-        columnId: toClientColumnId(overlay.id),
-        source: "client",
-        render: overlay.render,
-        sortable: overlay.sortable ?? false,
-        exportable: overlay.exportable ?? false,
-        editable: overlay.editable ?? false,
-        draggable: overlay.draggable ?? false,
-        width: overlay.width,
-        hideOnMobile: overlay.hideOnMobile,
-        cellClassName: overlay.cellClassName,
-        headerCellClassName: overlay.headerCellClassName,
-    }));
-
-    const dataWithOverlays = data.map((row, rowIdx) => {
-        const next = [...row];
-        for (const overlay of clientColumns) {
-            next.push(overlay.value ? overlay.value(row, rowIdx) : null);
-        }
-        return next;
-    });
-
-    const startColumns: ConfigColumns[] = [];
-    const endColumns: ConfigColumns[] = [];
-    const positionedColumns: Array<{ at: number, col: ConfigColumns }> = [];
-
-    overlayColumns.forEach((col, idx) => {
-        const pos = clientColumns[idx].position;
-        if (pos === 'start') {
-            startColumns.push(col);
-        } else if (typeof pos === 'number' && Number.isFinite(pos)) {
-            positionedColumns.push({ at: Math.max(0, Math.floor(pos)), col });
-        } else {
-            endColumns.push(col);
-        }
-    });
-
-    let merged = [...startColumns, ...columnsInfo, ...endColumns];
-    if (positionedColumns.length > 0) {
-        positionedColumns.sort((a, b) => a.at - b.at);
-        let offset = 0;
-        for (const { at, col } of positionedColumns) {
-            const insertAt = Math.min(merged.length, at + offset);
-            merged = [...merged.slice(0, insertAt), col, ...merged.slice(insertAt)];
-            offset += 1;
-        }
-    }
-
-    return {
-        data: dataWithOverlays,
-        columnsInfo: merged,
-    };
-}
-
-function resolveColumnRendererOverride(
-    columnRenderers: Record<string, string | ObjectColumnRender> | undefined,
-    columnKey: string | undefined,
-    columnTitle: string | undefined,
-): ObjectColumnRender | undefined {
-    if (!columnRenderers) return undefined;
-    const candidateKeys = [columnKey, columnTitle]
-        .filter((value): value is string => Boolean(value))
-        .map((value) => normalizeRendererLookupKey(value));
-    if (candidateKeys.length === 0) return undefined;
-
-    const entries = Object.entries(columnRenderers);
-    const match = entries.find(([rendererKey]) => {
-        const normalizedRendererKey = normalizeRendererLookupKey(rendererKey);
-        return candidateKeys.includes(normalizedRendererKey);
-    });
-    if (!match) return undefined;
-
-    const override = match[1];
-    if (typeof override === "string") {
-        return getRenderer(override);
-    }
-    return override;
-}
-
-function normalizeRendererLookupKey(value: string): string {
-    const normalized = value.toLowerCase().trim();
-
-    // For placeholder mentions, normalize away wrapping braces and argument lists.
-    if (normalized.startsWith('{') && normalized.endsWith('}')) {
-        const mention = normalized.slice(1, -1);
-        return mention.replace(/\(.+\)$/, '');
-    }
-
-    // Keep aliases/titles intact so "Name (delta)" stays distinct.
-    return normalized;
-}

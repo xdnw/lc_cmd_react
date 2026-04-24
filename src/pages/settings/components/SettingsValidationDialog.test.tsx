@@ -21,8 +21,8 @@ vi.mock("@/components/ui/loading", () => ({
     default: () => <span>loading</span>,
 }));
 
-vi.mock("@/pages/custom_table/PreparedDataTable", () => ({
-    PreparedDataTable: ({
+vi.mock("@/pages/custom_table/InMemoryDataTable", () => ({
+    InMemoryDataTable: ({
         columnsInfo,
         data,
         rowSelection,
@@ -30,7 +30,13 @@ vi.mock("@/pages/custom_table/PreparedDataTable", () => ({
         columnCustomization,
         toolbarLeadingActions,
     }: {
-        columnsInfo: Array<{ title: string; index: number; render?: { display?: (value: unknown, context?: { row: unknown[]; rowIdx: number; column: unknown }) => React.ReactNode } }>;
+        columnsInfo: Array<{
+            title: string;
+            index: number;
+            render?: { display?: (value: unknown, context?: { row: unknown[]; rowIdx: number; column: unknown }) => React.ReactNode };
+            cell?: (value: unknown, context: { row: unknown[]; rowIdx: number; rowId: string | number; column: unknown; columnKey: string }) => { inspectText?: string; view: { kind: string; rendererKey?: string; props?: Record<string, unknown> } };
+            customCellRenderers?: Record<string, (props: Record<string, unknown>) => React.ReactNode>;
+        }>;
         data: unknown[][];
         rowSelection?: {
             getRowId: (row: unknown[], rowIdx: number) => string | number | null | undefined;
@@ -94,13 +100,27 @@ vi.mock("@/pages/custom_table/PreparedDataTable", () => ({
                                     </td>
                                     {columnsInfo.map((column) => (
                                         <td key={`${String(rowId ?? rowIdx)}-${column.title}`}>
-                                            {column.render?.display
-                                                ? column.render.display(row[column.index], {
-                                                    row,
-                                                    rowIdx,
-                                                    column,
-                                                })
-                                                : String(row[column.index])}
+                                            {column.cell
+                                                ? (() => {
+                                                    const cell = column.cell(row[column.index], {
+                                                        row,
+                                                        rowIdx,
+                                                        rowId: rowId ?? rowIdx,
+                                                        column,
+                                                        columnKey: String(column.title),
+                                                    });
+                                                    if (cell.view.kind === "custom" && cell.view.rendererKey && column.customCellRenderers?.[cell.view.rendererKey]) {
+                                                        return column.customCellRenderers[cell.view.rendererKey]?.(cell.view.props ?? {});
+                                                    }
+                                                    return cell.inspectText ?? "";
+                                                })()
+                                                : column.render?.display
+                                                    ? column.render.display(row[column.index], {
+                                                        row,
+                                                        rowIdx,
+                                                        column,
+                                                    })
+                                                    : String(row[column.index])}
                                         </td>
                                     ))}
                                 </tr>

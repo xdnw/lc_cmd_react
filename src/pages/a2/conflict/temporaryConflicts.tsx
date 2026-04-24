@@ -3,9 +3,10 @@ import { Button } from "@/components/ui/button";
 import { VIRTUALCONFLICTS } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
+import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
 import type { ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
 import BulkActionsToolbar from "@/pages/custom_table/actions/BulkActionsToolbar";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import { RENDERERS } from "@/components/ui/renderers";
 import { usePermission } from "@/utils/PermUtil";
 import { serializeIdSet, useIdSelection } from "@/utils/useIdSelection";
@@ -29,6 +30,7 @@ import { useConflictAutoOpen } from "./useConflictAutoOpen";
 
 const syncPermissionKey = CONFLICT_SYNC_PERMISSION_PATH.join(" ");
 const editPermissionKey = CONFLICT_EDIT_PERMISSION_PATH.join(" ");
+const TEMPORARY_CONFLICT_ACTIONS_RENDERER_KEY = "temporary-conflict-actions";
 
 type Mode = "mine" | "all";
 
@@ -62,12 +64,17 @@ function buildColumns(
             sortable: true,
             editable: false,
             draggable: true,
-            render: {
-                display: (value) => {
-                    const renderer = RENDERERS.time_ms?.display;
-                    if (!renderer) return String(value ?? "-");
-                    return renderer(Number(value ?? 0));
-                },
+            cell: (value) => {
+                const timestamp = Number(value ?? 0);
+                const renderer = RENDERERS.time_ms?.display;
+                const text = renderer ? String(renderer(timestamp)) : String(value ?? "-");
+                return createTableCellModel({
+                    view: { kind: "date", text, value: Number.isFinite(timestamp) ? timestamp : null },
+                    sortValue: Number.isFinite(timestamp) ? timestamp : null,
+                    exportText: String(value ?? ""),
+                    inspectText: String(value ?? ""),
+                    copyText: String(value ?? ""),
+                });
             },
         },
         {
@@ -76,11 +83,28 @@ function buildColumns(
             sortable: false,
             editable: false,
             draggable: false,
-            render: {
-                display: (value) => {
-                    const rowKey = String(value ?? "");
-                    const row = rowsByKey.get(rowKey);
-                    if (!row) return "-";
+            cell: (value) => {
+                const rowKey = String(value ?? "");
+                const row = rowsByKey.get(rowKey);
+                return createTableCellModel({
+                    view: row
+                        ? {
+                            kind: "custom",
+                            rendererKey: TEMPORARY_CONFLICT_ACTIONS_RENDERER_KEY,
+                            props: { rowKey },
+                        }
+                        : { kind: "empty" },
+                    exportText: row?.meta.uuid ?? rowKey,
+                    inspectText: row?.meta.uuid ?? rowKey,
+                    copyText: row?.meta.uuid ?? rowKey,
+                });
+            },
+            customCellRenderers: {
+                [TEMPORARY_CONFLICT_ACTIONS_RENDERER_KEY]: ({ rowKey }) => {
+                    const row = typeof rowKey === "string" ? rowsByKey.get(rowKey) : undefined;
+                    if (!row) {
+                        return "-";
+                    }
 
                     return (
                         <div className="flex items-center gap-1 justify-end sm:justify-start">
@@ -153,12 +177,6 @@ export default function TemporaryConflicts() {
             row.key,
         ]);
     }, [rows]);
-
-    const [dataState, setDataState] = useState<JSONValue[][]>([]);
-
-    useEffect(() => {
-        setDataState(tableRows);
-    }, [tableRows]);
 
     const canSync = Boolean(syncPermission?.success);
     const canEdit = Boolean(editPermission?.success);
@@ -251,13 +269,17 @@ export default function TemporaryConflicts() {
         debugTagPrefix: "temporary-conflict-select",
     }), [selectedIds, setSelectedIds]);
 
-    const [columnsInfo, setColumnsInfo] = useState<ConfigColumns[]>(() => []);
     const setMineMode = useCallback(() => setMode("mine"), []);
     const setAllMode = useCallback(() => setMode("all"), []);
-
-    useEffect(() => {
-        setColumnsInfo(buildColumns(getSelectedIds, rowActions, canRunTableAction, canEdit || canEditMine, onActionSuccess, rowsByKey, registerConflictOpener));
-    }, [canEdit, canEditMine, canRunTableAction, getSelectedIds, onActionSuccess, registerConflictOpener, rowActions, rowsByKey]);
+    const columnsInfo = useMemo(() => buildColumns(
+        getSelectedIds,
+        rowActions,
+        canRunTableAction,
+        canEdit || canEditMine,
+        onActionSuccess,
+        rowsByKey,
+        registerConflictOpener,
+    ), [canEdit, canEditMine, canRunTableAction, getSelectedIds, onActionSuccess, registerConflictOpener, rowActions, rowsByKey]);
 
     const permissionErrors = useMemo(() => {
         const errors: string[] = [];
@@ -319,9 +341,9 @@ export default function TemporaryConflicts() {
                 <div className="mb-2 text-xs text-muted-foreground">Loading temporary conflicts...</div>
             )}
 
-            <PreparedDataTable
+            <InMemoryDataTable
                 columnsInfo={columnsInfo}
-                data={dataState}
+                data={tableRows}
                 sort={{ idx: 1, dir: "asc" }}
                 indexColumnWidth={64}
                 getRowId={getTemporaryConflictRowId}

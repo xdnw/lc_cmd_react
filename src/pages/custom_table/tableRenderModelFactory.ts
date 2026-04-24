@@ -9,10 +9,11 @@ import type {
   TableCellView,
   TableRowId,
 } from "./grid/types";
+import { createTableCellModel } from "./grid/types";
 import type { TableRenderModel } from "./DataTable";
-import type { ConfigColumns, ColumnType } from "./DataTable";
+import type { ConfigColumns, ColumnType, TableCustomCellRenderers } from "./DataTable";
 
-const CONFIG_RENDERER_KEY = "config-renderer";
+const LEGACY_CONFIG_RENDERER_KEY = "legacy-config-renderer";
 
 type InMemoryTableRenderRow = {
   raw: JSONValue[];
@@ -21,8 +22,8 @@ type InMemoryTableRenderRow = {
   rowClass: string | null;
 };
 
-export function getConfigRendererKey(): string {
-  return CONFIG_RENDERER_KEY;
+export function getLegacyConfigRendererKey(): string {
+  return LEGACY_CONFIG_RENDERER_KEY;
 }
 
 export function getTableRenderModelColumnKey(column: ConfigColumns): string {
@@ -113,7 +114,7 @@ function toRenderedCellView(rendered: ReactNode, fallback: JSONValue): TableCell
 
   return {
     kind: "custom",
-    rendererKey: CONFIG_RENDERER_KEY,
+    rendererKey: LEGACY_CONFIG_RENDERER_KEY,
     props: {
       fallbackValue: fallback,
     },
@@ -127,28 +128,39 @@ function createConfigCellModel<RowT extends InMemoryTableRenderRow>(options: {
 }): TableCellModel {
   const { value, row, column } = options;
   const renderer = column.render;
+  const columnKey = getTableRenderModelColumnKey(column);
   const sortValue = toPrimitiveSortValue(value);
   const fallbackText = formatTableCellText(value);
 
+  if (column.cell) {
+    return createTableCellModel(column.cell(value, {
+      row: row.raw,
+      rowIdx: row.rowIdx,
+      rowId: row.rowId,
+      column,
+      columnKey,
+    }));
+  }
+
   if (!renderer) {
-    return {
+    return createTableCellModel({
       view: toDefaultCellView(value),
       sortValue,
       exportText: fallbackText,
       inspectText: fallbackText,
       copyText: fallbackText,
-    };
+    });
   }
 
   if (renderer.isHtml && typeof value === "string") {
-    return {
+    return createTableCellModel({
       view: { kind: "html", html: value },
       sortValue,
       filterText: fallbackText,
       exportText: fallbackText,
       inspectText: fallbackText,
       copyText: fallbackText,
-    };
+    });
   }
 
   const rendered = renderer.display(value, {
@@ -161,19 +173,28 @@ function createConfigCellModel<RowT extends InMemoryTableRenderRow>(options: {
     renderedView.props = {
       rowId: row.rowId,
       rowIdx: row.rowIdx,
-      columnKey: getTableRenderModelColumnKey(column),
+      columnKey,
       fallbackValue: value,
     };
   }
 
-  return {
+  return createTableCellModel({
     view: renderedView,
     sortValue,
     filterText: fallbackText,
     exportText: fallbackText,
     inspectText: fallbackText,
     copyText: fallbackText,
-  };
+  });
+}
+
+function mergeCustomCellRenderers(columnsInfo: readonly ConfigColumns[]): TableCustomCellRenderers {
+  const entries = columnsInfo.flatMap((column) => Object.entries(column.customCellRenderers ?? {}));
+  if (entries.length === 0) {
+    return {};
+  }
+
+  return Object.fromEntries(entries);
 }
 
 function getExportText(cell: TableCellModel): string {
@@ -211,6 +232,7 @@ export function buildInMemoryTableRenderModel<RowT extends InMemoryTableRenderRo
 }): TableRenderModel {
   const rowById = new Map(options.rows.map((row) => [row.rowId, row]));
   const columnByKey = new Map(options.columnsInfo.map((column) => [getTableRenderModelColumnKey(column), column]));
+  const customCellRenderers = mergeCustomCellRenderers(options.columnsInfo);
   const inMemoryColumns: InMemoryTableColumn<RowT>[] = options.columnsInfo.map((column) => ({
     key: getTableRenderModelColumnKey(column),
     title: column.title,
@@ -241,7 +263,12 @@ export function buildInMemoryTableRenderModel<RowT extends InMemoryTableRenderRo
     getRawRowById: (rowId) => rowById.get(rowId)?.raw,
     getSourceRowIndex: (rowId) => rowById.get(rowId)?.rowIdx,
     renderCustomCell: (rendererKey, props) => {
-      if (rendererKey !== CONFIG_RENDERER_KEY) {
+      const customRenderer = customCellRenderers[rendererKey];
+      if (customRenderer) {
+        return customRenderer(props);
+      }
+
+      if (rendererKey !== LEGACY_CONFIG_RENDERER_KEY) {
         return null;
       }
 

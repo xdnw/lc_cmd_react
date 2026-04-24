@@ -5,9 +5,24 @@ import { TransactionNoteBadges } from "@/components/ui/TransactionNoteBadges";
 import type { WebTable } from "@/lib/apitypes";
 import { RECORDS } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
+import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
 import type { ConfigColumns } from "@/pages/custom_table/DataTable";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import type { TransactionNoteInput } from "@/lib/transactionNotes";
+
+const RECORD_NOTE_RENDERER_KEY = "records-note";
+
+function formatNoteInspectText(value: JSONValue): string {
+    if (typeof value === "string") {
+        return value;
+    }
+
+    if (Array.isArray(value)) {
+        return JSON.stringify(value);
+    }
+
+    return value == null ? "" : String(value);
+}
 
 function toHeaderLabel(value: JSONValue): string {
     if (typeof value === "string") {
@@ -51,9 +66,25 @@ function buildColumns(headers: string[]): ConfigColumns[] {
             draggable: false,
             width: getColumnWidth(normalized),
             cellClassName: noteColumn ? undefined : numericColumn ? "font-mono" : undefined,
-            render: noteColumn
+            cell: noteColumn
+                ? (value) => createTableCellModel({
+                        view: value == null
+                            ? { kind: "empty" }
+                            : {
+                                kind: "custom",
+                                rendererKey: RECORD_NOTE_RENDERER_KEY,
+                                props: {
+                                    note: value,
+                                },
+                            },
+                        inspectText: formatNoteInspectText(value),
+                        exportText: formatNoteInspectText(value),
+                        copyText: formatNoteInspectText(value),
+                    })
+                : undefined,
+            customCellRenderers: noteColumn
                 ? {
-                        display: (value) => <TransactionNoteBadges note={value as TransactionNoteInput} maxVisibleBadges={4} />,
+                        [RECORD_NOTE_RENDERER_KEY]: ({ note }) => <TransactionNoteBadges note={note as TransactionNoteInput} maxVisibleBadges={4} />,
                     }
                 : undefined,
         };
@@ -80,7 +111,7 @@ function RecordsTable({ table }: { table: WebTable }) {
     }
 
     return (
-        <PreparedDataTable
+        <InMemoryDataTable
             columnsInfo={columns}
             data={dataRows}
             showIndexColumn

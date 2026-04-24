@@ -36,6 +36,9 @@ export type ColumnType = "string" | "number" | "boolean" | "mixed";
 
 export type ConfigColumnSource = "placeholder" | "client";
 
+export type TableCustomCellRenderer = (props: Readonly<Record<string, JSONValue>>) => ReactNode | null;
+export type TableCustomCellRenderers = Readonly<Record<string, TableCustomCellRenderer | undefined>>;
+
 export type TableSelectionCopyConfig<IdT extends TableRowSelectionId = TableRowSelectionId> = {
   label?: string;
   serialize: (selectedIds: ReadonlySet<IdT>) => string;
@@ -47,6 +50,8 @@ export type ConfigColumns = {
   key?: string;
   columnId?: string;
   source?: ConfigColumnSource;
+  cell?: TableCellModelFactory;
+  customCellRenderers?: TableCustomCellRenderers;
   render?: ObjectColumnRender;
   sorted?: ["asc" | "desc", number];
   type?: ColumnType;
@@ -66,6 +71,13 @@ export interface RenderContext {
   column: ConfigColumns;
 }
 
+export interface TableCellContext extends RenderContext {
+  rowId: TableRowId;
+  columnKey: string;
+}
+
+export type TableCellModelFactory = (value: JSONValue, context: TableCellContext) => TableCellModel;
+
 export interface ObjectColumnRender<T = JSONValue> {
   display(value: T, context?: RenderContext): React.ReactNode;
   isHtml?: boolean;
@@ -77,6 +89,8 @@ export type ClientColumnOverlay = {
   id: string;
   title: string;
   value?: (row: JSONValue[], rowIdx: number) => JSONValue;
+  cell?: TableCellModelFactory;
+  customCellRenderers?: TableCustomCellRenderers;
   render?: ObjectColumnRender;
   sortable?: boolean;
   exportable?: boolean;

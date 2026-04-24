@@ -3,11 +3,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PreparedDataTable } from "./PreparedDataTable";
+import { InMemoryDataTable } from "./InMemoryDataTable";
 import type { ConfigColumns, TableRowSelection } from "./DataTable";
 
-const { createPreparedTableModelMock } = vi.hoisted(() => ({
-  createPreparedTableModelMock: vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
+const { createInMemoryDataTableModelMock } = vi.hoisted(() => ({
+  createInMemoryDataTableModelMock: vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
     columnsInfo,
   })),
 }));
@@ -62,8 +62,8 @@ vi.mock("./DataTable", () => ({
   },
 }));
 
-vi.mock("./preparedTableModel", () => ({
-  createPreparedTableModel: createPreparedTableModelMock,
+vi.mock("./inMemoryTableModel", () => ({
+  createInMemoryDataTableModel: createInMemoryDataTableModelMock,
 }));
 
 vi.mock("./TableToolbar", () => ({
@@ -151,9 +151,9 @@ function createColumns(renderSuffix: string): ConfigColumns[] {
   ];
 }
 
-describe("PreparedDataTable", () => {
+describe("InMemoryDataTable", () => {
   beforeEach(() => {
-    createPreparedTableModelMock.mockClear();
+    createInMemoryDataTableModelMock.mockClear();
   });
 
   it("does not rebuild the prepared model when selection changes but row identity is stable", () => {
@@ -167,7 +167,7 @@ describe("PreparedDataTable", () => {
     };
 
     const { rerender } = render(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={columns}
         data={data}
         getRowId={getRowId}
@@ -175,7 +175,7 @@ describe("PreparedDataTable", () => {
       />,
     );
 
-    expect(createPreparedTableModelMock).toHaveBeenCalledTimes(1);
+    expect(createInMemoryDataTableModelMock).toHaveBeenCalledTimes(1);
 
     const nextSelection: TableRowSelection = {
       selectedIds: new Set<number>([1]),
@@ -183,7 +183,7 @@ describe("PreparedDataTable", () => {
     };
 
     rerender(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={columns}
         data={data}
         getRowId={getRowId}
@@ -191,12 +191,12 @@ describe("PreparedDataTable", () => {
       />,
     );
 
-    expect(createPreparedTableModelMock).toHaveBeenCalledTimes(1);
+    expect(createInMemoryDataTableModelMock).toHaveBeenCalledTimes(1);
   });
 
   it("preserves customized columns when parent rerenders refresh render-function refs", () => {
     const { rerender } = render(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("first")}
         data={[["a", "b"]]}
         showExports={false}
@@ -210,7 +210,7 @@ describe("PreparedDataTable", () => {
     expect(screen.getByTestId("prepared-columns").textContent).toBe("First");
 
     rerender(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("second")}
         data={[["a", "b"]]}
         showExports={false}
@@ -223,7 +223,7 @@ describe("PreparedDataTable", () => {
 
   it("passes toolbar leading actions through to the shared table toolbar", () => {
     render(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("first")}
         data={[["a", "b"]]}
         showExports={false}
@@ -237,7 +237,7 @@ describe("PreparedDataTable", () => {
 
   it("can fill the available height when used inside constrained layouts", () => {
     render(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("first")}
         data={[["a", "b"]]}
         fillAvailableHeight
@@ -249,7 +249,7 @@ describe("PreparedDataTable", () => {
 
   it("can re-add hidden columns from the shared customization catalog", () => {
     const { rerender } = render(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("first")}
         data={[["a", "b"]]}
         showExports={false}
@@ -264,7 +264,7 @@ describe("PreparedDataTable", () => {
     expect(screen.getByTestId("prepared-columns").textContent).toBe("First|Second");
 
     rerender(
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={createColumns("second")}
         data={[["a", "b"]]}
         showExports={false}

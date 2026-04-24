@@ -4,6 +4,7 @@ import { PERMISSION, TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { ClientColumnOverlay, ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import BulkActionsToolbar from "@/pages/custom_table/actions/BulkActionsToolbar";
 import { StaticTable } from "@/pages/custom_table/StaticTable";
 import { usePermission } from "@/utils/PermUtil";
@@ -41,6 +42,7 @@ const conflictTableQueryArgs = {
     selection_str: "*",
     columns: conflictPlaceholderColumns.array(),
 } as const;
+const CONFLICT_ACTIONS_RENDERER_KEY = "conflict-actions";
 
 export default function Conflicts() {
     const queryClient = useQueryClient();
@@ -154,15 +156,29 @@ export default function Conflicts() {
             editable: false,
             draggable: false,
             value: (row) => createConflictRow(row),
-            render: {
-                display: (value) => {
-                    if (!isConflictRow(value) || value.id < 0) return "-";
+            cell: (value) => createTableCellModel({
+                view: isConflictRow(value) && value.id >= 0
+                    ? {
+                        kind: "custom",
+                        rendererKey: CONFLICT_ACTIONS_RENDERER_KEY,
+                        props: { row: value },
+                    }
+                    : { kind: "empty" },
+                exportText: isConflictRow(value) ? value.name : "",
+                inspectText: isConflictRow(value) ? value.name : "",
+                copyText: isConflictRow(value) ? value.name : "",
+            }),
+            customCellRenderers: {
+                [CONFLICT_ACTIONS_RENDERER_KEY]: ({ row }) => {
+                    if (!isConflictRow(row) || row.id < 0) {
+                        return "-";
+                    }
 
                     return (
                         <div className="flex items-center gap-1 justify-end sm:justify-start">
                             <ConflictActionsDialogButton
-                                row={value}
-                                rowLabel={value.name}
+                                row={row}
+                                rowLabel={row.name}
                                 getSelectedIds={getSelectedIds}
                                 actions={rowActions}
                                 canRunAction={canRunTableAction}

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { JSONValue } from "@/lib/internaltypes";
 
 import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
-import { createPreparedTableModel } from "./preparedTableModel";
+import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
+import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem, type TableSourceSelectionCopy } from "./TableToolbar";
 
@@ -37,87 +38,7 @@ function areSortsEquivalent(left: OrderIdx | OrderIdx[] | undefined, right: Orde
   return leftItems.every((item, index) => item.idx === rightItems[index]?.idx && item.dir === rightItems[index]?.dir);
 }
 
-function areColumnsEquivalent(left: ConfigColumns[], right: ConfigColumns[]): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((column, index) => {
-    const other = right[index];
-    return getStableConfigColumnId(column) === getStableConfigColumnId(other)
-      && column.title === other.title
-      && column.index === other.index
-      && column.key === other.key
-      && column.source === other.source
-      && column.width === other.width
-      && column.sortable === other.sortable
-      && column.editable === other.editable
-      && column.draggable === other.draggable
-      && column.exportable === other.exportable
-      && column.hideOnMobile === other.hideOnMobile
-      && column.cellClassName === other.cellClassName
-      && column.headerCellClassName === other.headerCellClassName
-      && column.render === other.render;
-  });
-}
-
-function areColumnIdListsEqual(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((columnId, index) => columnId === right[index]);
-}
-
-function mergeColumnsState(
-  current: ConfigColumns[],
-  next: ConfigColumns[],
-  previousSourceColumnIds: readonly string[],
-  nextSourceColumnIds: readonly string[],
-): ConfigColumns[] {
-  if (current.length === 0) {
-    return next;
-  }
-
-  const sourceStructureChanged = !areColumnIdListsEqual(previousSourceColumnIds, nextSourceColumnIds);
-  const nextById = new Map(next.map((column) => [getStableConfigColumnId(column), column]));
-  const mergedColumns: ConfigColumns[] = [];
-
-  for (const currentColumn of current) {
-    const columnId = getStableConfigColumnId(currentColumn);
-    const nextColumn = nextById.get(columnId);
-    if (!nextColumn) {
-      continue;
-    }
-
-    mergedColumns.push({
-      ...nextColumn,
-      // Preserve the user-facing heading while refreshing dynamic renderers and metadata.
-      title: currentColumn.title,
-    });
-    nextById.delete(columnId);
-  }
-
-  if (sourceStructureChanged && nextById.size > 0) {
-    for (const nextColumn of next) {
-      const columnId = getStableConfigColumnId(nextColumn);
-      if (!nextById.has(columnId)) {
-        continue;
-      }
-
-      mergedColumns.push(nextColumn);
-      nextById.delete(columnId);
-    }
-  }
-
-  return areColumnsEquivalent(current, mergedColumns) ? current : mergedColumns;
-}
-
-export function PreparedDataTable({
+export function InMemoryDataTable({
   columnsInfo,
   data,
   sort,
@@ -156,11 +77,11 @@ export function PreparedDataTable({
 }) {
   const table = useRef<DataTableHandle>(null);
   const [dataState, setDataState] = useState(data);
-  const [columnsState, setColumnsState] = useState(() => ensureConfigColumnIds(columnsInfo));
+  const sourceColumnsInfo = useMemo(() => ensureConfigColumnIds(columnsInfo), [columnsInfo]);
+  const [columnsState, setColumnsState] = useState(sourceColumnsInfo);
   const [sortState, setSortState] = useState<OrderIdx | OrderIdx[] | undefined>(sort);
   const [snapshot, setSnapshot] = useState<DataTableStateSnapshot | undefined>(undefined);
-  const sourceColumnIdsRef = useRef(ensureConfigColumnIds(columnsInfo).map((column) => getStableConfigColumnId(column)));
-  const sourceColumnsInfo = useMemo(() => ensureConfigColumnIds(columnsInfo), [columnsInfo]);
+  const sourceColumnIdsRef = useRef(sourceColumnsInfo.map((column) => getStableConfigColumnId(column)));
 
   useEffect(() => {
     setDataState((current) => areRowsEquivalent(current, data) ? current : data);
@@ -170,21 +91,20 @@ export function PreparedDataTable({
     const nextSourceColumnIds = sourceColumnsInfo.map((column) => getStableConfigColumnId(column));
     const previousSourceColumnIds = sourceColumnIdsRef.current;
     sourceColumnIdsRef.current = nextSourceColumnIds;
-    setColumnsState((current) => mergeColumnsState(current, sourceColumnsInfo, previousSourceColumnIds, nextSourceColumnIds));
+    setColumnsState((current) => mergeConfigColumnsState(current, sourceColumnsInfo, previousSourceColumnIds, nextSourceColumnIds));
   }, [sourceColumnsInfo]);
 
   useEffect(() => {
     setSortState((current) => areSortsEquivalent(current, sort) ? current : sort);
   }, [sort]);
 
-  const visibleColumns = useMemo(() => columnsState.map((column) => column.index), [columnsState]);
   const searchSet = useMemo(
     () => new Set<number>(highlightedRowIndexes ? Array.from(highlightedRowIndexes) : []),
     [highlightedRowIndexes],
   );
   const applyBasicCustomization = useCallback((items: TableColumnCustomizationItem[]) => {
     const nextColumns = applyGenericColumnCustomization(columnsState, items, sourceColumnsInfo);
-    setColumnsState((current) => areColumnsEquivalent(current, nextColumns) ? current : nextColumns);
+    setColumnsState((current) => areConfigColumnsEquivalent(current, nextColumns) ? current : nextColumns);
   }, [columnsState, sourceColumnsInfo]);
 
   const basicColumnCustomization = useMemo<TableColumnCustomization>(() => ({
@@ -226,7 +146,7 @@ export function PreparedDataTable({
     />
   );
 
-  const model = useMemo(() => createPreparedTableModel({
+  const model = useMemo(() => createInMemoryDataTableModel({
     data: dataState,
     columnsInfo: columnsState,
     getRowId: getRowId ?? rowSelection?.getRowId,

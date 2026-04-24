@@ -11,12 +11,12 @@
 - [x] Current frontend contract is [src/lib/apitypes.d.ts](src/lib/apitypes.d.ts#L448) plus [src/lib/apitypes.d.ts](src/lib/apitypes.d.ts#L744) and [src/lib/apitypes.d.ts](src/lib/apitypes.d.ts#L750): `RankingResult` exposes `kind`, `keyType`, `keyIds`, `valueColumns`, `sectionRanges`, `highlightedIds`, and `asOfMs`, with no second key axis in the shipped type.
 - [x] Ranking endpoints already exist in [src/lib/endpoints.ts](src/lib/endpoints.ts#L1086) through [src/lib/endpoints.ts](src/lib/endpoints.ts#L1374) and already return `RankingResult` directly.
 - [x] The input-side route pattern to mirror is the existing graph flow in [src/pages/graphs/edit_graph.tsx](src/pages/graphs/edit_graph.tsx#L9), [src/pages/graphs/view_graph.tsx](src/pages/graphs/view_graph.tsx#L10), and [src/utils/GraphUtil.ts](src/utils/GraphUtil.ts#L1).
-- [x] The output-side surface to reuse is the existing prepared-table stack in [src/pages/custom_table/PreparedDataTable.tsx](src/pages/custom_table/PreparedDataTable.tsx#L100), [src/pages/custom_table/DataTable.tsx](src/pages/custom_table/DataTable.tsx#L133), and [src/pages/custom_table/TableToolbar.tsx](src/pages/custom_table/TableToolbar.tsx#L29).
+- [x] The output-side surface to reuse is the existing in-memory shared-table stack in [src/pages/custom_table/InMemoryDataTable.tsx](src/pages/custom_table/InMemoryDataTable.tsx), [src/pages/custom_table/DataTable.tsx](src/pages/custom_table/DataTable.tsx#L133), and [src/pages/custom_table/TableToolbar.tsx](src/pages/custom_table/TableToolbar.tsx#L29).
 - [x] Name hydration should use the existing `TABLE` endpoint in [src/lib/endpoints.ts](src/lib/endpoints.ts#L619), not a ranking-specific endpoint.
 - [x] Batched table hydration already exists elsewhere and is the correct pattern to reuse from [src/pages/server/roles/index.tsx](src/pages/server/roles/index.tsx#L183).
 - [x] Shared display helpers already exist in [src/components/ui/renderers.tsx](src/components/ui/renderers.tsx#L1) and related shared formatting utilities; ranking code should use those instead of defining ranking-local number formatters.
 - [x] Backend references are for semantics only: `H:\Github\locutus3\docs\FRONTEND_RANKING_PORT_PLAN.md` confirms the shared result is intentionally flat and single-key today, and `H:\Github\locutus3\src\main\java\link\locutus\discord\commands\manager\v2\impl\pw\ranking\DiscordRankingAdapter.java` is a presentation adapter reference, not a parity target for the web page.
-- [x] Deliver a thin ranking editor/viewer that behaves like the graph pages on input, behaves like the prepared-table stack on output, and does not introduce any new backend or table abstraction.
+- [x] Deliver a thin ranking editor/viewer that behaves like the graph pages on input, behaves like the shared in-memory table stack on output, and does not introduce any new backend or table abstraction.
 
 ## Hard Requirements
 
@@ -29,7 +29,7 @@
 - [x] Do not combine multiple key axes into one display string column.
 - [x] Current shipped `RankingResult` only exposes one key axis, so the first implementation renders one key column and does not invent a second key.
 - [x] If a future existing shared transport shape exposes multiple key axes without adding a ranking-local DTO, render one visible table column per key axis and never serialize a fake combined key label.
-- [x] Nation and alliance rankings must inherit the same selection, copy-selection, export, sorting, and column customization behavior already owned by `PreparedDataTable`, `TableToolbar`, and `TableRowSelection`.
+- [x] Nation and alliance rankings must inherit the same selection, copy-selection, export, sorting, and column customization behavior already owned by `InMemoryDataTable`, `TableToolbar`, and `TableRowSelection`.
 - [x] Keep the page simpler than the backend Discord adapter: hydrate ids to readable labels, render the flat result in one table, and stop there.
 
 ## Existing Frontend Surfaces To Reuse Or Extend
@@ -38,7 +38,7 @@
 - [x] Reuse [src/pages/graphs/view_graph.tsx](src/pages/graphs/view_graph.tsx#L10) as the template for query-string-driven execution and a page-owned `Edit` link.
 - [x] Reuse `ApiFormInputs` from [src/components/api/apiform.tsx](src/components/api/apiform.tsx#L321) for argument rendering and endpoint execution in the editor route.
 - [x] Reuse `EndpointWrapper` from [src/components/api/bulkwrapper.tsx](src/components/api/bulkwrapper.tsx#L50) for the shareable view route.
-- [x] Reuse `PreparedDataTable` from [src/pages/custom_table/PreparedDataTable.tsx](src/pages/custom_table/PreparedDataTable.tsx#L100) as the only ranking table surface.
+- [x] Reuse `InMemoryDataTable` from [src/pages/custom_table/InMemoryDataTable.tsx](src/pages/custom_table/InMemoryDataTable.tsx) as the ranking table surface for page-owned eager rows.
 - [x] Reuse `TableRowSelection` from [src/pages/custom_table/DataTable.tsx](src/pages/custom_table/DataTable.tsx#L135) for nation/alliance row selection.
 - [x] Reuse `TableSourceSelectionCopy` from [src/pages/custom_table/TableToolbar.tsx](src/pages/custom_table/TableToolbar.tsx#L29) so the toolbar can copy the full ranking entity set without ranking-specific export code.
 - [x] Reuse the existing nation-selection serialization pattern from [src/pages/tax_expenses/taxExpensesState.ts](src/pages/tax_expenses/taxExpensesState.ts#L453) and the alliance-selection prefix pattern from [src/pages/server/roles/index.tsx](src/pages/server/roles/index.tsx#L1636).
@@ -53,9 +53,9 @@
 - [x] Add `src/pages/rankings/edit_ranking.tsx` as the thin preview route.
 - [x] Add `src/pages/rankings/view_ranking.tsx` as the canonical shareable route.
 - [x] Add `src/pages/rankings/rankingHydration.ts` for the `TABLE` lookup and result parsing.
-- [x] Add `src/pages/rankings/rankingTableAdapter.ts` as the pure transformation layer from `RankingResult` plus hydration lookup to prepared-table inputs.
+- [x] Add `src/pages/rankings/rankingTableAdapter.ts` as the pure transformation layer from `RankingResult` plus hydration lookup to in-memory table inputs.
 - [x] Keep routing/orchestration code in the route files, network hydration code in `rankingHydration.ts`, and row/column shaping code in `rankingTableAdapter.ts`.
-- [x] Keep `PreparedDataTable` generic. Ranking-specific semantics stop at prepared columns, prepared rows, stable row ids, and page-owned actions.
+- [x] Keep `InMemoryDataTable` generic. Ranking-specific semantics stop at page-owned columns, rows, stable row ids, and page-owned actions.
 
 ## Endpoint Discovery
 
@@ -78,7 +78,7 @@
 - [x] Render the endpoint description directly from endpoint metadata.
 - [x] Use `ApiFormInputs` to render endpoint arguments from `endpoint.endpoint.args` without adding ranking-family-specific controls.
 - [x] Store the latest successful `RankingResult` plus the exact args used for that result.
-- [x] Render the prepared ranking table preview below the form.
+- [x] Render the shared in-memory ranking table preview below the form.
 - [x] Add a page-owned link or button that opens `/view_ranking/:type` with the exact last-used args. Do not reuse the generic `/view_table` share path.
 - [x] Keep the editor route thin. It picks an endpoint, submits args, holds the latest successful result, and renders the shared table preview. It does not own ranking semantics.
 
@@ -86,7 +86,7 @@
 
 - [x] Mirror the structure of [src/pages/graphs/view_graph.tsx](src/pages/graphs/view_graph.tsx#L10): resolve the endpoint from params, parse query params once, filter out unknown args, and execute through `EndpointWrapper`.
 - [x] Render a page-owned `Edit` action that preserves the current args when linking back to `/edit_ranking/:type`.
-- [x] Render the same summary strip and prepared table surface as the editor preview.
+- [x] Render the same summary strip and in-memory table surface as the editor preview.
 - [x] Make `/view_ranking/:type?...` the canonical share URL for rankings. The page must not pretend the result is a generic `TABLE` share.
 
 ## Hydration Layer
@@ -179,7 +179,7 @@
 
 - [x] Removed vague parity language. The page now has one explicit job: run ranking endpoints and render the flat result through the existing table stack.
 - [x] Tightened the contract boundary. The plan now says exactly what the shipped `RankingResult` exposes today and refuses frontend-invented second keys.
-- [x] Made table ownership explicit. Ranking code prepares rows and columns; `PreparedDataTable` still owns sorting, export, copy, and customization.
+- [x] Made table ownership explicit. Ranking code prepares rows and columns; `InMemoryDataTable` still owns sorting, export, copy, and customization.
 - [x] Made selection ownership explicit by naming `TableRowSelection` and `TableSourceSelectionCopy` directly.
 - [x] Replaced soft hydration wording with exact `TABLE` query shapes and cache rules.
 - [x] Added payload validation requirements so malformed ranking data fails clearly instead of being silently truncated.

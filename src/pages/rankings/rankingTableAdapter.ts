@@ -8,6 +8,7 @@ import type {
 import { getRenderer } from "@/components/ui/renderers";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { ConfigColumns } from "@/pages/custom_table/DataTable";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import type { TableSourceSelectionCopy } from "@/pages/custom_table/TableToolbar";
 
 import type { RankingHydrationLookup } from "./rankingHydration";
@@ -105,6 +106,57 @@ function mapValueFormatToRenderer(format: RankingValueFormat) {
     default:
       return getRenderer("comma");
   }
+}
+
+function toRendererText(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+
+  return "-";
+}
+
+function createRankingValueCell(format: RankingValueFormat, rawValue: JSONValue) {
+  const numericValue = typeof rawValue === "number" ? rawValue : Number(rawValue ?? Number.NaN);
+  if (!Number.isFinite(numericValue)) {
+    return createTableCellModel({
+      view: { kind: "empty" },
+      sortValue: null,
+      exportText: "",
+      inspectText: "",
+      copyText: "",
+    });
+  }
+
+  const formattedText = toRendererText(mapValueFormatToRenderer(format)?.display(numericValue));
+
+  if (format === "MONEY") {
+    return createTableCellModel({
+      view: { kind: "money", text: formattedText, value: numericValue },
+      sortValue: numericValue,
+      exportText: String(numericValue),
+      inspectText: String(numericValue),
+      copyText: String(numericValue),
+    });
+  }
+
+  if (format === "NUMBER" || format === "COUNT") {
+    return createTableCellModel({
+      view: { kind: "number", text: formattedText, value: numericValue },
+      sortValue: numericValue,
+      exportText: String(numericValue),
+      inspectText: String(numericValue),
+      copyText: String(numericValue),
+    });
+  }
+
+  return createTableCellModel({
+    view: { kind: "text", text: formattedText },
+    sortValue: numericValue,
+    exportText: String(numericValue),
+    inspectText: String(numericValue),
+    copyText: String(numericValue),
+  });
 }
 
 function buildSourceSelectionValue(keyType: RankingEntityType, ids: readonly number[]): string {
@@ -313,7 +365,7 @@ export function adaptRankingToPreparedTable(
       index: nextColumnIndex,
       key: `ranking_value_${columnIndex}`,
       editable: false,
-      render: mapValueFormatToRenderer(column.format),
+      cell: (value) => createRankingValueCell(column.format, value),
     });
     nextColumnIndex += 1;
   });

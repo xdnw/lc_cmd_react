@@ -2,10 +2,10 @@ import { createElement, isValidElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { queryAllRows } from "./legacyTableAdapter";
-import { createPreparedTableModel, getPreparedConfigRendererKey } from "./preparedTableModel";
+import { createInMemoryDataTableModel, getInMemoryLegacyConfigRendererKey } from "./inMemoryTableModel";
 import type { ConfigColumns } from "./DataTable";
 
-describe("createPreparedTableModel", () => {
+describe("createInMemoryDataTableModel", () => {
   it("maps primitive, html, and rich renderer cells onto table cell models", async () => {
     const columnsInfo: ConfigColumns[] = [
       {
@@ -35,7 +35,7 @@ describe("createPreparedTableModel", () => {
       },
     ];
 
-    const adapter = createPreparedTableModel({
+    const adapter = createInMemoryDataTableModel({
       data: [["Alpha", "<b>safe</b>", "Badge"]],
       columnsInfo,
     });
@@ -56,7 +56,7 @@ describe("createPreparedTableModel", () => {
     if (richCell?.view.kind !== "custom") {
       throw new Error("Expected a custom rich cell view");
     }
-    expect(richCell.view.rendererKey).toBe(getPreparedConfigRendererKey());
+    expect(richCell.view.rendererKey).toBe(getInMemoryLegacyConfigRendererKey());
 
     const rendered = adapter.renderCustomCell(richCell.view.rendererKey, richCell.view.props);
     expect(isValidElement(rendered)).toBe(true);
@@ -72,7 +72,7 @@ describe("createPreparedTableModel", () => {
       },
     ];
 
-    const adapter = createPreparedTableModel({
+    const adapter = createInMemoryDataTableModel({
       data: [[42], [84]],
       columnsInfo,
       getRowId: (row) => Number(row[0]),

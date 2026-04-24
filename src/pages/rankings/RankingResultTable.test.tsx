@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { RankingResult } from "@/lib/apitypes";
 
@@ -23,30 +23,49 @@ vi.mock("./rankingHydration", () => ({
   },
 }));
 
-vi.mock("@/pages/custom_table/DataTable", () => ({
-  DataTable: ({
+vi.mock("@/pages/custom_table/InMemoryDataTable", () => ({
+  InMemoryDataTable: ({
     columnsInfo,
     data,
+    getRowId,
     rowClassName,
     rowSelection,
-    setData,
+    sourceSelection,
   }: {
-    columnsInfo: Array<{ title: string }>;
+    columnsInfo: Array<{ title: string; columnId?: string; key?: string; index: number }>;
     data: unknown[][];
+    getRowId?: (row: unknown[], rowIdx: number) => number | string | null | undefined;
     rowClassName?: (row: unknown[], rowIdx: number) => string | undefined;
     rowSelection?: {
-      getRowId: (row: unknown[], rowIdx: number) => number | string | null | undefined;
       selectedIds: ReadonlySet<number | string>;
       onSelectedIdsChange: (selectedIds: Set<number | string>) => void;
+      copySelection?: {
+        label?: string;
+        serialize: (selectedIds: ReadonlySet<number | string>) => string;
+      };
     };
-    setData: (nextData: unknown[][]) => void;
+    sourceSelection?: {
+      value: string;
+      label?: string;
+    };
   }) => {
+    const [rowsState, setRowsState] = useState(data);
+    const [columnsState, setColumnsState] = useState(columnsInfo);
+
+    useEffect(() => {
+      setRowsState(data);
+    }, [data]);
+
+    useEffect(() => {
+      setColumnsState(columnsInfo);
+    }, [columnsInfo]);
+
     const toggleSelection = (row: unknown[], rowIdx: number) => {
       if (!rowSelection) {
         return;
       }
 
-      const rowId = rowSelection.getRowId(row, rowIdx);
+      const rowId = getRowId?.(row, rowIdx);
       if (rowId == null) {
         return;
       }
@@ -61,11 +80,27 @@ vi.mock("@/pages/custom_table/DataTable", () => ({
       rowSelection.onSelectedIdsChange(nextSelectedIds);
     };
 
+    const hideAmountColumn = () => {
+      setColumnsState((current) => current.filter((column) => column.title !== "Amount"));
+    };
+
+    const resetColumns = () => {
+      setColumnsState(columnsInfo);
+    };
+
     return (
       <div>
-        <div data-testid="columns-titles">{columnsInfo.map((column) => column.title).join("|")}</div>
-        <button type="button" onClick={() => setData([...data].reverse())}>reverse rows</button>
-        {data.map((row, rowIdx) => {
+        <div data-testid="columns-titles">{columnsState.map((column) => column.title).join("|")}</div>
+        {sourceSelection ? <div data-testid="source-selection">{sourceSelection.label}:{sourceSelection.value}</div> : null}
+        {rowSelection?.copySelection ? (
+          <div data-testid="selected-copy">
+            {(rowSelection.copySelection.label ?? "Copy selected rows")}:{rowSelection.copySelection.serialize(rowSelection.selectedIds)}
+          </div>
+        ) : null}
+        <button type="button" onClick={hideAmountColumn}>hide amount</button>
+        <button type="button" onClick={resetColumns}>reset columns</button>
+        <button type="button" onClick={() => setRowsState((current) => [...current].reverse())}>reverse rows</button>
+        {rowsState.map((row, rowIdx) => {
           const rowLabel = String(row[0]);
           const rowCssClass = rowClassName?.(row, rowIdx) ?? "";
           return (
@@ -76,71 +111,12 @@ vi.mock("@/pages/custom_table/DataTable", () => ({
                   type="button"
                   onClick={() => toggleSelection(row, rowIdx)}
                 >
-                  toggle {rowSelection.getRowId(row, rowIdx)}
+                  toggle {getRowId?.(row, rowIdx)}
                 </button>
               ) : null}
             </div>
           );
         })}
-      </div>
-    );
-  },
-}));
-
-vi.mock("@/pages/custom_table/TableToolbar", () => ({
-  TableToolbar: ({
-    rowSelection,
-    columnCustomization,
-    leadingActions,
-  }: {
-    rowSelection?: {
-      selectedIds: ReadonlySet<number | string>;
-      copySelection?: {
-        label?: string;
-        serialize: (selectedIds: ReadonlySet<number | string>) => string;
-      };
-    };
-    columnCustomization?: {
-      items: Array<{ id: string; title: string; rawTitle?: string | null }>;
-      availableItems?: Array<{ id: string; title: string; rawTitle?: string | null }>;
-      onApply: (items: Array<{ id: string; title: string; rawTitle?: string | null }>) => void;
-    };
-    leadingActions?: ReactNode;
-  }) => {
-    const hideAmountColumn = () => {
-      if (!columnCustomization) {
-        return;
-      }
-
-      const nextItems = columnCustomization.items.filter((item) => {
-        const title = (item.rawTitle ?? item.title).trim();
-        return title !== "Amount";
-      });
-      columnCustomization.onApply(nextItems);
-    };
-
-    const resetColumns = () => {
-      if (!columnCustomization?.availableItems) {
-        return;
-      }
-
-      columnCustomization.onApply(columnCustomization.availableItems.map((item) => ({ ...item })));
-    };
-
-    return (
-      <div>
-        {leadingActions}
-        {rowSelection?.copySelection ? (
-          <div data-testid="selected-copy">
-            {(rowSelection.copySelection.label ?? "Copy selected rows")}:{rowSelection.copySelection.serialize(rowSelection.selectedIds)}
-          </div>
-        ) : null}
-        {columnCustomization ? (
-          <>
-            <button type="button" onClick={hideAmountColumn}>hide amount</button>
-            <button type="button" onClick={resetColumns}>reset columns</button>
-          </>
-        ) : null}
       </div>
     );
   },

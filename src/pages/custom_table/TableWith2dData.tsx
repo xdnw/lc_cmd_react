@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { getRenderer } from "../../components/ui/renderers";
 import type { ConfigColumns, OrderIdx } from "./DataTable";
 
-import { PreparedDataTable } from "./PreparedDataTable";
+import { InMemoryDataTable } from "./InMemoryDataTable";
 
 export function TableWith2DData({ columns, data, renderers, sort }: { columns: string[], data: (string | number | number[] | boolean)[][], renderers?: (string | undefined)[], sort?: OrderIdx | OrderIdx[] }) {
     const columnsInfo = useMemo<ConfigColumns[]>(() => (
@@ -13,7 +13,7 @@ export function TableWith2DData({ columns, data, renderers, sort }: { columns: s
         }))
     ), [columns, renderers]);
 
-    return <PreparedDataTable columnsInfo={columnsInfo} data={data} sort={sort} />;
+    return <InMemoryDataTable columnsInfo={columnsInfo} data={data} sort={sort} />;
 }
 
 // export function MyTable({ table, data, columnsInfo, sort, searchSet, visibleColumns }:

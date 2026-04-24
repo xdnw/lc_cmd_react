@@ -23,8 +23,9 @@ import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
+import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
 import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import PlaceholderTableDialogButton from "@/pages/custom_table/PlaceholderTableDialogButton";
 import type { TableColumnCustomization, TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
 import { formatColName, normalizePlaceholderColumnExpression, toPlaceholderColumnId, type TableUrlColumnInput } from "@/pages/custom_table/table_util";
@@ -285,6 +286,14 @@ const INLINE_DIALOG_BUTTON_CLASS_NAME = "h-5 max-w-full rounded-sm px-1.5 text-[
 const PROJECT_COST_COLUMN_KEY = "{cost}";
 const PROJECT_MARKET_VALUE_COLUMN_KEY = "{getmarketvalue}";
 const TAX_EXPENSE_RESOURCE_COPY_KEYS = TAX_EXPENSE_RESOURCE_TYPES.map((resource) => resource.toLowerCase());
+const TAX_EXPENSE_TRANSACTION_NOTE_RENDERER_KEY = "tax-expense-transaction-note";
+const TAX_EXPENSE_TRANSACTION_RESOURCES_RENDERER_KEY = "tax-expense-transaction-resources";
+const TAX_EXPENSE_NATION_RENDERER_KEY = "tax-expense-nation";
+const TAX_EXPENSE_CITY_RENDERER_KEY = "tax-expense-cities";
+const TAX_EXPENSE_PROJECTS_RENDERER_KEY = "tax-expense-projects";
+const TAX_EXPENSE_INFRA_RENDERER_KEY = "tax-expense-infra";
+const TAX_EXPENSE_LAND_RENDERER_KEY = "tax-expense-land";
+const TAX_EXPENSE_COLOR_RENDERER_KEY = "tax-expense-color";
 
 const NATION_CITY_TABLE_COLUMNS: readonly TableUrlColumnInput[] = [
   ["{getmarkdownurl}", "City"],
@@ -304,6 +313,35 @@ function formatMetricNumber(value: number | null | undefined, maximumFractionDig
   return value.toLocaleString(undefined, {
     minimumFractionDigits: 0,
     maximumFractionDigits,
+  });
+}
+
+function formatCellInspectText(value: JSONValue): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function createMoneyValueCell(value: JSONValue) {
+  const numericValue = Number(value ?? 0);
+  return createTableCellModel({
+    view: Number.isFinite(numericValue)
+      ? { kind: "money", text: formatMonetaryAmount(numericValue), value: numericValue }
+      : { kind: "empty" },
+    sortValue: Number.isFinite(numericValue) ? numericValue : null,
+    exportText: Number.isFinite(numericValue) ? String(numericValue) : "",
+    inspectText: Number.isFinite(numericValue) ? String(numericValue) : "",
+    copyText: Number.isFinite(numericValue) ? String(numericValue) : "",
   });
 }
 
@@ -680,8 +718,15 @@ function TaxExpenseNationDialog({
       editable: false,
       draggable: false,
       width: 128,
-      render: {
-        display: (value) => formatTaxExpenseTimestamp(Number(value ?? 0)),
+      cell: (value) => {
+        const timestamp = Number(value ?? 0);
+        return createTableCellModel({
+          view: { kind: "date", text: formatTaxExpenseTimestamp(timestamp), value: Number.isFinite(timestamp) ? timestamp : null },
+          sortValue: Number.isFinite(timestamp) ? timestamp : null,
+          exportText: String(value ?? ""),
+          inspectText: String(value ?? ""),
+          copyText: String(value ?? ""),
+        });
       },
     },
     {
@@ -691,11 +736,20 @@ function TaxExpenseNationDialog({
       editable: false,
       draggable: false,
       width: 320,
-      render: {
-        display: (_value, context) => {
-          const transaction = context ? detail?.transactions[context.rowIdx] : undefined;
-          return transaction ? <TransactionNoteBadges note={transaction.note} maxVisibleBadges={3} /> : "-";
-        },
+      cell: (value) => createTableCellModel({
+        view: value == null
+          ? { kind: "empty" }
+          : {
+              kind: "custom",
+              rendererKey: TAX_EXPENSE_TRANSACTION_NOTE_RENDERER_KEY,
+              props: { note: value },
+            },
+        exportText: formatCellInspectText(value),
+        inspectText: formatCellInspectText(value),
+        copyText: formatCellInspectText(value),
+      }),
+      customCellRenderers: {
+        [TAX_EXPENSE_TRANSACTION_NOTE_RENDERER_KEY]: ({ note }) => <TransactionNoteBadges note={note as string | readonly number[] | Uint8Array | null | undefined} maxVisibleBadges={3} />,
       },
     },
     {
@@ -705,11 +759,22 @@ function TaxExpenseNationDialog({
       editable: false,
       draggable: false,
       width: 320,
-      render: {
-        display: (_value, context) => {
-          const transaction = context ? detail?.transactions[context.rowIdx] : undefined;
-          return transaction ? <TransactionResourceList resources={transaction.resources} /> : "-";
-        },
+      cell: (value) => createTableCellModel({
+        view: Array.isArray(value)
+          ? {
+              kind: "custom",
+              rendererKey: TAX_EXPENSE_TRANSACTION_RESOURCES_RENDERER_KEY,
+              props: { resources: value },
+            }
+          : { kind: "empty" },
+        exportText: formatCellInspectText(value),
+        inspectText: formatCellInspectText(value),
+        copyText: formatCellInspectText(value),
+      }),
+      customCellRenderers: {
+        [TAX_EXPENSE_TRANSACTION_RESOURCES_RENDERER_KEY]: ({ resources }) => Array.isArray(resources)
+          ? <TransactionResourceList resources={resources as number[]} />
+          : "-",
       },
     },
     {
@@ -719,9 +784,7 @@ function TaxExpenseNationDialog({
       editable: false,
       draggable: false,
       width: 112,
-      render: {
-        display: (value) => formatMonetaryAmount(Number(value ?? 0)),
-      },
+      cell: createMoneyValueCell,
       cellClassName: "font-mono",
     },
   ], [detail?.transactions]);
@@ -804,7 +867,7 @@ function TaxExpenseNationDialog({
                 {transactionTableData.length === 0 ? (
                   <div className="text-sm text-muted-foreground">No transactions in this window.</div>
                 ) : (
-                  <PreparedDataTable
+                  <InMemoryDataTable
                     columnsInfo={transactionColumns}
                     data={transactionTableData}
                     showExports={false}
@@ -1040,20 +1103,37 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 220,
-      render: {
-        display: (value, context) => {
-          const row = context?.row;
-          const nationId = getRowNumberValue(row, NATION_QUERY_INDEX.nationId) ?? 0;
+      cell: (value, context) => {
+        const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId) ?? 0;
+        return createTableCellModel({
+          view: nationId > 0
+            ? {
+                kind: "custom",
+                rendererKey: TAX_EXPENSE_NATION_RENDERER_KEY,
+                props: {
+                  nationId,
+                  nationMarkup: typeof value === "string" ? value : "",
+                },
+              }
+            : { kind: "empty" },
+          exportText: formatCellInspectText(value),
+          inspectText: formatCellInspectText(value),
+          copyText: formatCellInspectText(value),
+        });
+      },
+      customCellRenderers: {
+        [TAX_EXPENSE_NATION_RENDERER_KEY]: ({ nationId, nationMarkup }) => {
+          const resolvedNationId = typeof nationId === "number" ? nationId : 0;
           return (
             <NationButtonCell
               inspectionState={{
                 datasetId,
                 taxId: section.taxId,
                 bracket: section.bracket,
-                nationId,
-                nationMeta: nationLookup[nationId] ?? null,
+                nationId: resolvedNationId,
+                nationMeta: nationLookup[resolvedNationId] ?? null,
               }}
-              nationMarkup={typeof value === "string" ? value : ""}
+              nationMarkup={typeof nationMarkup === "string" ? nationMarkup : ""}
               onOpenNation={onInspectNation}
             />
           );
@@ -1071,13 +1151,28 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 84,
-      render: {
-        display: (value, context) => {
-          const row = context?.row;
-          const nationId = getRowNumberValue(row, NATION_QUERY_INDEX.nationId) ?? 0;
-          const cities = typeof value === "number" ? value : getRowNumberValue(row, NATION_QUERY_INDEX.cities);
-          return <CityCostButton cities={cities} className="w-full justify-start" key={`city-${nationId}`}>{formatMetricNumber(cities)}</CityCostButton>;
-        },
+      cell: (value, context) => {
+        const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId) ?? 0;
+        const cities = typeof value === "number" ? value : getRowNumberValue(context.row, NATION_QUERY_INDEX.cities);
+        return createTableCellModel({
+          view: nationId > 0
+            ? {
+                kind: "custom",
+                rendererKey: TAX_EXPENSE_CITY_RENDERER_KEY,
+                props: {
+                  nationId,
+                  cities,
+                },
+              }
+            : { kind: "empty" },
+          sortValue: typeof cities === "number" ? cities : null,
+          exportText: typeof cities === "number" ? String(cities) : "",
+          inspectText: typeof cities === "number" ? String(cities) : "",
+          copyText: typeof cities === "number" ? String(cities) : "",
+        });
+      },
+      customCellRenderers: {
+        [TAX_EXPENSE_CITY_RENDERER_KEY]: ({ cities }) => <CityCostButton cities={typeof cities === "number" ? cities : null} className="w-full justify-start">{formatMetricNumber(typeof cities === "number" ? cities : null)}</CityCostButton>,
       },
     });
 
@@ -1091,19 +1186,41 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 96,
-      render: {
-        display: (_value, context) => {
-          const row = context?.row;
-          const nationId = getRowNumberValue(row, NATION_QUERY_INDEX.nationId);
-          const builtProjects = getRowNumberValue(row, NATION_QUERY_INDEX.builtProjects);
-          const projectSlots = getRowNumberValue(row, NATION_QUERY_INDEX.projectSlots);
-          if (nationId === null) {
+      cell: (_value, context) => {
+        const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId);
+        const builtProjects = getRowNumberValue(context.row, NATION_QUERY_INDEX.builtProjects);
+        const projectSlots = getRowNumberValue(context.row, NATION_QUERY_INDEX.projectSlots);
+        const progress = formatProjectProgress({ builtProjects, projectSlots });
+        return createTableCellModel({
+          view: nationId !== null
+            ? {
+                kind: "custom",
+                rendererKey: TAX_EXPENSE_PROJECTS_RENDERER_KEY,
+                props: {
+                  nationId,
+                  builtProjects,
+                  projectSlots,
+                },
+              }
+            : { kind: "empty" },
+          sortValue: typeof builtProjects === "number" ? builtProjects : null,
+          exportText: progress ?? "",
+          inspectText: progress ?? "",
+          copyText: progress ?? "",
+        });
+      },
+      customCellRenderers: {
+        [TAX_EXPENSE_PROJECTS_RENDERER_KEY]: ({ nationId, builtProjects, projectSlots }) => {
+          if (typeof nationId !== "number") {
             return "-";
           }
 
           return (
             <ProjectsButton nationId={nationId} className="w-full justify-start">
-              {formatProjectProgress({ builtProjects, projectSlots }) ?? "-"}
+              {formatProjectProgress({
+                builtProjects: typeof builtProjects === "number" ? builtProjects : null,
+                projectSlots: typeof projectSlots === "number" ? projectSlots : null,
+              }) ?? "-"}
             </ProjectsButton>
           );
         },
@@ -1120,17 +1237,32 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 96,
-      render: {
-        display: (value, context) => {
-          const row = context?.row;
-          const nationId = getRowNumberValue(row, NATION_QUERY_INDEX.nationId) ?? 0;
-          const avgInfra = typeof value === "number" ? value : getRowNumberValue(row, NATION_QUERY_INDEX.avgInfra);
-          return (
-            <NationCityTableButton nationId={nationId} title="Nation Cities" className="w-full justify-start">
-              {formatMetricNumber(avgInfra, 1)}
-            </NationCityTableButton>
-          );
-        },
+      cell: (value, context) => {
+        const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId) ?? 0;
+        const avgInfra = typeof value === "number" ? value : getRowNumberValue(context.row, NATION_QUERY_INDEX.avgInfra);
+        return createTableCellModel({
+          view: nationId > 0
+            ? {
+                kind: "custom",
+                rendererKey: TAX_EXPENSE_INFRA_RENDERER_KEY,
+                props: {
+                  nationId,
+                  avgInfra,
+                },
+              }
+            : { kind: "empty" },
+          sortValue: typeof avgInfra === "number" ? avgInfra : null,
+          exportText: typeof avgInfra === "number" ? String(avgInfra) : "",
+          inspectText: typeof avgInfra === "number" ? String(avgInfra) : "",
+          copyText: typeof avgInfra === "number" ? String(avgInfra) : "",
+        });
+      },
+      customCellRenderers: {
+        [TAX_EXPENSE_INFRA_RENDERER_KEY]: ({ nationId, avgInfra }) => (
+          <NationCityTableButton nationId={typeof nationId === "number" ? nationId : 0} title="Nation Cities" className="w-full justify-start">
+            {formatMetricNumber(typeof avgInfra === "number" ? avgInfra : null, 1)}
+          </NationCityTableButton>
+        ),
       },
     });
 
@@ -1144,17 +1276,32 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 96,
-      render: {
-        display: (value, context) => {
-          const row = context?.row;
-          const nationId = getRowNumberValue(row, NATION_QUERY_INDEX.nationId) ?? 0;
-          const avgLand = typeof value === "number" ? value : getRowNumberValue(row, NATION_QUERY_INDEX.avgLand);
-          return (
-            <NationCityTableButton nationId={nationId} title="Nation Cities" className="w-full justify-start">
-              {formatMetricNumber(avgLand, 1)}
-            </NationCityTableButton>
-          );
-        },
+      cell: (value, context) => {
+        const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId) ?? 0;
+        const avgLand = typeof value === "number" ? value : getRowNumberValue(context.row, NATION_QUERY_INDEX.avgLand);
+        return createTableCellModel({
+          view: nationId > 0
+            ? {
+                kind: "custom",
+                rendererKey: TAX_EXPENSE_LAND_RENDERER_KEY,
+                props: {
+                  nationId,
+                  avgLand,
+                },
+              }
+            : { kind: "empty" },
+          sortValue: typeof avgLand === "number" ? avgLand : null,
+          exportText: typeof avgLand === "number" ? String(avgLand) : "",
+          inspectText: typeof avgLand === "number" ? String(avgLand) : "",
+          copyText: typeof avgLand === "number" ? String(avgLand) : "",
+        });
+      },
+      customCellRenderers: {
+        [TAX_EXPENSE_LAND_RENDERER_KEY]: ({ nationId, avgLand }) => (
+          <NationCityTableButton nationId={typeof nationId === "number" ? nationId : 0} title="Nation Cities" className="w-full justify-start">
+            {formatMetricNumber(typeof avgLand === "number" ? avgLand : null, 1)}
+          </NationCityTableButton>
+        ),
       },
     });
 
@@ -1168,7 +1315,21 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 74,
-      render: COLOR_RENDERER,
+      cell: (value) => createTableCellModel({
+        view: value == null
+          ? { kind: "empty" }
+          : {
+              kind: "custom",
+              rendererKey: TAX_EXPENSE_COLOR_RENDERER_KEY,
+              props: { color: value },
+            },
+        exportText: formatCellInspectText(value),
+        inspectText: formatCellInspectText(value),
+        copyText: formatCellInspectText(value),
+      }),
+      customCellRenderers: {
+        [TAX_EXPENSE_COLOR_RENDERER_KEY]: ({ color }) => COLOR_RENDERER.display(color),
+      },
     });
 
     if (includeTaxIdColumn) {
@@ -1182,9 +1343,13 @@ function NationTable({
         editable: false,
         draggable: false,
         width: 82,
-        render: {
-          display: (value) => typeof value === "number" ? `#${value}` : "-",
-        },
+        cell: (value) => createTableCellModel({
+          view: typeof value === "number" ? { kind: "text", text: `#${value}`, monospace: true } : { kind: "empty" },
+          sortValue: typeof value === "number" ? value : null,
+          exportText: typeof value === "number" ? String(value) : "",
+          inspectText: typeof value === "number" ? String(value) : "",
+          copyText: typeof value === "number" ? String(value) : "",
+        }),
       });
     }
 
@@ -1199,9 +1364,7 @@ function NationTable({
         editable: false,
         draggable: false,
         width: 110,
-        render: {
-          display: (value) => typeof value === "number" ? formatMonetaryAmount(value) : "-",
-        },
+        cell: createMoneyValueCell,
         cellClassName: "font-mono",
       });
       availableColumnsById.set(TAX_EXPENSE_NATION_EXPENSE_COLUMN_ID, {
@@ -1214,9 +1377,7 @@ function NationTable({
         editable: false,
         draggable: false,
         width: 110,
-        render: {
-          display: (value) => typeof value === "number" ? formatMonetaryAmount(value) : "-",
-        },
+        cell: createMoneyValueCell,
         cellClassName: "font-mono",
       });
     }
@@ -1231,9 +1392,7 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 110,
-      render: {
-        display: (value) => formatMonetaryAmount(Number(value ?? 0)),
-      },
+      cell: createMoneyValueCell,
       cellClassName: "font-mono",
     });
 
@@ -1326,7 +1485,7 @@ function NationTable({
         </Button>
         {selectedNationCount > 0 ? <Badge variant="outline">{formatCountLabel(selectedNationCount, "nation")} selected</Badge> : null}
       </div>
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={columns}
         data={tableData}
         rowClassName={highlightedRowClassName}

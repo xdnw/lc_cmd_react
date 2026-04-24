@@ -146,6 +146,8 @@ function mergeWebTableClientColumns(
     key: overlay.id,
     columnId: toLegacyClientColumnId(overlay.id),
     source: "client",
+    cell: overlay.cell,
+    customCellRenderers: overlay.customCellRenderers,
     render: overlay.render,
     sortable: overlay.sortable ?? false,
     exportable: overlay.exportable ?? false,

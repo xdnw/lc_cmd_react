@@ -2,14 +2,17 @@
 
 ## Workstream
 
-- Shared table replacement evaluation and port checklist.
+- Shared table cleanup after port completion.
 
 ## Current State
 
 - The shared table runtime seam now lives on a provider/controller/renderer boundary: `src/pages/custom_table/DataTable.tsx` renders against `src/pages/custom_table/grid` through a `TableRenderModel`, not `react-data-grid`.
+- `PreparedDataTable.tsx` and `preparedTableModel.ts` are gone. Eager local-row callers now enter the shared table through `src/pages/custom_table/InMemoryDataTable.tsx` and `src/pages/custom_table/inMemoryTableModel.ts`, which name the final in-memory boundary directly instead of preserving the old migration term.
+- `ConfigColumns` and `ClientColumnOverlay` now support first-class `cell` factories plus per-column `customCellRenderers`, so page-owned rich cells can emit `TableCellView` data directly and only resolve React components at the renderer registry edge.
+- Rankings, records, settings validation, tax expenses, temporary conflicts, and the conflicts action overlay now use explicit cell models for their page-owned rich cells instead of `ConfigColumns.render` callbacks.
+- The remaining legacy `ConfigColumns.render` bridge is now limited to backend-driven or generic compatibility paths, not page-owned rich-cell surfaces.
 - `DataTable.tsx` now keeps `react-virtuoso` component identities stable across rerenders, limits provider page queries to semantic page-state changes, separates export/snapshot selection state from viewport row queries, and keeps the initial loading shell distinct from later query refreshes so selection clicks and viewport updates do not tear down the table.
 - `AbstractTable.tsx` no longer mirrors non-owned dynamic props like row selection and callback props into local React state, and `useIdSelection()` now returns a memoized helper object. Fresh `#/conflicts` loads no longer hit the previous maximum-update-depth rerender storm.
-- `PreparedDataTable.tsx` now builds direct `JSONValue[][] + ConfigColumns[]` callers through `createPreparedTableModel` and the shared `tableRenderModelFactory`, so the prepared-data path no longer depends on `createLegacyPreparedTableAdapter`.
 - Shared table wrappers now take row identity as an explicit `getRowId` input separate from `rowSelection`, so checkbox-only selection state changes no longer rebuild the prepared/web-table model provider and momentarily drop the table back to its loading shell.
 - `AbstractTable` load-mode queries now opt out of automatic window-focus and remount refetching, so alt-tab or focus return no longer re-enter the shared-table suspense fallback unless the table query was explicitly invalidated.
 - `DataTable` now keys provider page queries with a dedicated internal serializer that includes viewport and page state, instead of reusing the route-persistence serializer that intentionally drops those transient fields; virtualized range changes no longer leave rows stuck on `Loading...`.
@@ -26,7 +29,7 @@
 - The optional Google Sheets table action now lives behind its own lazy module, and its `CommandDialogForm` dependency tree no longer sits on the initial shared-table route path.
 - The headless table slice under `src/pages/custom_table/grid` is now consistently `Table*`-named internally; the temporary `Grid*` compatibility aliases have been removed.
 - `react-data-grid` has been removed from package metadata and the lockfile.
-- Focused validation now covers the cutover seam in `src/pages/custom_table/legacyTableAdapter.test.ts`, `src/pages/custom_table/PreparedDataTable.test.tsx`, `src/pages/custom_table/AbstractTable.test.tsx`, `src/pages/custom_table/DataTable.test.tsx`, and `src/pages/custom_table/grid/providers/inMemoryProvider.test.ts`.
+- Focused validation now covers the cutover seam in `src/pages/custom_table/legacyTableAdapter.test.ts`, `src/pages/custom_table/InMemoryDataTable.test.tsx`, `src/pages/custom_table/AbstractTable.test.tsx`, `src/pages/custom_table/DataTable.test.tsx`, and `src/pages/custom_table/grid/providers/inMemoryProvider.test.ts`.
 - `DataTable.test.tsx` now explicitly covers the user-facing runtime regressions from this slice: selection changes do not requery page rows, and follow-up queries keep the table mounted instead of falling back to the initial loading shell.
 - `DataTable.test.tsx` now also covers the cell inspect-text regression, buffered viewport requests, and fixed index-owned virtual row geometry at the Virtuoso boundary.
 - Repo validation for this slice now includes passing `npm run typecheck`, `npm run build-dev`, and targeted shared-table tests after the prepared-model and import-surface refactors.
@@ -35,11 +38,11 @@
 
 ## Remaining Acceptance Gaps
 
-- None for the shared-table port itself. The representative route is back in the baseline blocking-time range, and the remaining legacy-renderer and eager-data wrappers are intentional compatibility surfaces rather than port-completion blockers.
+- None for this cleanup slice. The eager local-row wrapper now matches the final in-memory seam, and the touched page-owned rich-cell callers no longer depend on the legacy render bridge.
 
 ## Next Command Or Slice
 
-- No remaining shared-table acceptance slice is active. If this area is revisited later, treat legacy `ConfigColumns.render` migration and any future `PreparedDataTable` retirements as separate cleanup/refactor workstreams, not unfinished port work.
+- No active shared-table cleanup slice remains. If this area is revisited later, treat backend-driven renderer normalization or broader generic-renderer retirement as separate cleanup workstreams.
 
 ## Blockers
 

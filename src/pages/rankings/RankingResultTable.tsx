@@ -5,7 +5,7 @@ import type { RankingResult } from "@/lib/apitypes";
 import { TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import type { JSONValue } from "@/lib/internaltypes";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
+import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
 import type { TableRowSelectionId } from "@/pages/custom_table/DataTable";
 
 import { adaptRankingToPreparedTable, serializeRankingSelection } from "./rankingTableAdapter";
@@ -129,7 +129,7 @@ export function RankingResultTable({
           Name hydration failed. Showing fallback entity labels.
         </div>
       ) : null}
-      <PreparedDataTable
+      <InMemoryDataTable
         columnsInfo={adapted.value.columnsInfo}
         data={adapted.value.rows}
         rowClassName={rowClassName}

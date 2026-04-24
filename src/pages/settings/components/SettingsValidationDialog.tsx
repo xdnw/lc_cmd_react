@@ -8,8 +8,9 @@ import { extractBackendError } from "@/lib/BulkQuery";
 import type { WebSettingValidationCheapness, WebSettingValidationErrors } from "@/lib/apitypes";
 import { SETTINGS_VALIDATION_CHEAPNESS, SETTINGS_VALIDATION_ERRORS } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
-import { PreparedDataTable } from "@/pages/custom_table/PreparedDataTable";
+import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
 import type { ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import type { TableColumnCustomization, TableColumnCustomizationItem, TableSourceSelectionCopy } from "@/pages/custom_table/TableToolbar";
 import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, normalizeGenericColumnCustomizationItems } from "@/pages/custom_table/table_util";
 
@@ -56,6 +57,7 @@ const DEFAULT_VISIBLE_VALIDATION_COLUMN_IDS = new Set<string>([
     VALIDATION_VALUE_COLUMN_ID,
     VALIDATION_RESULT_COLUMN_ID,
 ]);
+const VALIDATION_RESULT_RENDERER_KEY = "settings-validation-result";
 
 function getErrorMessage(error: unknown): string {
     if (error instanceof Error && error.message) {
@@ -327,12 +329,27 @@ export default function SettingsValidationDialog({
             editable: false,
             draggable: false,
             width: 460,
-            render: {
-                display: (_value, context) => {
-                    const settingKey = typeof context?.row?.[SETTING_KEY_INDEX] === "string"
-                        ? context.row[SETTING_KEY_INDEX] as SettingKey
-                        : null;
-                    const state = settingKey ? statusByKey[settingKey] ?? IDLE_VALIDATION_STATE : IDLE_VALIDATION_STATE;
+            cell: (value) => {
+                const settingKey = typeof value === "string" ? value as SettingKey : null;
+                const state = settingKey ? statusByKey[settingKey] ?? IDLE_VALIDATION_STATE : IDLE_VALIDATION_STATE;
+                const message = state.status === "error" ? state.message : state.status;
+                return createTableCellModel({
+                    view: settingKey
+                        ? {
+                            kind: "custom",
+                            rendererKey: VALIDATION_RESULT_RENDERER_KEY,
+                            props: { settingKey },
+                        }
+                        : { kind: "empty" },
+                    inspectText: message,
+                    exportText: message,
+                    copyText: message,
+                });
+            },
+            customCellRenderers: {
+                [VALIDATION_RESULT_RENDERER_KEY]: ({ settingKey }) => {
+                    const resolvedSettingKey = typeof settingKey === "string" ? settingKey as SettingKey : null;
+                    const state = resolvedSettingKey ? statusByKey[resolvedSettingKey] ?? IDLE_VALIDATION_STATE : IDLE_VALIDATION_STATE;
                     return <ValidationStatusCell state={state} />;
                 },
             },
@@ -603,7 +620,7 @@ export default function SettingsValidationDialog({
 
                     <div className="min-h-0 flex-1">
                         {validationRows.length > 0 ? (
-                            <PreparedDataTable
+                            <InMemoryDataTable
                                 columnsInfo={displayedColumns}
                                 data={tableData}
                                 getRowId={getSettingRowId}

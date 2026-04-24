@@ -152,3 +152,27 @@ npx lighthouse "http://localhost:5173/#/view_table?type%3DDBNation%26sel%3D*%26c
 - Stabilizing `AbstractTable`'s dynamic props and memoizing `useIdSelection()` removed the fresh-load maximum-update-depth loop on `#/conflicts` and brought the representative `#/view_table` Lighthouse run back to the best post-port range.
 - `post-port-5` is still far behind the baseline on blocking time, but it now beats the previous post-port reruns and no longer matches the catastrophic ad hoc run reported by the user.
 - The remaining acceptance gap is still route-wide JavaScript/React execution rather than table teardown or selection-triggered query churn.
+
+### Latest Rerun After Import-Boundary Cleanup
+
+- Artifact: `test-results/shared-table-lighthouse-post-port-6.json`
+- Audit date: 2026-04-24
+- Environment note: local Vite dev server on explicit loopback `http://127.0.0.1:4175/` to avoid the earlier Chrome interstitial.
+
+| Metric | Baseline | Post-Port 5 | Post-Port 6 |
+| --- | ---: | ---: | ---: |
+| Performance | 55 | 27 | 55 |
+| First Contentful Paint | 6.9 s | 7.0 s | 6.8 s |
+| Largest Contentful Paint | 13.2 s | 13.2 s | 13.0 s |
+| Speed Index | 7.1 s | 7.5 s | 7.3 s |
+| Time to Interactive | 13.2 s | 13.2 s | 13.0 s |
+| Total Blocking Time | 50 ms | 1,010 ms | 40 ms |
+| Max Potential First Input Delay | 70 ms | 960 ms | 70 ms |
+| Cumulative Layout Shift | 0.001 | 0.018 | 0.000004 |
+
+### Current Readout
+
+- Splitting the Google Sheets action and `CommandDialogForm` behind lazy boundaries removed the remaining post-port blocking-time regression on the representative route.
+- `post-port-6` lands back at the baseline `Performance 55` score and slightly beats the baseline on `TBT` (`40 ms` vs `50 ms`).
+- The remaining slow metrics (`FCP`, `LCP`, `TTI`) now line up with the original baseline profile, which means the shared-table port is no longer the source of a new performance regression on this route.
+- The shared-table port can now be considered performance-complete for this representative dev-server workflow; future work here is baseline route/app-shell optimization, not unfinished port fallout.

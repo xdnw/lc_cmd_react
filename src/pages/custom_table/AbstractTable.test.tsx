@@ -93,7 +93,7 @@ vi.mock("./TableToolbar", () => ({
   },
 }));
 
-vi.mock("./TableWithExports", () => ({
+vi.mock("./GoogleSheetsAction", () => ({
   GoogleSheets: () => null,
 }));
 

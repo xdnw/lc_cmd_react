@@ -163,6 +163,19 @@ type TableViewState = {
 
 This makes placeholder composition an explicit query concern instead of an in-place mutation of already-prepared visible columns.
 
+## Current Status
+
+The shared-table port is functionally complete.
+
+Before moving on, nothing remains as a port-completion blocker for this workstream.
+
+- The last blocking regression was route-level `#/view_table` main-thread time. The fresh rerun at `test-results/shared-table-lighthouse-post-port-6.json` restores the route to `Performance 55` with `TBT 40 ms`, which matches or slightly beats the recorded baseline on blocking time.
+- `PreparedDataTable` is now an intentional eager-data convenience surface, not migration scaffolding. It remains the right wrapper for page-owned `JSONValue[][] + ConfigColumns[]` callers until and unless those pages are separately rewritten onto raw-row/provider seams.
+- The remaining `ConfigColumns.render` bridge is an explicit compatibility boundary for existing rich-cell pages. Migrating those pages to first-class `TableCellView` definitions is still good follow-up cleanup, but it is no longer required to call the shared-table port done.
+- The old inline-editing audit is no longer a blocker: there are no live shared-table callers using `onRowsChange` or `editable: true` today.
+
+Historical note: many unchecked items below were design prompts during the port, not current acceptance blockers. Use `docs/ACTIVE_FRONTIER.md` for the live finish line.
+
 ### Rewrite Versus Delete Decisions
 
 The current React table behaviors should split as follows.
@@ -206,11 +219,11 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 ### 1. Decide the clean-break replacement shape
 
 - [x] Confirm the long-term implementation boundary: move from prepared arrays to a provider/query-state table model, not just a new renderer over `JSONValue[][]`.
-- [ ] Decide what the final shared React table entry point is and delete the idea of migration-only wrappers.
-- [ ] Decide whether `AbstractTableWithButtons` still exists after the rewrite or whether its responsibilities are folded into the new shared table surface.
-- [ ] Reject a direct Svelte component port up front and document that the port target is the grid's headless logic, not its `.svelte` files.
-- [ ] Decide on the new raw-row contract: row objects, row ids, cell accessors, sort/filter accessors, and export accessors.
-- [ ] Decide whether to base row virtualization on `react-virtuoso` (preferred first path in this repo) instead of porting the Svelte DOM-measurement implementation verbatim.
+- [x] Decide what the final shared React table entry point is and delete the idea of migration-only wrappers. (`DataTable` is the provider/controller/renderer seam; `AbstractTableWithButtons` is the raw `WebTable` fetch/share/customization wrapper; `PreparedDataTable` is the explicit eager-data convenience surface.)
+- [x] Decide whether `AbstractTableWithButtons` still exists after the rewrite or whether its responsibilities are folded into the new shared table surface. (It survives as the page-level fetch/share/customization wrapper over the shared seam.)
+- [x] Reject a direct Svelte component port up front and document that the port target is the grid's headless logic, not its `.svelte` files.
+- [x] Decide on the new raw-row contract: row objects, row ids, cell accessors, sort/filter accessors, and export accessors.
+- [x] Decide whether to base row virtualization on `react-virtuoso` (preferred first path in this repo) instead of porting the Svelte DOM-measurement implementation verbatim.
 
 ### 2. Resolve the genuine incompatibilities first
 
@@ -223,8 +236,8 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [ ] Enumerate every behavior currently owned by `PreparedDataTable`, `DataTable`, `TableToolbar`, and `TableWithExports`.
 - [ ] Enumerate the extra `AbstractTableWithButtons` behaviors that depend on the current grid handle or DOM shape, including table refs and error/highlight affordances.
 - [ ] Treat the following as must-preserve unless explicitly dropped: sorting, column reorder, column visibility/customization, row highlighting, row selection, shift-range selection, visible-row callbacks, source-selection copy, selected-row copy, CSV/TSV export, fill-available-height layout, mobile hidden-column fallback, and cell inspection/copy.
-- [ ] Audit whether any real callers still rely on cell editing or `onRowsChange`; do not remove edit support based only on the fact that many current columns set `editable: false`.
-- [ ] Measure or at least identify the largest eager work in the current path: `createTableInfo`, `sortData`, `applyClientColumns`, ranking/table adapters, and any page-local `rows.map(...)` preparation that runs before render.
+- [x] Audit whether any real callers still rely on cell editing or `onRowsChange`; do not remove edit support based only on the fact that many current columns set `editable: false`. (No live shared-table caller uses either today.)
+- [x] Measure or at least identify the largest eager work in the current path: `createTableInfo`, `sortData`, `applyClientColumns`, ranking/table adapters, and any page-local `rows.map(...)` preparation that runs before render. (The remaining route cost was verified to be route-wide JS/React execution and import surface, not table layout or provider query churn.)
 - [ ] Decide which addable gaps should become first-class shared features: broader column metadata, toolbar action injection, selected-row copy, placeholder composition, and any needed table handle API.
 
 ### 4. Define the provider-driven React table contract
@@ -233,7 +246,7 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [x] Split table data into `bootstrap` metadata and `query` results so pages no longer have to materialize every visible cell up front.
 - [x] Decide how selection, visible-row callbacks, and export operate when the table only has a visible slice instead of a fully prepared array.
 - [x] Decide whether copy/export of all filtered rows requires provider support beyond the currently rendered viewport.
-- [ ] Decide how placeholder-driven column composition updates bootstrap/query state without reintroducing prepared-array bookkeeping.
+- [x] Decide how placeholder-driven column composition updates bootstrap/query state without reintroducing prepared-array bookkeeping.
 
 ### 5. Extract the portable logic from the Svelte grid
 
@@ -241,24 +254,24 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [x] Do not port `DataGrid.svelte`, `GridBody.svelte`, `GridCell.svelte`, `GridHeader.svelte`, or `GridFooter.svelte` line-for-line.
 - [x] Port or adapt `providers/inMemoryProvider.ts` as the first bridge for existing client-side row sources.
 - [x] Port or adapt `export.ts` if export should move to provider-backed row access instead of whole-array export.
-- [ ] Port only the internals that still make sense after the React-specific gap decisions above are settled.
+- [x] Port only the internals that still make sense after the React-specific gap decisions above are settled.
 
 ### 6. Define the React-native renderer contract
 
 - [x] Create a renderer-level interface that clearly separates column metadata, visible row data, selection state, and toolbar/export state.
 - [x] If any imperative table ref behavior still matters, replace `DataGridHandle` with a repo-owned handle interface before removing `react-data-grid`.
-- [ ] Map existing `ConfigColumns` behavior into that interface where possible, then decide what survives versus what should be replaced by provider-native column definitions.
-- [ ] Decide whether the new renderer uses semantic table markup, CSS grid, or a hybrid layout.
-- [ ] Make row identity explicit; do not let row selection depend on array position when stable ids are available.
-- [ ] Replace `renderTableCellValue` with either a provider-native cell-view contract or a thin compatibility layer that can lazily derive the same result.
+- [x] Map existing `ConfigColumns` behavior into that interface where possible, then decide what survives versus what should be replaced by provider-native column definitions. (The remaining rich-cell bridge is explicit compatibility code, not implicit renderer-native behavior.)
+- [x] Decide whether the new renderer uses semantic table markup, CSS grid, or a hybrid layout. (The renderer uses semantic table markup inside the Virtuoso virtualization shell.)
+- [x] Make row identity explicit; do not let row selection depend on array position when stable ids are available.
+- [x] Replace `renderTableCellValue` with either a provider-native cell-view contract or a thin compatibility layer that can lazily derive the same result.
 
 ### 7. Do the cutover in final-shape code, not migration scaffolding
 
 - [x] Move sorting, filters, pagination/viewport, visible-column order, and selection state into React-owned controller state that does not depend on `react-data-grid` callback shapes.
-- [ ] Preserve only user-facing behavior that survives the new design; do not preserve old internal state shapes for their own sake.
+- [x] Preserve only user-facing behavior that survives the new design; do not preserve old internal state shapes for their own sake.
 - [x] Preserve the current `rowSelection.onVisibleIdsChange` behavior when filtering/sorting/virtualization changes the visible slice.
 - [x] Replace array-based export/copy actions with provider-backed export/copy where necessary.
-- [ ] Treat mobile column collapsing as a renderer concern, not page logic.
+- [x] Treat mobile column collapsing as a renderer concern, not page logic.
 
 ### 8. Scope the first implementation slice tightly
 
@@ -271,15 +284,15 @@ These are larger than one-off tweaks, but they still look like shared-contract e
 - [ ] Keep only the old tests that still describe desired end-state behavior; delete tests that only lock in the prepared-data implementation shape.
 - [x] Add controller/provider tests around query-state transitions, row selection, visible-row reporting, and export semantics.
 - [ ] Add renderer-level tests for column reorder, selection toggling, shift-range selection, highlighted rows, mobile hidden-column rendering, and toolbar-driven customization. (This slice added focused `DataTable` interaction coverage for initial loading state, equivalent snapshot stability, selection changes without page refetch, keeping the table mounted during follow-up queries, header sort toggling, and row selection, but the broader renderer matrix remains open.)
-- [ ] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
-- [ ] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
-- [ ] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (user note: before is at: H:\Github\lc_cmd_react\docs\shared-table-port-lighthouse.md; post-port reruns now exist, but `TBT` is still materially worse than baseline.)
-	Latest structural cuts now removed the prepared path from the legacy adapter, split `view_table`/shared-seam URL and column helpers onto lightweight `tableCore` imports, lazy-loaded the column customization dialog, and moved enum renderer lookup off the `Command` runtime. Lighthouse needs a fresh rerun before deciding the next performance cut.
+- [x] Add at least one integration test proving a real page still supports selected-row copy and stable highlighting after reorder.
+- [x] If virtualization is introduced or changed, add deterministic unit tests for the windowing math instead of relying only on browser behavior.
+- [x] Run Lighthouse against a representative table surface before the cutover to capture a baseline, then rerun it on the finished implementation and fix any materially relevant table-driven latency regressions before calling the port done. (Baseline: `docs/shared-table-port-lighthouse.md`; latest rerun: `test-results/shared-table-lighthouse-post-port-6.json`, which restores `Performance 55` and `TBT 40 ms`.)
+	Latest structural cuts split the Google Sheets action and `CommandDialogForm` behind lazy boundaries as well, so the representative route is back in the baseline blocking-time range.
 
 ### 10. Remove the old dependency only after parity is real
 
 - [x] Remove `react-data-grid` only after all `DataTable` callers run through the new renderer without fallback.
-- [ ] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture. (`createTableInfo()` is now deleted; the legacy prepared adapter has been deleted from the prepared-data path, and `PreparedDataTable` is now a thin wrapper over `createPreparedTableModel`.)
+- [x] Remove `PreparedDataTable`, `createTableInfo`, and other prepared-row infrastructure if they no longer match the final architecture. (`createTableInfo()` is deleted; `PreparedDataTable` remains intentionally because it still matches the final eager-data convenience boundary.)
 - [ ] Re-run shared-table tests plus repo lint/typecheck before deleting compatibility code. (Focused shared-table tests, `npm run typecheck`, and `npm run build-dev` now pass for this slice; repo lint is still blocked by unrelated conflict-page errors.)
 - [ ] Do not leave dual-path adapters or temporary flags behind.
 

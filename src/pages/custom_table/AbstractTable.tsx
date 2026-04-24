@@ -1,4 +1,4 @@
-import React, { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { type ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { Link } from "react-router-dom";
 import { useQueryClient, useSuspenseQuery, type UseSuspenseQueryOptions } from "@tanstack/react-query";
@@ -13,7 +13,6 @@ import type { WebTable, WebTableError } from "@/lib/apitypes";
 import { TABLE } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { singleQueryOptions, suspenseQueryOptions } from "@/lib/queries";
-import { GoogleSheets } from "./TableWithExports";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem } from "./TableToolbar";
 import {
   DataTable,
@@ -38,6 +37,8 @@ import { toSelAndModifierString } from "@/lib/selection";
 import type { PlaceholderType } from "./table_util";
 import { useLoadedWebTableModel } from "./useLoadedWebTableModel";
 import { useDeepState } from "@/utils/StateUtil";
+
+const LazyGoogleSheets = lazy(() => import("./GoogleSheetsAction").then((module) => ({ default: module.GoogleSheets })));
 
 export type TableProps = {
   type: string;
@@ -476,11 +477,13 @@ export function AbstractTableWithButtons({ getTableProps, load }: {
     }
 
     return (
-      <GoogleSheets
-        type={type}
-        selection={selection}
-        columns={columns}
-      />
+      <Suspense fallback={null}>
+        <LazyGoogleSheets
+          type={type}
+          selection={selection}
+          columns={columns}
+        />
+      </Suspense>
     );
   }, [columns, selection, type]);
 

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { BlitzPlanResponse } from "./blitzApi";
+import {
+  parseBlitzExistingWarsTable,
+  parseBlitzInitialNationTable,
+  type BlitzPlanResponse,
+} from "./blitzApi";
 import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
@@ -184,6 +188,8 @@ describe("buildBlitzPlanRequest", () => {
       policyOrdinal: "4",
       avgInfraCents: "290000",
       resetHour: "11",
+      projectBitsSet: 0,
+      researchBitsSet: 0,
       unitCounts: { 0: "12345", 7: "14" },
       unitsBoughtToday: { 2: "9" },
     };
@@ -195,7 +201,7 @@ describe("buildBlitzPlanRequest", () => {
     const request = buildBlitzPlanRequest(state, "run");
 
     expect(request.runAssignment).toBe(true);
-    expect(request.captureTrace).toBe(true);
+    expect(request.captureTrace).toBe(false);
     expect(request.plannedWars).toEqual([
       { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
     ]);
@@ -224,6 +230,75 @@ describe("buildBlitzPlanRequest", () => {
 
     state.horizonTurns = "1";
     expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(1);
+  });
+
+  it("only requests replay trace for planner runs when capture is enabled", () => {
+    const state = createInitialBlitzPlannerState();
+
+    state.captureTrace = true;
+
+    expect(buildBlitzPlanRequest(state, "preview").captureTrace).toBe(false);
+    expect(buildBlitzPlanRequest(state, "run").captureTrace).toBe(true);
+  });
+});
+
+describe("initial webtable parsing", () => {
+  it("builds blitz nation rows and lookup labels from DBNation table output", () => {
+    const table = {
+      cells: [
+        ["id", "name"],
+        [
+          101, "Alpha", 1, "A1", 16, 2850,
+          10000, 1000, 200, 20, 3, 1, 10,
+          2, 0, 90, 1, 5, 0, "Blitzkrieg", 7, 11,
+          12000, 1200, 250, 25, 60, 5, 2,
+          100, 10, 5, 1, 0, 0, 0,
+          "1800", "1h", "0.61", "0.72",
+        ],
+      ],
+    };
+
+    const parsed = parseBlitzInitialNationTable(table);
+
+    expect(parsed.lookupByNationId.get(101)?.nationName).toBe("Alpha");
+    expect(parsed.rows[0]).toEqual(expect.objectContaining({
+      nationId: 101,
+      allianceId: 1,
+      cities: 16,
+      avgInfraCents: 285000,
+      freeOffensiveSlots: 4,
+      freeDefensiveSlots: 3,
+      maxOffensiveSlots: 5,
+      policyOrdinal: 2,
+      projectBits: 7,
+      researchBits: 11,
+      activeOrdinal: 2,
+    }));
+    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
+    expect(parsed.rows[0]?.unitCapsByMilitaryUnitOrdinal[7]).toBe(60);
+    expect(parsed.rows[0]?.unitsBoughtTodayByMilitaryUnitOrdinal[0]).toBe(100);
+  });
+
+  it("builds existing wars from the active-wars table output", () => {
+    const table = {
+      cells: [
+        ["id", "att", "def"],
+        [501, 101, 201, "Ordinary", "Active", 54],
+      ],
+    };
+
+    expect(parseBlitzExistingWarsTable(table)).toEqual([{
+      warId: 501,
+      attackerNationId: 101,
+      defenderNationId: 201,
+      warTypeOrdinal: 1,
+      warStatusOrdinal: 0,
+      attackerMap: 0,
+      defenderMap: 0,
+      attackerResistance: 100,
+      defenderResistance: 100,
+      turnsLeft: 54,
+    }]);
   });
 });
 

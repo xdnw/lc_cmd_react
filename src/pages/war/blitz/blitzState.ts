@@ -26,9 +26,7 @@ export type BlitzPlannerFieldState = {
   horizonTurns: string;
   includeExistingWars: boolean;
   assume5553Buildings: boolean;
-  stochasticSeed: string;
-  currentTurnOverride: string;
-  captureTraceOnRun: boolean;
+  captureTrace: boolean;
 };
 
 export type BlitzNationEditDraft = {
@@ -37,6 +35,8 @@ export type BlitzNationEditDraft = {
   policyOrdinal: string;
   avgInfraCents: string;
   resetHour: string;
+  projectBitsSet: number;
+  researchBitsSet: number;
   unitCounts: Partial<Record<number, string>>;
   unitsBoughtToday: Partial<Record<number, string>>;
 };
@@ -65,24 +65,23 @@ export type BlitzPlannerState = BlitzPlannerFieldState & {
   previewResponse: BlitzPlanResponse | null;
   runResponse: BlitzPlanResponse | null;
   activeResultMode: BlitzResultMode;
-  selectedReplayFrameIndex: number;
 };
 
 export type BlitzPlannerAction =
-  | { type: "set-text-field"; field: "attackers" | "defenders" | "horizonTurns" | "stochasticSeed" | "currentTurnOverride"; value: string }
+  | { type: "set-text-field"; field: "attackers" | "defenders" | "horizonTurns"; value: string }
   | { type: "set-ordinal-field"; field: "sideModeOrdinal" | "rebuyModeOrdinal"; value: number }
-  | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTraceOnRun"; value: boolean }
+  | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTrace"; value: boolean }
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
   | { type: "set-active-result-mode"; value: BlitzResultMode }
   | { type: "back-to-draft" }
   | { type: "keep-run-assignments" }
-  | { type: "set-selected-replay-frame"; value: number }
-  | { type: "add-manual-war" }
+  | { type: "add-manual-war"; draft?: Partial<Omit<BlitzManualWarDraft, "id">> }
   | { type: "remove-manual-war"; id: string }
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "avgInfraCents" | "resetHour"; value: string }
+  | { type: "set-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBitsSet" | "researchBitsSet"; value: number }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-selected-unit-counts-to-caps"; nationIds: readonly number[] }
   | { type: "clear-nation-edit"; nationId: number }
@@ -122,6 +121,8 @@ function createEmptyNationEdit(nationId: number): BlitzNationEditDraft {
     policyOrdinal: "",
     avgInfraCents: "",
     resetHour: "",
+    projectBitsSet: 0,
+    researchBitsSet: 0,
     unitCounts: {},
     unitsBoughtToday: {},
   };
@@ -144,6 +145,13 @@ function createManualWarDraftFromAssignment(assignment: BlitzAssignedWar): Blitz
     targetNationId: String(assignment.targetNationId),
     warTypeOrdinal: assignment.warTypeOrdinal,
     userPinned: assignment.sourceOrdinal === 0,
+  };
+}
+
+function createManualWarDraft(overrides?: Partial<Omit<BlitzManualWarDraft, "id">>): BlitzManualWarDraft {
+  return {
+    ...createEmptyManualWarDraft(),
+    ...overrides,
   };
 }
 
@@ -197,15 +205,12 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
     horizonTurns: "6",
     includeExistingWars: true,
     assume5553Buildings: true,
-    stochasticSeed: "1",
-    currentTurnOverride: "",
-    captureTraceOnRun: true,
+    captureTrace: false,
     manualWars: [],
     nationEditsById: {},
     previewResponse: null,
     runResponse: null,
     activeResultMode: "preview",
-    selectedReplayFrameIndex: 0,
   };
 }
 
@@ -232,7 +237,6 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         previewResponse: action.mode === "preview" ? action.response : state.previewResponse,
         runResponse: action.mode === "run" ? action.response : state.runResponse,
         activeResultMode: action.mode,
-        selectedReplayFrameIndex: 0,
       };
     case "set-active-result-mode":
       return {
@@ -243,7 +247,6 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       return {
         ...state,
         activeResultMode: "preview",
-        selectedReplayFrameIndex: 0,
       };
     case "keep-run-assignments":
       if (!state.runResponse || state.runResponse.assignments.length === 0) {
@@ -254,17 +257,11 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         manualWars: mergeRunAssignmentsIntoManualWars(state.manualWars, state.runResponse.assignments),
         activeResultMode: "preview",
-        selectedReplayFrameIndex: 0,
-      };
-    case "set-selected-replay-frame":
-      return {
-        ...state,
-        selectedReplayFrameIndex: action.value,
       };
     case "add-manual-war":
       return {
         ...state,
-        manualWars: [...state.manualWars, createEmptyManualWarDraft()],
+        manualWars: [...state.manualWars, createManualWarDraft(action.draft)],
       };
     case "remove-manual-war":
       return {
@@ -304,6 +301,25 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         nextEdits[nationId] = {
           ...(nextEdits[nationId] ?? createEmptyNationEdit(nationId)),
           [action.field]: action.value,
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
+    case "set-nation-bit-field-bulk": {
+      if (action.nationIds.length === 0 || action.value === 0) {
+        return state;
+      }
+
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
+        nextEdits[nationId] = {
+          ...currentEdit,
+          [action.field]: currentEdit[action.field] | action.value,
         };
       });
 
@@ -461,6 +477,8 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
     || policyOrdinal != null
     || avgInfraCents != null
     || resetHour != null
+    || edit.projectBitsSet !== 0
+    || edit.researchBitsSet !== 0
     || unitCountsByMilitaryUnitOrdinal != null
     || unitsBoughtTodayByMilitaryUnitOrdinal != null;
 
@@ -475,9 +493,9 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
     avgInfraCents,
     unitCountsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal,
-    projectBitsSet: 0,
+    projectBitsSet: edit.projectBitsSet,
     projectBitsClear: 0,
-    researchBitsSet: 0,
+    researchBitsSet: edit.researchBitsSet,
     researchBitsClear: 0,
     resetHour,
   };
@@ -518,10 +536,10 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
     horizonTurns: toClampedPositiveInt(state.horizonTurns, 6, 1, 12),
     includeExistingWars: state.includeExistingWars,
     assume5553Buildings: state.assume5553Buildings,
-    stochasticSeed: toPositiveInt(state.stochasticSeed) ?? 1,
-    currentTurnOverride: toPositiveInt(state.currentTurnOverride),
+    stochasticSeed: 1,
+    currentTurnOverride: null,
     runAssignment: mode === "run",
-    captureTrace: mode === "run" ? state.captureTraceOnRun : false,
+    captureTrace: mode === "run" && state.captureTrace,
   };
 }
 

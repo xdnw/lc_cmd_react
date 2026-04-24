@@ -206,6 +206,43 @@ export const BLITZPLAN: CommonEndpoint<BlitzPlanResponse, BlitzPlanEndpointArgs,
   ),
 };
 
+export type BlitzWarsBetweenEndpointArgs = {
+  sideA?: string;
+  sideB?: string;
+  columns?: string[] | string;
+};
+
+export const WARS_BETWEEN: CommonEndpoint<WebTable, BlitzWarsBetweenEndpointArgs, BlitzWarsBetweenEndpointArgs> = {
+  endpoint: new ApiEndpoint<WebTable>(
+    "warsbetween",
+    "warsBetween",
+    {
+      sideA: {
+        name: "sideA",
+        optional: true,
+        type: "Set<DBNation>",
+        def: "*",
+      },
+      sideB: {
+        name: "sideB",
+        optional: true,
+        type: "Set<DBNation>",
+        def: "*",
+      },
+      columns: {
+        name: "columns",
+        type: "List<String>[TextArea]",
+      },
+    },
+    (data: unknown) => data as WebTable,
+    30,
+    "SessionStorage",
+    "WebTable",
+    "Render active wars between two selected nation populations as a WebTable",
+    false,
+  ),
+};
+
 export type BlitzNationLookupRow = {
   nationId: number;
   nationName: string;
@@ -228,8 +265,60 @@ export const BLITZ_NATION_LOOKUP_COLUMNS = [
   "weekly_activity",
 ] as const;
 
+export const BLITZ_INITIAL_NATION_COLUMNS = [
+  "{getid}",
+  "{getname}",
+  "{getalliance_id}",
+  "{getalliancename}",
+  "{getcities}",
+  "{getavg_infra}",
+  "{getsoldiers}",
+  "{gettanks}",
+  "{getaircraft}",
+  "{getships}",
+  "{getmissiles}",
+  "{getnukes}",
+  "{getspies}",
+  "{getbeigeturns}",
+  "{getvm_turns}",
+  "{getactive_m}",
+  "{getoff}",
+  "{getmaxoff}",
+  "{getdef}",
+  "{getwarpolicy}",
+  "{getprojectbitmask}",
+  "{getresearchbits}",
+  "{getunitcap(unit:soldier)}",
+  "{getunitcap(unit:tank)}",
+  "{getunitcap(unit:aircraft)}",
+  "{getunitcap(unit:ship)}",
+  "{getunitcap(unit:spies)}",
+  "{getunitcap(unit:missile)}",
+  "{getunitcap(unit:nuke)}",
+  "{getremainingunitbuy(unit:soldier)}",
+  "{getremainingunitbuy(unit:tank)}",
+  "{getremainingunitbuy(unit:aircraft)}",
+  "{getremainingunitbuy(unit:ship)}",
+  "{getremainingunitbuy(unit:spies)}",
+  "{getremainingunitbuy(unit:missile)}",
+  "{getremainingunitbuy(unit:nuke)}",
+  "score",
+  "inactive",
+  "login_chance",
+  "weekly_activity",
+] as const;
+
+export const BLITZ_EXISTING_WAR_COLUMNS = [
+  "{getwarid}",
+  "{getattacker_id}",
+  "{getdefender_id}",
+  "{getwartype}",
+  "{getstatus}",
+  "{getturnsleft}",
+] as const;
+
 export const BLITZ_SIDE_MODE_LABELS = ["Attackers Only", "Defenders Only", "Both Sides"] as const;
-export const BLITZ_REBUY_MODE_LABELS = ["Current Buys", "Full Rebuys"] as const;
+export const BLITZ_REBUY_MODE_LABELS = ["Current Buys", "Full Rebuys", "No Rebuy"] as const;
 export const BLITZ_ASSIGNED_SOURCE_LABELS = ["User Pinned", "Planner"] as const;
 export const WAR_TYPE_LABELS = ["Raid", "Ordinary", "Attrition", "Nuclear"] as const;
 export const WAR_POLICY_LABELS = ["Attrition", "Turtle", "Blitzkrieg", "Fortress", "Moneybags", "Pirate", "Tactician", "Guardian", "Covert", "Arcane"] as const;
@@ -238,13 +327,34 @@ export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", 
 export const MILITARY_UNIT_LABELS = ["Soldiers", "Tanks", "Planes", "Ships", "Money", "Missiles", "Nukes", "Spies", "Infra"] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3, 7, 5, 6] as const;
 
+const WAR_POLICY_ORDINAL_BY_LABEL = new Map(WAR_POLICY_LABELS.map((label, index) => [label.toLowerCase(), index]));
+const WAR_TYPE_ORDINAL_BY_LABEL = new Map(WAR_TYPE_LABELS.map((label, index) => [label.toLowerCase(), index]));
+const WAR_STATUS_ORDINAL_BY_LABEL = new Map(WAR_STATUS_LABELS.map((label, index) => [label.toLowerCase(), index]));
+
 function toPositiveInt(value: unknown): number | null {
-  const parsed = Number(value);
+  const parsed = toNumber(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return null;
   }
 
   return Math.trunc(parsed);
+}
+
+function toNumber(value: unknown): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  if (typeof value === "string") {
+    const parsed = Number(value.replace(/,/g, "").trim());
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  return 0;
+}
+
+function toInt(value: unknown): number {
+  return Math.trunc(toNumber(value));
 }
 
 function toText(value: unknown): string {
@@ -253,6 +363,15 @@ function toText(value: unknown): string {
   }
 
   return value.trim();
+}
+
+function enumOrdinal(value: unknown, labels: Map<string, number>, fallback: number): number {
+  if (typeof value === "number" && Number.isInteger(value)) {
+    return value;
+  }
+
+  const text = toText(value).toLowerCase().replace(/_/g, " ");
+  return labels.get(text) ?? fallback;
 }
 
 export function createBlitzNationLookupArgs(nationIds: readonly number[] | null | undefined): {
@@ -274,6 +393,26 @@ export function createBlitzNationLookupArgs(nationIds: readonly number[] | null 
     type: "DBNation",
     selection_str: uniqueIds.join(","),
     columns: [...BLITZ_NATION_LOOKUP_COLUMNS],
+  };
+}
+
+export function createBlitzInitialNationTableArgs(selection: string): {
+  type: "DBNation";
+  selection_str: string;
+  columns: string[];
+} {
+  return {
+    type: "DBNation",
+    selection_str: selection.trim() || "*",
+    columns: [...BLITZ_INITIAL_NATION_COLUMNS],
+  };
+}
+
+export function createBlitzExistingWarsArgs(attackers: string, defenders: string): BlitzWarsBetweenEndpointArgs {
+  return {
+    sideA: attackers.trim() || "*",
+    sideB: defenders.trim() || "*",
+    columns: [...BLITZ_EXISTING_WAR_COLUMNS],
   };
 }
 
@@ -313,4 +452,109 @@ export function labelFromOrdinal(labels: readonly string[], ordinal: number | nu
   }
 
   return labels[ordinal] ?? fallback;
+}
+
+function createLookupFromInitialRow(row: unknown[]): BlitzNationLookupRow | null {
+  const nationId = toPositiveInt(row[0]);
+  const allianceId = toPositiveInt(row[2]) ?? 0;
+  if (!nationId) {
+    return null;
+  }
+
+  return {
+    nationId,
+    nationName: toText(row[1]) || `Nation ${nationId}`,
+    allianceId,
+    allianceName: toText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
+    scoreText: toText(row[36]),
+    inactiveText: toText(row[37]),
+    loginChanceText: toText(row[38]),
+    weeklyActivityText: toText(row[39]),
+  };
+}
+
+function unitArrayFromRow(row: unknown[], offset: number): number[] {
+  const result = Array.from({ length: MILITARY_UNIT_LABELS.length }, () => 0);
+  result[0] = toInt(row[offset]);
+  result[1] = toInt(row[offset + 1]);
+  result[2] = toInt(row[offset + 2]);
+  result[3] = toInt(row[offset + 3]);
+  result[7] = toInt(row[offset + 4]);
+  result[5] = toInt(row[offset + 5]);
+  result[6] = toInt(row[offset + 6]);
+  return result;
+}
+
+export function parseBlitzInitialNationTable(table?: WebTable | null): {
+  rows: BlitzNationRow[];
+  lookupByNationId: Map<number, BlitzNationLookupRow>;
+} {
+  const rows = Array.isArray(table?.cells) ? table.cells.slice(1) : [];
+  const lookupByNationId = new Map<number, BlitzNationLookupRow>();
+  const nationRows: BlitzNationRow[] = [];
+
+  rows.forEach((row) => {
+    if (!Array.isArray(row)) {
+      return;
+    }
+
+    const lookup = createLookupFromInitialRow(row);
+    if (!lookup) {
+      return;
+    }
+
+    lookupByNationId.set(lookup.nationId, lookup);
+    nationRows.push({
+      nationId: lookup.nationId,
+      allianceId: lookup.allianceId,
+      cities: toInt(row[4]),
+      unitsByMilitaryUnitOrdinal: unitArrayFromRow(row, 6),
+      unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 22),
+      unitsBoughtTodayByMilitaryUnitOrdinal: unitArrayFromRow(row, 29),
+      avgInfraCents: Math.round(toNumber(row[5]) * 100),
+      beigeTurns: toInt(row[13]),
+      vmTurns: toInt(row[14]),
+      inactiveMinutes: toInt(row[15]),
+      activityBp: Math.round(toNumber(row[39]) * 100),
+      freeOffensiveSlots: Math.max(0, toInt(row[17]) - toInt(row[16])),
+      freeDefensiveSlots: Math.max(0, 3 - toInt(row[18])),
+      maxOffensiveSlots: toInt(row[17]),
+      policyOrdinal: enumOrdinal(row[19], WAR_POLICY_ORDINAL_BY_LABEL, -1),
+      projectBits: toInt(row[20]),
+      researchBits: toInt(row[21]),
+      activeOrdinal: 2,
+    });
+  });
+
+  nationRows.sort((left, right) => left.nationId - right.nationId);
+  return { rows: nationRows, lookupByNationId };
+}
+
+export function parseBlitzExistingWarsTable(table?: WebTable | null): BlitzExistingWar[] {
+  const rows = Array.isArray(table?.cells) ? table.cells.slice(1) : [];
+  return rows.flatMap((row) => {
+    if (!Array.isArray(row)) {
+      return [];
+    }
+
+    const warId = toPositiveInt(row[0]);
+    const attackerNationId = toPositiveInt(row[1]);
+    const defenderNationId = toPositiveInt(row[2]);
+    if (!warId || !attackerNationId || !defenderNationId) {
+      return [];
+    }
+
+    return [{
+      warId,
+      attackerNationId,
+      defenderNationId,
+      warTypeOrdinal: enumOrdinal(row[3], WAR_TYPE_ORDINAL_BY_LABEL, 1),
+      warStatusOrdinal: enumOrdinal(row[4], WAR_STATUS_ORDINAL_BY_LABEL, 0),
+      attackerMap: 0,
+      defenderMap: 0,
+      attackerResistance: 100,
+      defenderResistance: 100,
+      turnsLeft: toInt(row[5]),
+    }];
+  }).sort((left, right) => left.warId - right.warId);
 }

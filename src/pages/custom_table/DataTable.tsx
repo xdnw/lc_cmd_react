@@ -422,6 +422,8 @@ export function DataTable({
   onRowsRendered,
   rowSelection,
   renderRowDetails,
+  expandedRowIds: controlledExpandedRowIds,
+  onExpandedRowIdsChange,
   setColumns,
   setSort,
   onColumnsReorderCommitted,
@@ -439,6 +441,8 @@ export function DataTable({
   onRowsRendered?: (rows: JSONValue[][]) => void;
   rowSelection?: TableRowSelection;
   renderRowDetails?: (context: DataTableRowDetailsRenderContext) => ReactNode;
+  expandedRowIds?: readonly TableRowId[];
+  onExpandedRowIdsChange?: (expandedRowIds: TableRowId[]) => void;
   setColumns: (columns: ConfigColumns[]) => void;
   setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void;
   onColumnsReorderCommitted?: (sourceColumnId: string, targetColumnId: string, nextColumns: ConfigColumns[]) => void;
@@ -458,6 +462,7 @@ export function DataTable({
   const [rowDetailsById, setRowDetailsById] = useState<Map<TableRowId, LoadedRowDetailsEntry>>(() => new Map());
   const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
   const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection?.selectedIds]);
+  const controlledExpandedRowIdsKey = useMemo(() => controlledExpandedRowIds?.join("\u0000") ?? "", [controlledExpandedRowIds]);
   const isMobile = viewportWidth < 768;
   const rowDetailsEnabled = Boolean(renderRowDetails);
   const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => getVisibleColumnsInfo(model.columnsInfo, isMobile), [isMobile, model.columnsInfo]);
@@ -526,7 +531,8 @@ export function DataTable({
         : initializeTableController(nextBootstrap, {
           sort: requestedSort,
           pageSize: "all",
-          viewport: rowDetailsEnabled ? undefined : INITIAL_VIEWPORT,
+          expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : [],
+          viewport: INITIAL_VIEWPORT,
         }));
     }).catch(() => {
       if (cancelled) {
@@ -539,7 +545,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, requestedSort, rowDetailsEnabled]);
+  }, [controlledExpandedRowIds, model.provider, requestedSort]);
 
   useEffect(() => {
     if (!bootstrap) {
@@ -550,14 +556,16 @@ export function DataTable({
       ? reconcileTableController(bootstrap, {
         ...current,
         sort: requestedSort,
-        viewport: rowDetailsEnabled ? undefined : (current.viewport ?? INITIAL_VIEWPORT),
+        expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : current.expandedRowIds,
+        viewport: current.viewport ?? INITIAL_VIEWPORT,
       })
       : initializeTableController(bootstrap, {
         sort: requestedSort,
         pageSize: "all",
-        viewport: rowDetailsEnabled ? undefined : INITIAL_VIEWPORT,
+        expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : [],
+        viewport: INITIAL_VIEWPORT,
       }));
-  }, [bootstrap, requestedSort, rowDetailsEnabled]);
+  }, [bootstrap, controlledExpandedRowIds, controlledExpandedRowIdsKey, requestedSort]);
 
   const pageQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
@@ -704,7 +712,7 @@ export function DataTable({
     });
   }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState]);
 
-  const expandedRowIds = controllerState?.expandedRowIds ?? [];
+  const expandedRowIds = controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerState?.expandedRowIds ?? []);
   const expandedRowIdsKey = useMemo(() => expandedRowIds.join("\u0000"), [expandedRowIds]);
 
   useEffect(() => {
@@ -768,10 +776,6 @@ export function DataTable({
   }, [expandedRowIds, expandedRowIdsKey, model.provider, pageQueryState, rowCacheScopeKey, rowDetailsEnabled]);
 
   const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
-    if (rowDetailsEnabled) {
-      return;
-    }
-
     const currentBootstrap = bootstrapRef.current;
     const currentState = controllerStateRef.current;
     if (!currentBootstrap || !currentState) {
@@ -797,7 +801,7 @@ export function DataTable({
     };
 
     setControllerState(setTableViewport(currentBootstrap, currentState, nextViewport));
-  }, [rowDetailsEnabled]);
+  }, []);
 
   const handleSelectionToggle = useCallback((id: TableRowSelectionId, rowIdx: number, shiftKey: boolean) => {
     if (!rowSelection) {
@@ -847,8 +851,14 @@ export function DataTable({
       return;
     }
 
-    setControllerState(toggleTableRowExpanded(currentBootstrap, currentState, rowId));
-  }, []);
+    const nextState = toggleTableRowExpanded(currentBootstrap, currentState, rowId);
+    if (onExpandedRowIdsChange) {
+      onExpandedRowIdsChange(nextState.expandedRowIds);
+      return;
+    }
+
+    setControllerState(nextState);
+  }, [onExpandedRowIdsChange]);
 
   const handleColumnReorder = useCallback((sourceColumnKey: string, targetColumnKey: string) => {
     const sourceIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === sourceColumnKey);

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { JSONValue } from "@/lib/internaltypes";
 
-import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
+import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
 import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
+import type { TableRowId } from "./grid/types";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem, type TableSourceSelectionCopy } from "./TableToolbar";
@@ -56,6 +57,9 @@ export function InMemoryDataTable({
   showCustomize = showExports,
   toolbarLeadingActions,
   fillAvailableHeight = false,
+  renderRowDetails,
+  expandedRowIds,
+  onExpandedRowIdsChange,
 }: {
   columnsInfo: ConfigColumns[];
   data: JSONValue[][];
@@ -74,6 +78,9 @@ export function InMemoryDataTable({
   showCustomize?: boolean;
   toolbarLeadingActions?: ReactNode;
   fillAvailableHeight?: boolean;
+  renderRowDetails?: (context: DataTableRowDetailsRenderContext) => ReactNode;
+  expandedRowIds?: readonly TableRowId[];
+  onExpandedRowIdsChange?: (expandedRowIds: TableRowId[]) => void;
 }) {
   const table = useRef<DataTableHandle>(null);
   const [dataState, setDataState] = useState(data);
@@ -164,6 +171,9 @@ export function InMemoryDataTable({
       indexCellRenderer={indexCellRenderer}
       indexColumnWidth={indexColumnWidth}
       onRowsRendered={onRowsRendered}
+      renderRowDetails={renderRowDetails}
+      expandedRowIds={expandedRowIds}
+      onExpandedRowIdsChange={onExpandedRowIdsChange}
       rowSelection={rowSelection}
       setColumns={setColumnsState}
       setSort={setSortState}

@@ -74,14 +74,19 @@ export type BlitzPlannerAction =
   | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTraceOnRun"; value: boolean }
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
   | { type: "set-active-result-mode"; value: BlitzResultMode }
+  | { type: "back-to-draft" }
+  | { type: "keep-run-assignments" }
   | { type: "set-selected-replay-frame"; value: number }
   | { type: "add-manual-war" }
   | { type: "remove-manual-war"; id: string }
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
+  | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
-  | { type: "clear-nation-edit"; nationId: number };
+  | { type: "set-selected-unit-counts-to-caps"; nationIds: readonly number[] }
+  | { type: "clear-nation-edit"; nationId: number }
+  | { type: "clear-nation-edits"; nationIds: readonly number[] };
 
 let manualWarCounter = 0;
 
@@ -130,6 +135,57 @@ export function createEmptyManualWarDraft(): BlitzManualWarDraft {
     warTypeOrdinal: 1,
     userPinned: true,
   };
+}
+
+function createManualWarDraftFromAssignment(assignment: BlitzAssignedWar): BlitzManualWarDraft {
+  return {
+    id: nextManualWarId(),
+    declarerNationId: String(assignment.declarerNationId),
+    targetNationId: String(assignment.targetNationId),
+    warTypeOrdinal: assignment.warTypeOrdinal,
+    userPinned: assignment.sourceOrdinal === 0,
+  };
+}
+
+function plannedWarKey(war: Pick<BlitzManualWarDraft, "declarerNationId" | "targetNationId">): string | null {
+  const declarerNationId = toPositiveInt(war.declarerNationId);
+  const targetNationId = toPositiveInt(war.targetNationId);
+  if (declarerNationId == null || targetNationId == null || declarerNationId === targetNationId) {
+    return null;
+  }
+
+  return `${declarerNationId}:${targetNationId}`;
+}
+
+function assignmentKey(assignment: BlitzAssignedWar): string {
+  return `${assignment.declarerNationId}:${assignment.targetNationId}`;
+}
+
+function mergeRunAssignmentsIntoManualWars(
+  currentWars: readonly BlitzManualWarDraft[],
+  assignments: readonly BlitzAssignedWar[],
+): BlitzManualWarDraft[] {
+  const existingKeys = new Set<string>();
+  const retainedWars = currentWars.map((war) => {
+    const key = plannedWarKey(war);
+    if (key) {
+      existingKeys.add(key);
+    }
+
+    return war;
+  });
+
+  assignments.forEach((assignment) => {
+    const key = assignmentKey(assignment);
+    if (existingKeys.has(key)) {
+      return;
+    }
+
+    retainedWars.push(createManualWarDraftFromAssignment(assignment));
+    existingKeys.add(key);
+  });
+
+  return retainedWars;
 }
 
 export function createInitialBlitzPlannerState(): BlitzPlannerState {
@@ -183,6 +239,23 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         activeResultMode: action.value,
       };
+    case "back-to-draft":
+      return {
+        ...state,
+        activeResultMode: "preview",
+        selectedReplayFrameIndex: 0,
+      };
+    case "keep-run-assignments":
+      if (!state.runResponse || state.runResponse.assignments.length === 0) {
+        return state;
+      }
+
+      return {
+        ...state,
+        manualWars: mergeRunAssignmentsIntoManualWars(state.manualWars, state.runResponse.assignments),
+        activeResultMode: "preview",
+        selectedReplayFrameIndex: 0,
+      };
     case "set-selected-replay-frame":
       return {
         ...state,
@@ -225,6 +298,20 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         },
       };
     }
+    case "set-nation-edit-field-bulk": {
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        nextEdits[nationId] = {
+          ...(nextEdits[nationId] ?? createEmptyNationEdit(nationId)),
+          [action.field]: action.value,
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
     case "set-nation-unit-field": {
       const currentEdit = state.nationEditsById[action.nationId] ?? createEmptyNationEdit(action.nationId);
       const currentBucket = currentEdit[action.bucket];
@@ -244,6 +331,35 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         },
       };
     }
+    case "set-selected-unit-counts-to-caps": {
+      const selectedIds = new Set(action.nationIds);
+      if (selectedIds.size === 0) {
+        return state;
+      }
+
+      const activeResponse = getActiveBlitzResponse(state);
+      const nextEdits = { ...state.nationEditsById };
+      activeResponse?.nations.forEach((nation) => {
+        if (!selectedIds.has(nation.nationId)) {
+          return;
+        }
+
+        const currentEdit = nextEdits[nation.nationId] ?? createEmptyNationEdit(nation.nationId);
+        const nextUnitCounts = { ...currentEdit.unitCounts };
+        EDITABLE_MILITARY_UNIT_ORDINALS.forEach((ordinal) => {
+          nextUnitCounts[ordinal] = String(nation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0);
+        });
+        nextEdits[nation.nationId] = {
+          ...currentEdit,
+          unitCounts: nextUnitCounts,
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
     case "clear-nation-edit": {
       if (!(action.nationId in state.nationEditsById)) {
         return state;
@@ -251,6 +367,17 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
 
       const nextEdits = { ...state.nationEditsById };
       delete nextEdits[action.nationId];
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
+    case "clear-nation-edits": {
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        delete nextEdits[nationId];
+      });
+
       return {
         ...state,
         nationEditsById: nextEdits,
@@ -542,6 +669,36 @@ export function getLegalManualWarTargetIds(legalEdges: readonly BlitzLegalEdge[]
   return Array.from(new Set(legalEdges
     .filter((edge) => edge.legal && edge.declarerNationId === declarerId)
     .map((edge) => edge.targetNationId)))
+    .sort((left, right) => left - right);
+}
+
+export function getMatchingBlitzNationIds(
+  query: string,
+  nations: readonly BlitzNationRow[],
+  lookupByNationId: Map<number, BlitzNationLookupRow>,
+): number[] {
+  const tokens = query
+    .split(/[,\n]/)
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (tokens.length === 0) {
+    return [];
+  }
+
+  return nations
+    .filter((nation) => {
+      const lookup = lookupByNationId.get(nation.nationId);
+      const searchable = [
+        String(nation.nationId),
+        lookup?.nationName ?? "",
+        String(nation.allianceId),
+        lookup?.allianceName ?? "",
+      ].map((value) => value.toLowerCase());
+
+      return tokens.some((token) => token === "*" || searchable.some((value) => value.includes(token)));
+    })
+    .map((nation) => nation.nationId)
     .sort((left, right) => left - right);
 }
 

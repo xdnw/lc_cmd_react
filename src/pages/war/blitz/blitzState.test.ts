@@ -7,6 +7,7 @@ import {
   buildBlitzSheetTsv,
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
+  getMatchingBlitzNationIds,
   getLegalManualWarDeclarerIds,
   getLegalManualWarTargetIds,
 } from "./blitzState";
@@ -255,6 +256,82 @@ describe("blitzPlannerReducer", () => {
     expect(switched.activeResultMode).toBe("run");
     expect(cleared.nationEditsById[101]).toBeUndefined();
   });
+
+  it("keeps run assignments as canonical planned wars only on explicit action", () => {
+    const runResponse = createResponse();
+    const withManual = {
+      ...createInitialBlitzPlannerState(),
+      manualWars: [
+        { id: "existing", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 2, userPinned: true },
+        { id: "incomplete", declarerNationId: "102", targetNationId: "", warTypeOrdinal: 1, userPinned: true },
+      ],
+    };
+    const withRun = blitzPlannerReducer(withManual, {
+      type: "apply-response",
+      mode: "run",
+      response: runResponse,
+    });
+
+    expect(buildBlitzPlanRequest(withRun, "run").plannedWars).toEqual([
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
+    ]);
+
+    const retained = blitzPlannerReducer(withRun, { type: "keep-run-assignments" });
+    const request = buildBlitzPlanRequest(retained, "run");
+
+    expect(retained.activeResultMode).toBe("preview");
+    expect(request.plannedWars).toEqual([
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
+      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, userPinned: false },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, userPinned: false },
+    ]);
+  });
+
+  it("returns to draft without mutating retained planned wars", () => {
+    const withRun = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "run",
+      response: createResponse(),
+    });
+    const draft = blitzPlannerReducer(withRun, { type: "back-to-draft" });
+
+    expect(draft.activeResultMode).toBe("preview");
+    expect(draft.manualWars).toEqual([]);
+    expect(draft.runResponse?.assignments).toHaveLength(3);
+  });
+
+  it("applies selected bulk edits through the draft state", () => {
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+    const withActive = blitzPlannerReducer(withPreview, {
+      type: "set-nation-edit-field-bulk",
+      nationIds: [101, 201],
+      field: "forceActive",
+      value: "FALSE",
+    });
+    const withInfra = blitzPlannerReducer(withActive, {
+      type: "set-nation-edit-field-bulk",
+      nationIds: [101, 201],
+      field: "avgInfraCents",
+      value: "250000",
+    });
+    const withCaps = blitzPlannerReducer(withInfra, {
+      type: "set-selected-unit-counts-to-caps",
+      nationIds: [101],
+    });
+    const cleared = blitzPlannerReducer(withCaps, {
+      type: "clear-nation-edits",
+      nationIds: [201],
+    });
+
+    expect(cleared.nationEditsById[101]?.forceActive).toBe("FALSE");
+    expect(cleared.nationEditsById[101]?.avgInfraCents).toBe("250000");
+    expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("12000");
+    expect(cleared.nationEditsById[201]).toBeUndefined();
+  });
 });
 
 describe("legal manual war helpers", () => {
@@ -272,6 +349,20 @@ describe("legal manual war helpers", () => {
     expect(getLegalManualWarTargetIds(response.legalEdges, "101")).toEqual([201, 202]);
     expect(getLegalManualWarTargetIds(response.legalEdges, 102)).toEqual([202]);
     expect(getLegalManualWarTargetIds(response.legalEdges, "")).toEqual([]);
+  });
+});
+
+describe("getMatchingBlitzNationIds", () => {
+  it("matches current rows by id, nation label, alliance label, and wildcard", () => {
+    const response = createResponse();
+    const lookup = new Map([
+      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "", inactiveText: "", loginChanceText: "", weeklyActivityText: "" }],
+      [201, { nationId: 201, nationName: "Target One", allianceId: 2, allianceName: "Enemy A", scoreText: "", inactiveText: "", loginChanceText: "", weeklyActivityText: "" }],
+    ]);
+
+    expect(getMatchingBlitzNationIds("alpha, Enemy A", response.nations, lookup)).toEqual([101, 201]);
+    expect(getMatchingBlitzNationIds("202", response.nations, lookup)).toEqual([202]);
+    expect(getMatchingBlitzNationIds("*", response.nations, lookup)).toEqual([101, 102, 201, 202]);
   });
 });
 

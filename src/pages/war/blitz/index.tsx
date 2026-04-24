@@ -21,6 +21,7 @@ import {
   type ConfigColumns,
   type DataTableHandle,
   type OrderIdx,
+  type TableRowSelection,
 } from "@/pages/custom_table/DataTable";
 import { createInMemoryDataTableModel } from "@/pages/custom_table/inMemoryTableModel";
 
@@ -42,6 +43,7 @@ import {
   type BlitzNationRow,
   type BlitzPlanResponse,
   type BlitzWarning,
+  type PlannerDiagnostic,
 } from "./blitzApi";
 import {
   blitzPlannerReducer,
@@ -50,6 +52,7 @@ import {
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
   getActiveBlitzResponse,
+  getMatchingBlitzNationIds,
   getLegalManualWarDeclarerIds,
   getLegalManualWarTargetIds,
   type BlitzManualWarDraft,
@@ -58,6 +61,7 @@ import {
 } from "./blitzState";
 
 const EMPTY_SEARCH_SET = new Set<number>();
+const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const CONTROL_INPUT_CLASS = "border-white/15 bg-white/5 text-sm text-white placeholder:text-stone-400";
 const LIGHT_INPUT_CLASS = "border-border/70 bg-background text-sm";
 
@@ -398,7 +402,15 @@ function ManualWarEditor({
   );
 }
 
-function WarningPanel({ warnings, lookupByNationId }: { warnings: BlitzWarning[]; lookupByNationId: Map<number, BlitzNationLookupRow> }) {
+function WarningPanel({
+  warnings,
+  diagnostics,
+  lookupByNationId,
+}: {
+  warnings: BlitzWarning[];
+  diagnostics: PlannerDiagnostic[];
+  lookupByNationId: Map<number, BlitzNationLookupRow>;
+}) {
   const groupedWarnings = useMemo(() => {
     const counts = new Map<string, number>();
     warnings.forEach((warning) => {
@@ -406,36 +418,66 @@ function WarningPanel({ warnings, lookupByNationId }: { warnings: BlitzWarning[]
     });
     return Array.from(counts.entries()).sort((left, right) => right[1] - left[1]);
   }, [warnings]);
+  const groupedDiagnostics = useMemo(() => {
+    const counts = new Map<string, number>();
+    diagnostics.forEach((diagnostic) => {
+      counts.set(diagnostic.code, (counts.get(diagnostic.code) ?? 0) + 1);
+    });
+    return Array.from(counts.entries()).sort((left, right) => right[1] - left[1]);
+  }, [diagnostics]);
 
   return (
     <Card className="shadow-sm shadow-stone-950/5">
       <CardHeader>
-        <CardTitle>Warnings</CardTitle>
-        <CardDescription>Structured validator and preview warnings stay centralized under BlitzWarningCode.</CardDescription>
+        <CardTitle>Warnings And Diagnostics</CardTitle>
+        <CardDescription>Validator warnings and planner diagnostics stay on the response DTO and render in one review lane.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {warnings.length === 0 ? (
+        {warnings.length === 0 && diagnostics.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 px-4 py-5 text-sm text-muted-foreground">
-            No warnings in the current result.
+            No warnings or diagnostics in the current result.
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap gap-2">
-              {groupedWarnings.map(([code, count]) => <Badge key={code} variant="outline">{code} x {count}</Badge>)}
-            </div>
-            <div className="grid gap-2">
-              {warnings.map((warning, index) => (
-                <div key={`${warning.code}-${index}`} className="rounded-2xl border border-amber-300/25 bg-amber-50/70 px-4 py-3 text-sm text-stone-800">
-                  <div className="font-semibold text-stone-900">{warning.code}</div>
-                  <div className="mt-1 text-stone-700">{warning.detail}</div>
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-stone-600">
-                    {warning.attackerNationId > 0 ? <span>Attacker: {formatNationLabel(warning.attackerNationId, lookupByNationId)}</span> : null}
-                    {warning.defenderNationId > 0 ? <span>Defender: {formatNationLabel(warning.defenderNationId, lookupByNationId)}</span> : null}
-                    {warning.warId > 0 ? <span>War #{warning.warId}</span> : null}
-                  </div>
+            {warnings.length > 0 ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {groupedWarnings.map(([code, count]) => <Badge key={code} variant="outline">{code} x {count}</Badge>)}
                 </div>
-              ))}
-            </div>
+                <div className="grid gap-2">
+                  {warnings.map((warning, index) => (
+                    <div key={`${warning.code}-${index}`} className="rounded-2xl border border-amber-300/25 bg-amber-50/70 px-4 py-3 text-sm text-stone-800">
+                      <div className="font-semibold text-stone-900">{warning.code}</div>
+                      <div className="mt-1 text-stone-700">{warning.detail}</div>
+                      <div className="mt-2 flex flex-wrap gap-2 text-xs text-stone-600">
+                        {warning.attackerNationId > 0 ? <span>Attacker: {formatNationLabel(warning.attackerNationId, lookupByNationId)}</span> : null}
+                        {warning.defenderNationId > 0 ? <span>Defender: {formatNationLabel(warning.defenderNationId, lookupByNationId)}</span> : null}
+                        {warning.warId > 0 ? <span>War #{warning.warId}</span> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            {diagnostics.length > 0 ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {groupedDiagnostics.map(([code, count]) => <Badge key={code} variant="outline">{code} x {count}</Badge>)}
+                </div>
+                <div className="grid gap-2">
+                  {diagnostics.map((diagnostic, index) => (
+                    <div key={`${diagnostic.code}-${index}`} className="rounded-2xl border border-sky-300/25 bg-sky-50/70 px-4 py-3 text-sm text-stone-800">
+                      <div className="font-semibold text-stone-900">{diagnostic.code}</div>
+                      <div className="mt-1 text-stone-700">{diagnostic.severity}</div>
+                      <div className="mt-2 flex flex-wrap gap-2 text-xs text-stone-600">
+                        {diagnostic.nationId > 0 ? <span>{diagnostic.nationRole}: {formatNationLabel(diagnostic.nationId, lookupByNationId)}</span> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </>
         )}
       </CardContent>
@@ -520,6 +562,10 @@ export default function BlitzPlannerPage() {
   const [lookupByNationId, setLookupByNationId] = useState<Map<number, BlitzNationLookupRow>>(new Map());
   const [lookupStatus, setLookupStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [selectedNationIds, setSelectedNationIds] = useState<Set<number>>(new Set());
+  const [rowMatchQuery, setRowMatchQuery] = useState("");
+  const [bulkAvgInfraCents, setBulkAvgInfraCents] = useState("");
+  const [bulkResetHour, setBulkResetHour] = useState("");
 
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
   const previewRequestJson = useMemo(() => JSON.stringify(buildBlitzPlanRequest(state, "preview")), [state]);
@@ -613,7 +659,48 @@ export default function BlitzPlannerPage() {
     dispatch({ type: "update-manual-war", id: war.id, field, value });
   }, []);
 
-  const nationRows = activeResponse?.nations ?? [];
+  const backToDraft = useCallback(() => {
+    dispatch({ type: "back-to-draft" });
+  }, []);
+
+  const keepRunAssignments = useCallback(() => {
+    dispatch({ type: "keep-run-assignments" });
+  }, []);
+
+  const nationRows = activeResponse?.nations ?? EMPTY_NATION_ROWS;
+  useEffect(() => {
+    const visibleNationIds = new Set(nationRows.map((nation) => nation.nationId));
+    setSelectedNationIds((current) => {
+      const next = new Set(Array.from(current).filter((nationId) => visibleNationIds.has(nationId)));
+      return next.size === current.size ? current : next;
+    });
+  }, [nationRows]);
+
+  const selectedNationIdList = useMemo(() => Array.from(selectedNationIds).sort((left, right) => left - right), [selectedNationIds]);
+  const selectMatchedNationRows = useCallback(() => {
+    setSelectedNationIds(new Set(getMatchingBlitzNationIds(rowMatchQuery, nationRows, lookupByNationId)));
+  }, [lookupByNationId, nationRows, rowMatchQuery]);
+  const selectVisibleNationRows = useCallback(() => {
+    setSelectedNationIds(new Set(nationRows.map((nation) => nation.nationId)));
+  }, [nationRows]);
+  const clearSelectedNationRows = useCallback(() => {
+    setSelectedNationIds(new Set());
+  }, []);
+  const forceSelectedActive = useCallback((value: "AUTO" | "TRUE" | "FALSE") => {
+    dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "forceActive", value });
+  }, [selectedNationIdList]);
+  const applyBulkAvgInfra = useCallback(() => {
+    dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "avgInfraCents", value: bulkAvgInfraCents });
+  }, [bulkAvgInfraCents, selectedNationIdList]);
+  const applyBulkResetHour = useCallback(() => {
+    dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "resetHour", value: bulkResetHour });
+  }, [bulkResetHour, selectedNationIdList]);
+  const expandSelectedToCaps = useCallback(() => {
+    dispatch({ type: "set-selected-unit-counts-to-caps", nationIds: selectedNationIdList });
+  }, [selectedNationIdList]);
+  const clearSelectedOverrides = useCallback(() => {
+    dispatch({ type: "clear-nation-edits", nationIds: selectedNationIdList });
+  }, [selectedNationIdList]);
   const nationData = useMemo(() => nationRows.map((nation) => [
     formatNationLabel(nation.nationId, lookupByNationId),
     formatAllianceLabel(nation.allianceId, lookupByNationId, nation.nationId),
@@ -646,6 +733,16 @@ export default function BlitzPlannerPage() {
     columnsInfo: nationColumns,
     getRowId: (row) => Number(row[10]),
   });
+  const nationRowSelection = useMemo<TableRowSelection>(() => ({
+    selectedIds: selectedNationIds,
+    onSelectedIdsChange: (nextIds) => {
+      setSelectedNationIds(new Set(Array.from(nextIds)
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0)));
+    },
+    selectedRowClassName: "bg-orange-100/55",
+    showRowNumber: false,
+  }), [selectedNationIds]);
 
   const assignments = activeResponse?.assignments ?? [];
   const assignmentData = useMemo(() => assignments.map((assignment) => [
@@ -695,6 +792,7 @@ export default function BlitzPlannerPage() {
 
   const tsvText = useMemo(() => buildBlitzSheetTsv(activeResponse, lookupByNationId), [activeResponse, lookupByNationId]);
   const blockedEdgeCount = activeResponse?.legalEdges.filter((edge) => !edge.legal).length ?? 0;
+  const canKeepRunAssignments = Boolean(state.runResponse?.assignments.length);
   const objectiveLabel = activeResponse?.objective
     ? `${formatDecimal(activeResponse.objective.scoreMean)} mean`
     : "No objective yet";
@@ -825,6 +923,12 @@ export default function BlitzPlannerPage() {
                   onChange={(value) => dispatch({ type: "set-active-result-mode", value: value as "preview" | "run" })}
                 />
               ) : null}
+              <Button size="sm" variant="outline" onClick={backToDraft} disabled={!state.previewResponse && !state.runResponse}>
+                Back to draft
+              </Button>
+              <Button size="sm" variant="outline" onClick={keepRunAssignments} disabled={!canKeepRunAssignments}>
+                Keep planner assignment
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -856,6 +960,7 @@ export default function BlitzPlannerPage() {
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Planner Output</div>
                 <div className="mt-2 text-sm text-foreground/85">Assignments: {activeResponse?.assignments.length ?? 0}</div>
                 <div className="text-sm text-foreground/85">Blocked edges: {blockedEdgeCount}</div>
+                <div className="text-sm text-foreground/85">Diagnostics: {activeResponse?.diagnostics.length ?? 0}</div>
                 <div className="text-sm text-foreground/85">Existing wars: {activeResponse?.existingWars.length ?? 0}</div>
               </div>
               <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 sm:col-span-2">
@@ -891,7 +996,45 @@ export default function BlitzPlannerPage() {
               <CardTitle>Nation Draft Table</CardTitle>
               <CardDescription>Expand a row to edit preview state without leaving the compact table. The reducer keeps those edits and sends them back as edits.</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 rounded-2xl border border-border/70 bg-muted/20 p-3 lg:grid-cols-[minmax(0,1.2fr),minmax(0,1fr)]">
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Row Matching</div>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      className={LIGHT_INPUT_CLASS}
+                      value={rowMatchQuery}
+                      onChange={(event) => setRowMatchQuery(event.target.value)}
+                      placeholder="Nation id, name, alliance, or *"
+                    />
+                    <Button size="sm" variant="outline" onClick={selectMatchedNationRows} disabled={nationRows.length === 0}>Select Matches</Button>
+                    <Button size="sm" variant="outline" onClick={selectVisibleNationRows} disabled={nationRows.length === 0}>Select All</Button>
+                    <Button size="sm" variant="outline" onClick={clearSelectedNationRows} disabled={selectedNationIds.size === 0}>Clear Selection</Button>
+                  </div>
+                  <div className="text-xs text-muted-foreground">Selected rows: {selectedNationIds.size}</div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Bulk Draft Edits</div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => forceSelectedActive("TRUE")} disabled={selectedNationIds.size === 0}>Force Active</Button>
+                    <Button size="sm" variant="outline" onClick={() => forceSelectedActive("FALSE")} disabled={selectedNationIds.size === 0}>Force Inactive</Button>
+                    <Button size="sm" variant="outline" onClick={() => forceSelectedActive("AUTO")} disabled={selectedNationIds.size === 0}>Auto Active</Button>
+                    <Button size="sm" variant="outline" onClick={expandSelectedToCaps} disabled={selectedNationIds.size === 0}>Expand To Caps</Button>
+                    <Button size="sm" variant="outline" onClick={clearSelectedOverrides} disabled={selectedNationIds.size === 0}>Reset Overrides</Button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="flex gap-2">
+                      <Input className={LIGHT_INPUT_CLASS} value={bulkAvgInfraCents} onChange={(event) => setBulkAvgInfraCents(event.target.value)} placeholder="Avg infra cents" />
+                      <Button size="sm" variant="outline" onClick={applyBulkAvgInfra} disabled={selectedNationIds.size === 0}>Apply</Button>
+                    </div>
+                    <div className="flex gap-2">
+                      <Input className={LIGHT_INPUT_CLASS} value={bulkResetHour} onChange={(event) => setBulkResetHour(event.target.value)} placeholder="Reset hour" />
+                      <Button size="sm" variant="outline" onClick={applyBulkResetHour} disabled={selectedNationIds.size === 0}>Apply</Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
               {nationRows.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 px-4 py-6 text-sm text-muted-foreground">
                   Preview or run a blitz request to populate editable nation state.
@@ -903,6 +1046,7 @@ export default function BlitzPlannerPage() {
                   sort={nationTable.sort}
                   tableHeight="30rem"
                   searchSet={EMPTY_SEARCH_SET}
+                  rowSelection={nationRowSelection}
                   rowClassName={(row) => hasNationEdit(state, Number(row[10])) ? "bg-amber-100/40" : undefined}
                   renderRowDetails={({ row }) => {
                     const nationId = Number(row.id);
@@ -1036,7 +1180,7 @@ export default function BlitzPlannerPage() {
         </TabsContent>
 
         <TabsContent value="warnings" className="mt-3">
-          <WarningPanel warnings={activeResponse?.warnings ?? []} lookupByNationId={lookupByNationId} />
+          <WarningPanel warnings={activeResponse?.warnings ?? []} diagnostics={activeResponse?.diagnostics ?? []} lookupByNationId={lookupByNationId} />
         </TabsContent>
 
         <TabsContent value="replay" className="mt-3">

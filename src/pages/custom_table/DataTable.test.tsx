@@ -6,11 +6,13 @@ import { DataTable, renderTableCellValue, type ConfigColumns, type DataTableHand
 import type { TableBootstrapResult, TableDataProvider, TablePageResult, TableQueryState, TableRowId } from "./grid/types";
 
 vi.mock("react-virtuoso", () => ({
-  TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components, rangeChanged }: {
+  TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components, rangeChanged, computeItemKey, fixedItemHeight }: {
     totalCount: number;
     fixedHeaderContent?: () => React.ReactNode;
     itemContent: (index: number) => React.ReactNode;
     rangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
+    computeItemKey?: (index: number) => React.Key;
+    fixedItemHeight?: number;
     components?: {
       Table?: React.ComponentType<React.TableHTMLAttributes<HTMLTableElement>>;
       Scroller?: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
@@ -19,7 +21,7 @@ vi.mock("react-virtuoso", () => ({
     const Table = components?.Table ?? ((props: React.TableHTMLAttributes<HTMLTableElement>) => <table {...props} />);
     const Scroller = components?.Scroller ?? ((props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />);
     return (
-      <Scroller>
+      <Scroller data-fixed-item-height={fixedItemHeight}>
         {rangeChanged ? (
           <button type="button" onClick={() => rangeChanged({ startIndex: 40, endIndex: 80 })}>
             trigger-range-change
@@ -29,7 +31,7 @@ vi.mock("react-virtuoso", () => ({
           <thead>{fixedHeaderContent?.()}</thead>
           <tbody>
             {Array.from({ length: totalCount }, (_, index) => (
-              <tr key={index}>{itemContent(index)}</tr>
+              <tr key={String(computeItemKey?.(index) ?? index)} data-virtuoso-key={String(computeItemKey?.(index) ?? index)}>{itemContent(index)}</tr>
             ))}
           </tbody>
         </Table>
@@ -72,7 +74,7 @@ describe("renderTableCellValue", () => {
 
   it("opens a copyable cell-value dialog for string-valued custom renderers", () => {
     const context: RenderContext = {
-      row: ["ignored"],
+      row: [1234567],
       rowIdx: 0,
       column: {
         title: "Status",
@@ -84,12 +86,17 @@ describe("renderTableCellValue", () => {
       },
     };
 
-    render(<>{renderTableCellValue("ignored", context)}</>);
+    render(<>{renderTableCellValue(1234567, context)}</>);
 
     fireEvent.click(screen.getByRole("button", { name: /rendered value/i }));
 
     expect(showDialogMock).toHaveBeenCalledTimes(1);
     expect(showDialogMock.mock.calls[0]?.[0]).toBe("Cell value");
+    const dialogBody = showDialogMock.mock.calls[0]?.[1];
+    expect(React.isValidElement(dialogBody)).toBe(true);
+    if (React.isValidElement(dialogBody)) {
+      expect((dialogBody as React.ReactElement<{ text: string }>).props.text).toBe("1234567");
+    }
   });
 });
 
@@ -348,7 +355,7 @@ describe("DataTable", () => {
     });
   });
 
-  it("reruns the provider query when the virtualized viewport range changes", async () => {
+  it("reruns the provider query with a buffered window when the virtualized viewport reaches the edge", async () => {
     const provider: TableDataProvider = {
       bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
       query: vi.fn().mockResolvedValue(createPageResult()),
@@ -379,7 +386,7 @@ describe("DataTable", () => {
     });
 
     const secondCall = vi.mocked(provider.query).mock.calls[1]?.[0];
-    expect(secondCall?.viewport).toEqual({ start: 40, end: 81 });
+    expect(secondCall?.viewport).toEqual({ start: 0, end: 100 });
   });
 
   it("refreshes rendered cells when a new provider returns the same row ids with different cell content", async () => {
@@ -432,6 +439,84 @@ describe("DataTable", () => {
       expect(screen.getByText("Beta")).toBeTruthy();
     });
     expect(screen.queryByText("Alpha")).toBeNull();
+  });
+
+  it("opens the cell dialog with inspect text instead of the truncated display text", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult({
+        filteredRowIds: ["row-1"],
+        rows: [
+          {
+            id: "row-1",
+            cells: {
+              "placeholder:name": {
+                view: { kind: "text", text: "1.2M" },
+                inspectText: "1234567",
+                exportText: "1234567",
+                copyText: "1234567",
+              },
+            },
+          },
+        ],
+      })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["1234567"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider, ["1234567"])}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "1.2M" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "1.2M" }));
+
+    expect(showDialogMock).toHaveBeenCalledTimes(1);
+    const dialogBody = showDialogMock.mock.calls[0]?.[1];
+    expect(React.isValidElement(dialogBody)).toBe(true);
+    if (React.isValidElement(dialogBody)) {
+      expect((dialogBody as React.ReactElement<{ text: string }>).props.text).toBe("1234567");
+    }
+  });
+
+  it("uses fixed index-owned virtual row geometry so scrollbar math does not depend on loaded data", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    const { container } = render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    expect(container.querySelector("[data-fixed-item-height=\"28\"]")).not.toBeNull();
+    expect(container.querySelector('tr[data-virtuoso-key="0"]')).not.toBeNull();
+    expect(container.querySelector('tr[data-virtuoso-key="row-1"]')).toBeNull();
   });
 
   it("renders short tables without the virtualized 70vh shell", async () => {

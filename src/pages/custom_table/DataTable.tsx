@@ -127,6 +127,9 @@ const INITIAL_VIEWPORT = { start: 0, end: 41 } as const;
 const SHORT_TABLE_ROW_THRESHOLD = INITIAL_VIEWPORT.end;
 const DEFAULT_TABLE_MAX_HEIGHT = "70vh";
 const ROW_HEIGHT = 28;
+const VIRTUAL_QUERY_LEADING_ROWS = 48;
+const VIRTUAL_QUERY_TRAILING_ROWS = 96;
+const VIRTUAL_QUERY_EDGE_MARGIN_ROWS = 16;
 
 const VirtuosoTable = ({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
   <table {...props} className={cn("w-full table-fixed border-collapse", className)} />
@@ -139,9 +142,14 @@ const VirtuosoScroller = React.forwardRef<HTMLDivElement, React.HTMLAttributes<H
   return <div {...props} ref={ref} className={cn("h-full overflow-auto", className)} />;
 });
 
+const VirtuosoTableRow = ({ className, style, ...props }: React.HTMLAttributes<HTMLTableRowElement>) => (
+  <tr {...props} className={cn("h-7", className)} style={{ ...style, height: ROW_HEIGHT }} />
+);
+
 const VIRTUOSO_COMPONENTS = {
   Table: VirtuosoTable,
   Scroller: VirtuosoScroller,
+  TableRow: VirtuosoTableRow,
 } as const;
 
 type AsyncStatus = "idle" | "loading" | "ready" | "error";
@@ -186,31 +194,6 @@ function areRenderedRowsEquivalent(left: readonly JSONValue[][], right: readonly
   return left.every((row, index) => row === right[index]);
 }
 
-function areTablePageRowsEqual(left: readonly TablePageRow[], right: readonly TablePageRow[]): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((row, index) => {
-    const other = right[index];
-    if (!other || row.id !== other.id || row.rowClass !== other.rowClass) {
-      return false;
-    }
-
-    const leftCellKeys = Object.keys(row.cells);
-    const rightCellKeys = Object.keys(other.cells);
-    if (leftCellKeys.length !== rightCellKeys.length) {
-      return false;
-    }
-
-    return leftCellKeys.every((cellKey) => other.cells[cellKey] === row.cells[cellKey]);
-  });
-}
-
 function createTableQueryState(options: {
   bootstrap: TableBootstrapResult | null;
   controllerState: TableControllerState | null;
@@ -234,18 +217,36 @@ function createTableQueryState(options: {
   };
 }
 
-function TableTextCell({ text }: { text: string }) {
+function createTableRowCacheScopeKey(queryState: TableQueryState | null): string {
+  if (!queryState) {
+    return "";
+  }
+
+  return serializeTableDataQueryState({
+    ...queryState,
+    viewport: undefined,
+  }) ?? "";
+}
+
+function TableTextCell({
+  text,
+  inspectText,
+}: {
+  text: string;
+  inspectText?: string;
+}) {
   const { showDialog } = useDialog();
+  const resolvedInspectText = inspectText ?? text;
 
   const handleInspect = useCallback(() => {
-    showDialog("Cell value", <CopyToClipboardTextArea text={text} className="max-w-full" />);
-  }, [showDialog, text]);
+    showDialog("Cell value", <CopyToClipboardTextArea text={resolvedInspectText} className="max-w-full" />);
+  }, [resolvedInspectText, showDialog]);
 
   return (
     <button
       type="button"
       className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      title={`${text}\nClick to inspect or copy.`}
+      title={`${resolvedInspectText}\nClick to inspect or copy.`}
       onClick={handleInspect}
     >
       {text}
@@ -258,7 +259,7 @@ export function renderTableCellValue(value: JSONValue, context: RenderContext): 
   if (renderer) {
     const rendered = renderer(value, context);
     if (typeof rendered === "string" || typeof rendered === "number") {
-      return <TableTextCell text={String(rendered)} />;
+      return <TableTextCell text={String(rendered)} inspectText={formatTableCellText(value)} />;
     }
     return rendered;
   }
@@ -360,16 +361,16 @@ function renderCellModel(cell: TableCellModel, model: TableRenderModel): ReactNo
     case "empty":
       return <span className="text-muted-foreground">-</span>;
     case "text":
-      return <TableTextCell text={cell.view.text} />;
+      return <TableTextCell text={cell.view.text} inspectText={inspectText} />;
     case "number":
     case "money":
     case "date":
     case "badge":
     case "link":
     case "action":
-      return <TableTextCell text={cell.view.text} />;
+      return <TableTextCell text={cell.view.text} inspectText={inspectText} />;
     case "boolean":
-      return <TableTextCell text={cell.view.value ? (cell.view.trueLabel ?? "True") : (cell.view.falseLabel ?? "False")} />;
+      return <TableTextCell text={cell.view.value ? (cell.view.trueLabel ?? "True") : (cell.view.falseLabel ?? "False")} inspectText={inspectText} />;
     case "html":
       return <SanitizedHtml value={cell.view.html} />;
     case "stack":
@@ -424,7 +425,7 @@ export function DataTable({
   const [viewportWidth, setViewportWidth] = useState<number>(() => typeof window === "undefined" ? 1024 : window.innerWidth);
   const [bootstrap, setBootstrap] = useState<TableBootstrapResult | null>(null);
   const [controllerState, setControllerState] = useState<TableControllerState | null>(null);
-  const [pageRows, setPageRows] = useState<TablePageRow[]>([]);
+  const [loadedRowsByIndex, setLoadedRowsByIndex] = useState<Map<number, TablePageRow>>(() => new Map());
   const [filteredRowCount, setFilteredRowCount] = useState(0);
   const [filteredRowIds, setFilteredRowIds] = useState<TableRowId[]>([]);
   const [bootstrapStatus, setBootstrapStatus] = useState<AsyncStatus>("idle");
@@ -440,6 +441,7 @@ export function DataTable({
   const bootstrapRef = useRef<TableBootstrapResult | null>(null);
   const controllerStateRef = useRef<TableControllerState | null>(null);
   const pageQueryStateRef = useRef<TableQueryState | null>(null);
+  const filteredRowCountRef = useRef(0);
   const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
   const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
 
@@ -462,6 +464,10 @@ export function DataTable({
   }, [controllerState]);
 
   useEffect(() => {
+    filteredRowCountRef.current = filteredRowCount;
+  }, [filteredRowCount]);
+
+  useEffect(() => {
     table.current = { element: rootRef.current };
     return () => {
       table.current = { element: null };
@@ -473,7 +479,7 @@ export function DataTable({
     setQueryStatus("idle");
     setFilteredRowCount(0);
     setFilteredRowIds([]);
-    setPageRows([]);
+    setLoadedRowsByIndex(new Map());
   }, [model.provider]);
 
   useEffect(() => {
@@ -530,6 +536,11 @@ export function DataTable({
     selectedRowIds,
   }), [bootstrap, controllerState, selectedRowIds]);
   const pageQueryStateKey = useMemo(() => serializeTableDataQueryState(pageQueryState) ?? "", [pageQueryState]);
+  const rowCacheScopeKey = useMemo(() => createTableRowCacheScopeKey(pageQueryState), [pageQueryState]);
+
+  useEffect(() => {
+    setLoadedRowsByIndex(new Map());
+  }, [rowCacheScopeKey]);
 
   useEffect(() => {
     pageQueryStateRef.current = pageQueryState;
@@ -556,7 +567,21 @@ export function DataTable({
 
         return areSelectionIdsEqual(current, result.filteredRowIds) ? current : result.filteredRowIds;
       });
-      setPageRows((current) => areTablePageRowsEqual(current, result.rows) ? current : result.rows);
+      setLoadedRowsByIndex((current) => {
+        const viewportStart = currentPageQueryState.viewport?.start ?? 0;
+        let changed = false;
+        const next = new Map(current);
+
+        result.rows.forEach((row, index) => {
+          const absoluteIndex = viewportStart + index;
+          if (next.get(absoluteIndex) !== row) {
+            next.set(absoluteIndex, row);
+            changed = true;
+          }
+        });
+
+        return changed ? next : current;
+      });
       setHasResolvedQuery(true);
       setQueryStatus("ready");
     }).catch(() => {
@@ -650,10 +675,24 @@ export function DataTable({
     }
 
     // react-virtuoso reports an inclusive endIndex; provider windows use an exclusive end.
-    setControllerState(setTableViewport(currentBootstrap, currentState, {
-      start: range.startIndex,
-      end: range.endIndex + 1,
-    }));
+    const visibleStart = Math.max(0, range.startIndex);
+    const visibleEnd = Math.max(visibleStart, range.endIndex + 1);
+    const currentViewport = currentState.viewport;
+    if (
+      currentViewport &&
+      visibleStart >= currentViewport.start + VIRTUAL_QUERY_EDGE_MARGIN_ROWS &&
+      visibleEnd <= currentViewport.end - VIRTUAL_QUERY_EDGE_MARGIN_ROWS
+    ) {
+      return;
+    }
+
+    const totalRows = Math.max(filteredRowCountRef.current, currentBootstrap.rowCount, visibleEnd);
+    const nextViewport = {
+      start: Math.max(0, visibleStart - VIRTUAL_QUERY_LEADING_ROWS),
+      end: Math.min(totalRows, visibleEnd + VIRTUAL_QUERY_TRAILING_ROWS),
+    };
+
+    setControllerState(setTableViewport(currentBootstrap, currentState, nextViewport));
   }, []);
 
   const handleSelectionToggle = useCallback((id: TableRowSelectionId, rowIdx: number, shiftKey: boolean) => {
@@ -721,10 +760,14 @@ export function DataTable({
   }, []);
 
   const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
+  const loadedRows = useMemo(
+    () => Array.from({ length: filteredRowCount }, (_, index) => loadedRowsByIndex.get(index)).filter((row): row is TablePageRow => Boolean(row)),
+    [filteredRowCount, loadedRowsByIndex],
+  );
   const canRenderFullTable = !tableHeight
     && visibleViewportStart === 0
     && filteredRowCount <= SHORT_TABLE_ROW_THRESHOLD
-    && pageRows.length === filteredRowCount;
+    && loadedRows.length === filteredRowCount;
   const defaultHeight = tableHeight ? "100%" : DEFAULT_TABLE_MAX_HEIGHT;
   const tableWrapperStyle = useMemo(() => {
     if (!tableHeight) {
@@ -816,10 +859,10 @@ export function DataTable({
   ), [controllerState?.sort?.dir, controllerState?.sort?.key, defaultIndexColumnWidth, draggedColumnKey, handleColumnReorder, handleHeaderDragEnd, handleHeaderDragStart, handleSortToggle, hiddenColumnsInfo.length, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, showIndexColumn, visibleColumnsInfo]);
 
   const renderRowCells = useCallback((absoluteIndex: number) => {
-    const row = pageRows[absoluteIndex - visibleViewportStart];
+    const row = loadedRowsByIndex.get(absoluteIndex);
     if (!row) {
       return (
-        <td className="border-b border-border px-2 py-1 text-xs text-muted-foreground" colSpan={(showIndexColumn ? 1 : 0) + visibleColumnsInfo.length + (isMobile && hiddenColumnsInfo.length > 0 ? 1 : 0)}>
+        <td className="h-7 border-b border-border px-2 py-1 text-xs text-muted-foreground" colSpan={(showIndexColumn ? 1 : 0) + visibleColumnsInfo.length + (isMobile && hiddenColumnsInfo.length > 0 ? 1 : 0)}>
           Loading...
         </td>
       );
@@ -874,7 +917,7 @@ export function DataTable({
         ) : null}
       </>
     );
-  }, [defaultIndexColumnWidth, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, pageRows, renderMoreCell, rowClassName, rowSelection, searchSet, showIndexColumn, visibleColumnsInfo, visibleViewportStart]);
+  }, [defaultIndexColumnWidth, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowSelection, searchSet, showIndexColumn, visibleColumnsInfo]);
 
   const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
   const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !hasResolvedQuery);
@@ -917,7 +960,7 @@ export function DataTable({
         <VirtuosoTable>
           <thead className="sticky top-0 z-10 bg-background">{renderHeader()}</thead>
           <tbody>
-            {pageRows.map((row, rowIndex) => (
+            {loadedRows.map((row, rowIndex) => (
               <tr key={row.id}>{renderRowCells(rowIndex)}</tr>
             ))}
           </tbody>
@@ -926,7 +969,7 @@ export function DataTable({
         <TableVirtuoso
           style={{ height: defaultHeight }}
           totalCount={filteredRowCount}
-          defaultItemHeight={ROW_HEIGHT}
+          fixedItemHeight={ROW_HEIGHT}
           overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
           increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
           fixedHeaderContent={renderHeader}

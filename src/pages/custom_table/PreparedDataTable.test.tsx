@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PreparedDataTable } from "./PreparedDataTable";
 import type { ConfigColumns, TableRowSelection } from "./DataTable";
 
-const createPreparedTableModelMock = vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
-  columnsInfo,
+const { createPreparedTableModelMock } = vi.hoisted(() => ({
+  createPreparedTableModelMock: vi.fn(({ columnsInfo }: { columnsInfo: Array<{ title: string }> }) => ({
+    columnsInfo,
+  })),
 }));
 
 vi.mock("./tableCore", () => ({
@@ -155,6 +157,8 @@ describe("PreparedDataTable", () => {
   });
 
   it("does not rebuild the prepared model when selection changes but row identity is stable", () => {
+    const columns = createColumns("first");
+    const data = [[1, "b"]];
     const getRowId = vi.fn((row: unknown[]) => Number(row[0] ?? -1));
     const onSelectedIdsChange = vi.fn();
     const initialSelection: TableRowSelection = {
@@ -164,8 +168,8 @@ describe("PreparedDataTable", () => {
 
     const { rerender } = render(
       <PreparedDataTable
-        columnsInfo={createColumns("first")}
-        data={[[1, "b"]]}
+        columnsInfo={columns}
+        data={data}
         getRowId={getRowId}
         rowSelection={initialSelection}
       />,
@@ -180,8 +184,8 @@ describe("PreparedDataTable", () => {
 
     rerender(
       <PreparedDataTable
-        columnsInfo={createColumns("first")}
-        data={[[1, "b"]]}
+        columnsInfo={columns}
+        data={data}
         getRowId={getRowId}
         rowSelection={nextSelection}
       />,

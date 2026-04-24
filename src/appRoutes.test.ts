@@ -48,10 +48,10 @@ describe("appRoutes shared header metadata", () => {
   });
 
   it("builds war tabs from visible war routes", () => {
-    const tabs = buildSectionHeaderTabs(routeConfigs, "/spy/demo-nation");
+    const tabs = buildSectionHeaderTabs(routeConfigs, "/war/blitz");
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["War Finder", "Raid Finder", "Damage Finder", "Spy Targets"]);
-    expect(tabs.find((tab) => tab.active)?.to).toBe("/spy");
+    expect(tabs.map((tab) => tab.label)).toEqual(["War Finder", "Blitz Planner", "Raid Finder", "Damage Finder", "Spy Targets"]);
+    expect(tabs.find((tab) => tab.active)?.to).toBe("/war/blitz");
   });
 
   it("keeps the settings route in the recent-page cache", () => {
@@ -114,6 +114,7 @@ describe("appRoutes shared header metadata", () => {
       "Tax Expenses",
       "By Time",
       "War Finder",
+      "Blitz Planner",
       "Raid Finder",
       "Damage Finder",
       "Spy Targets",

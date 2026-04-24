@@ -673,6 +673,18 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
+  defineRoute("/war/blitz", {
+    label: "Blitz Planner",
+    navigation: {
+      sidebarLabel: "Blitz Planner",
+    },
+    element: () => import("./pages/war/blitz"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: {
+      section: "War",
+    },
+  }),
+
   defineRoute(["/raid", "/raid/:nation"] as const, {
     label: "Raid Finder",
     navigation: {

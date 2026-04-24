@@ -6,23 +6,40 @@
 
 ## Current State
 
-- `/war/blitz` starts with attacker and defender `ArgInput` nation selectors and
-  a single `Build tables` action inside a collapsible Stage 1 section. Building
-  tables collapses that section, but it remains user-expandable.
-- `Build tables` populates the initial attacker/defender tables through the
-  generic `table` endpoint. If `Include existing wars` is enabled, it also calls
-  the active-war endpoint and overlays those wars onto the same tables.
+- `/war/blitz` starts with attacker and defender `ArgInput` nation selectors,
+  an `Include existing wars` bootstrap toggle, and a single `Build tables`
+  action inside a collapsible Stage 1 section. Building tables collapses that
+  section, but it remains user-expandable.
+- `Build tables` now calls the typed `blitzPlan` preview contract instead of
+  stitching a partial preview together from two raw nation tables. Population
+  overlap, active-war inclusion, legal declaration edges, warnings, and full
+  nation row membership all come from the backend preview response.
 - `blitzplan` is only called after tables exist, through `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
 - Planner assignments, existing-war counts, selected-row manual declarations,
   bulk overrides, and trace state all operate on those same two tables from one
-  post-build control surface.
+  post-build control surface. The existing-war toggle is not duplicated in that
+  surface because changing it requires rebuilding the preview rows.
 - The row matcher is now a `Set<DBNation>` `ArgInput` and resolves selected ids
   through the shared `table` endpoint before checking table row checkboxes.
-- Row details are context-only: active wars, planner/manual assignments, and
-  removing an assigned manual war. Draft edit controls live in the single
+- Row details are context-only: active wars, nation facts, planner/manual
+  assignments, and removing an assigned manual war. The old row-local edit and
+  declaration controls were deleted; draft edit controls live in the single
   top-level post-build control set.
+- The top-level post-build overrides now include selected-row activity,
+  war-policy, average-infra double input, reset hour, `Set<Project>`,
+  `Map<Research,Integer>`, exact unit counts, initial buys used, max-units, and
+  reset controls.
+- Manual declarations are checkbox-driven from selected attacker/defender rows.
+  The direction selector chooses offensive or defensive declaration direction,
+  and Declare rejects missing preview legality, illegal pairs, and duplicate
+  manual assignments through the modal dialog before adding any drafts.
+- Compact nation tables expose only nation, cities, average infra, soldier %,
+  tank %, aircraft %, missiles|nukes, and off|def slot columns. Unit percentage
+  cells are badge-styled, edited infra and military cells show an asterisk, and
+  row styling encodes activity plus a left strength marker. Nation-link hover
+  text includes current fighting/assigned nations and legal in-range opponents.
 - Shared table row details are controlled by the page, so the blitz page can
   expand/collapse all rows without duplicating table state, and expanded tables
   keep the same virtual viewport behavior.
@@ -40,9 +57,6 @@
 
 ## Known Limits
 
-- Initial existing-war bootstrap is limited by the active-war table columns:
-  war id, attacker, defender, type, status, and turns left. Resistance/map state
-  is still richer after a planner response.
 - Stochastic sample count, seed, and current-turn override are not exposed as UI
   knobs.
 

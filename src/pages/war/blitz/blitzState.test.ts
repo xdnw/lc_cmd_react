@@ -387,6 +387,12 @@ describe("blitzPlannerReducer", () => {
       field: "forceActive",
       value: "FALSE",
     });
+    const withPolicy = blitzPlannerReducer(withActive, {
+      type: "set-nation-edit-field-bulk",
+      nationIds: [101, 201],
+      field: "policyOrdinal",
+      value: "3",
+    });
     const withInfra = blitzPlannerReducer(withActive, {
       type: "set-nation-edit-field-bulk",
       nationIds: [101, 201],
@@ -397,14 +403,23 @@ describe("blitzPlannerReducer", () => {
       type: "set-selected-unit-counts-to-caps",
       nationIds: [101],
     });
+    const withInitialBuy = blitzPlannerReducer(withCaps, {
+      type: "set-nation-unit-field-bulk",
+      nationIds: [101, 201],
+      bucket: "unitsBoughtToday",
+      ordinal: 2,
+      value: "17",
+    });
     const cleared = blitzPlannerReducer(withCaps, {
       type: "clear-nation-edits",
       nationIds: [201],
     });
 
     expect(cleared.nationEditsById[101]?.forceActive).toBe("FALSE");
+    expect(withPolicy.nationEditsById[101]?.policyOrdinal).toBe("3");
     expect(cleared.nationEditsById[101]?.avgInfraCents).toBe("250000");
     expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("12000");
+    expect(withInitialBuy.nationEditsById[201]?.unitsBoughtToday[2]).toBe("17");
     expect(cleared.nationEditsById[201]).toBeUndefined();
   });
 });

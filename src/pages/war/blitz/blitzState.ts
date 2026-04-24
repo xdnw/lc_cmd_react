@@ -80,9 +80,10 @@ export type BlitzPlannerAction =
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
-  | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "avgInfraCents" | "resetHour"; value: string }
+  | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBitsSet" | "researchBitsSet"; value: number }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
+  | { type: "set-nation-unit-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-selected-unit-counts-to-caps"; nationIds: readonly number[] }
   | { type: "clear-nation-edit"; nationId: number }
   | { type: "clear-nation-edits"; nationIds: readonly number[] };
@@ -345,6 +346,28 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
             [action.bucket]: nextBucket,
           },
         },
+      };
+    }
+    case "set-nation-unit-field-bulk": {
+      if (action.nationIds.length === 0) {
+        return state;
+      }
+
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
+        nextEdits[nationId] = {
+          ...currentEdit,
+          [action.bucket]: {
+            ...currentEdit[action.bucket],
+            [action.ordinal]: action.value,
+          },
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
       };
     }
     case "set-selected-unit-counts-to-caps": {

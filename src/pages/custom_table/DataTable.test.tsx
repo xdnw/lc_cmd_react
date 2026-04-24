@@ -289,6 +289,70 @@ describe("DataTable", () => {
     });
   });
 
+  it("loads and renders expanded row details only after the user opens a row", async () => {
+    let resolveRowDetails: ((result: NonNullable<Awaited<ReturnType<TableDataProvider["getRowDetails"]>>>) => void) | null = null;
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockImplementation(() => new Promise((resolve) => {
+        resolveRowDetails = resolve;
+      })),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        renderRowDetails={({ details }) => {
+          if (details.status === "loading") {
+            return <div>Loading row details...</div>;
+          }
+
+          if (details.status === "ready" && details.detailsRow?.cells["placeholder:name"]?.view.kind === "text") {
+            return <div>{details.detailsRow.cells["placeholder:name"].view.text}</div>;
+          }
+
+          return <div>{details.status}</div>;
+        }}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    expect(provider.getRowDetails).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /show details for row-1/i }));
+    });
+
+    expect(screen.getByText("Loading row details...")).toBeTruthy();
+
+    await act(async () => {
+      resolveRowDetails?.({
+        id: "row-1",
+        cells: {
+          "placeholder:name": {
+            view: { kind: "text", text: "Alpha details" },
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(provider.getRowDetails).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Alpha details")).toBeTruthy();
+    });
+  });
+
   it("keeps the table mounted during follow-up queries after the first page resolves", async () => {
     let resolveInitialQuery: ((result: TablePageResult) => void) | null = null;
     let resolveSecondQuery: ((result: TablePageResult) => void) | null = null;

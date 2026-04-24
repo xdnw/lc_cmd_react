@@ -1,0 +1,355 @@
+import { describe, expect, it } from "vitest";
+
+import type { BlitzPlanResponse } from "./blitzApi";
+import {
+  blitzPlannerReducer,
+  buildBlitzPlanRequest,
+  buildBlitzSheetTsv,
+  buildReplayFrameViews,
+  createInitialBlitzPlannerState,
+  getLegalManualWarDeclarerIds,
+  getLegalManualWarTargetIds,
+} from "./blitzState";
+
+function createResponse(): BlitzPlanResponse {
+  return {
+    currentTurn: 120,
+    horizonTurns: 6,
+    attackerNationIds: [101, 102],
+    defenderNationIds: [201, 202],
+    nations: [
+      {
+        nationId: 101,
+        allianceId: 1,
+        cities: 16,
+        unitsByMilitaryUnitOrdinal: [10000, 1000, 200, 20, 0, 3, 1, 10, 0],
+        unitCapsByMilitaryUnitOrdinal: [12000, 1200, 250, 25, 0, 5, 2, 60, 0],
+        unitsBoughtTodayByMilitaryUnitOrdinal: [100, 10, 5, 1, 0, 0, 0, 0, 0],
+        avgInfraCents: 285000,
+        beigeTurns: 0,
+        vmTurns: 0,
+        inactiveMinutes: 90,
+        activityBp: 6100,
+        freeOffensiveSlots: 2,
+        freeDefensiveSlots: 3,
+        maxOffensiveSlots: 5,
+        policyOrdinal: 2,
+        projectBits: 0,
+        researchBits: 0,
+        activeOrdinal: 2,
+      },
+      {
+        nationId: 102,
+        allianceId: 1,
+        cities: 14,
+        unitsByMilitaryUnitOrdinal: [9500, 900, 190, 18, 0, 2, 1, 8, 0],
+        unitCapsByMilitaryUnitOrdinal: [11000, 1100, 220, 22, 0, 5, 2, 60, 0],
+        unitsBoughtTodayByMilitaryUnitOrdinal: [90, 9, 4, 1, 0, 0, 0, 0, 0],
+        avgInfraCents: 272500,
+        beigeTurns: 0,
+        vmTurns: 0,
+        inactiveMinutes: 120,
+        activityBp: 5800,
+        freeOffensiveSlots: 2,
+        freeDefensiveSlots: 3,
+        maxOffensiveSlots: 5,
+        policyOrdinal: 1,
+        projectBits: 0,
+        researchBits: 0,
+        activeOrdinal: 2,
+      },
+      {
+        nationId: 201,
+        allianceId: 2,
+        cities: 18,
+        unitsByMilitaryUnitOrdinal: [11000, 1200, 220, 22, 0, 2, 1, 12, 0],
+        unitCapsByMilitaryUnitOrdinal: [12500, 1300, 240, 24, 0, 5, 2, 60, 0],
+        unitsBoughtTodayByMilitaryUnitOrdinal: [50, 5, 2, 1, 0, 0, 0, 0, 0],
+        avgInfraCents: 301250,
+        beigeTurns: 1,
+        vmTurns: 0,
+        inactiveMinutes: 45,
+        activityBp: 6500,
+        freeOffensiveSlots: 1,
+        freeDefensiveSlots: 2,
+        maxOffensiveSlots: 5,
+        policyOrdinal: 0,
+        projectBits: 0,
+        researchBits: 0,
+        activeOrdinal: 2,
+      },
+      {
+        nationId: 202,
+        allianceId: 3,
+        cities: 12,
+        unitsByMilitaryUnitOrdinal: [9000, 850, 180, 17, 0, 1, 0, 7, 0],
+        unitCapsByMilitaryUnitOrdinal: [10000, 1000, 200, 20, 0, 5, 2, 60, 0],
+        unitsBoughtTodayByMilitaryUnitOrdinal: [40, 4, 2, 1, 0, 0, 0, 0, 0],
+        avgInfraCents: 244000,
+        beigeTurns: 0,
+        vmTurns: 0,
+        inactiveMinutes: 240,
+        activityBp: 4700,
+        freeOffensiveSlots: 1,
+        freeDefensiveSlots: 1,
+        maxOffensiveSlots: 5,
+        policyOrdinal: 4,
+        projectBits: 0,
+        researchBits: 0,
+        activeOrdinal: 2,
+      },
+    ],
+    existingWars: [],
+    legalEdges: [],
+    assignments: [
+      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, sourceOrdinal: 0 },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1 },
+    ],
+    warnings: [],
+    diagnostics: [],
+    objective: {
+      scoreMean: 12.5,
+      scoreP10: 8.1,
+      scoreP50: 12.0,
+      scoreP90: 16.0,
+      sampleCount: 1,
+    },
+    trace: {
+      initialFrame: {
+        currentTurn: 120,
+        nations: [
+          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, resources: [10] },
+        ],
+        wars: [
+          {
+            declarerNationId: 101,
+            targetNationId: 201,
+            warTypeOrdinal: 1,
+            startTurn: 120,
+            statusOrdinal: 0,
+            attackerMaps: 12,
+            defenderMaps: 12,
+            attackerResistance: 100,
+            defenderResistance: 100,
+            groundControlOwnerOrdinal: 0,
+            airSuperiorityOwnerOrdinal: 0,
+            blockadeOwnerOrdinal: 0,
+            attackerFortified: false,
+            defenderFortified: false,
+          },
+        ],
+      },
+      deltas: [
+        {
+          turn: 121,
+          nations: [
+            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, resources: [8] },
+          ],
+          wars: [
+            {
+              declarerNationId: 101,
+              targetNationId: 201,
+              warTypeOrdinal: 1,
+              startTurn: 120,
+              statusOrdinal: 0,
+              attackerMaps: 9,
+              defenderMaps: 12,
+              attackerResistance: 100,
+              defenderResistance: 92,
+              groundControlOwnerOrdinal: 1,
+              airSuperiorityOwnerOrdinal: 0,
+              blockadeOwnerOrdinal: 0,
+              attackerFortified: false,
+              defenderFortified: false,
+            },
+          ],
+          declaredWars: [],
+          concludedWars: [],
+        },
+      ],
+      warnings: [],
+    },
+  };
+}
+
+describe("buildBlitzPlanRequest", () => {
+  it("merges edits into full ordinal arrays and filters incomplete manual wars", () => {
+    const state = createInitialBlitzPlannerState();
+    state.previewResponse = createResponse();
+    state.nationEditsById[101] = {
+      nationId: 101,
+      forceActive: "TRUE",
+      policyOrdinal: "4",
+      avgInfraCents: "290000",
+      resetHour: "11",
+      unitCounts: { 0: "12345", 7: "14" },
+      unitsBoughtToday: { 2: "9" },
+    };
+    state.manualWars = [
+      { id: "1", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 2, userPinned: true },
+      { id: "2", declarerNationId: "", targetNationId: "202", warTypeOrdinal: 1, userPinned: true },
+    ];
+
+    const request = buildBlitzPlanRequest(state, "run");
+
+    expect(request.runAssignment).toBe(true);
+    expect(request.captureTrace).toBe(true);
+    expect(request.plannedWars).toEqual([
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
+    ]);
+    expect(request.edits).toEqual([
+      expect.objectContaining({
+        nationId: 101,
+        forceActive: true,
+        policyOrdinal: 4,
+        avgInfraCents: 290000,
+        resetHour: 11,
+      }),
+    ]);
+    expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[0]).toBe(12345);
+    expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[7]).toBe(14);
+    expect(request.edits[0]?.unitsBoughtTodayByMilitaryUnitOrdinal?.[2]).toBe(9);
+  });
+
+  it("clamps horizon turns to the backend-supported range", () => {
+    const state = createInitialBlitzPlannerState();
+
+    state.horizonTurns = "20";
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(12);
+
+    state.horizonTurns = "-1";
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(6);
+
+    state.horizonTurns = "1";
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(1);
+  });
+});
+
+describe("blitzPlannerReducer", () => {
+  it("tracks result mode transitions and clears targeted nation edits", () => {
+    const state = createInitialBlitzPlannerState();
+    const withEdit = blitzPlannerReducer(state, {
+      type: "set-nation-edit-field",
+      nationId: 101,
+      field: "forceActive",
+      value: "FALSE",
+    });
+    const withPreview = blitzPlannerReducer(withEdit, {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+    const switched = blitzPlannerReducer(withPreview, {
+      type: "set-active-result-mode",
+      value: "run",
+    });
+    const cleared = blitzPlannerReducer(switched, {
+      type: "clear-nation-edit",
+      nationId: 101,
+    });
+
+    expect(withEdit.nationEditsById[101]?.forceActive).toBe("FALSE");
+    expect(withPreview.activeResultMode).toBe("preview");
+    expect(withPreview.previewResponse?.currentTurn).toBe(120);
+    expect(switched.activeResultMode).toBe("run");
+    expect(cleared.nationEditsById[101]).toBeUndefined();
+  });
+});
+
+describe("legal manual war helpers", () => {
+  it("derives declarers and targets from legal preview edges only", () => {
+    const response = createResponse();
+    response.legalEdges = [
+      { declarerNationId: 101, targetNationId: 201, legal: true, blockedReasonOrdinals: [] },
+      { declarerNationId: 101, targetNationId: 202, legal: true, blockedReasonOrdinals: [] },
+      { declarerNationId: 102, targetNationId: 201, legal: false, blockedReasonOrdinals: [1] },
+      { declarerNationId: 102, targetNationId: 202, legal: true, blockedReasonOrdinals: [] },
+      { declarerNationId: 101, targetNationId: 201, legal: true, blockedReasonOrdinals: [] },
+    ];
+
+    expect(getLegalManualWarDeclarerIds(response.legalEdges)).toEqual([101, 102]);
+    expect(getLegalManualWarTargetIds(response.legalEdges, "101")).toEqual([201, 202]);
+    expect(getLegalManualWarTargetIds(response.legalEdges, 102)).toEqual([202]);
+    expect(getLegalManualWarTargetIds(response.legalEdges, "")).toEqual([]);
+  });
+});
+
+describe("buildBlitzSheetTsv", () => {
+  it("emits defender-row output with sorted defenders and attacker cells", () => {
+    const response = createResponse();
+    const lookup = new Map([
+      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "1800", inactiveText: "1h", loginChanceText: "0.61", weeklyActivityText: "0.72" }],
+      [102, { nationId: 102, nationName: "Bravo", allianceId: 1, allianceName: "A1", scoreText: "1700", inactiveText: "2h", loginChanceText: "0.58", weeklyActivityText: "0.69" }],
+      [201, { nationId: 201, nationName: "Target One", allianceId: 2, allianceName: "Enemy A", scoreText: "1900", inactiveText: "45m", loginChanceText: "0.65", weeklyActivityText: "0.74" }],
+      [202, { nationId: 202, nationName: "Target Two", allianceId: 3, allianceName: "Enemy B", scoreText: "1500", inactiveText: "4h", loginChanceText: "0.47", weeklyActivityText: "0.51" }],
+    ]);
+
+    const tsv = buildBlitzSheetTsv(response, lookup);
+    const rows = tsv.split("\n");
+
+    expect(rows[0]).toBe("alliance\tnation\tcities\tinfra\tsoldiers\ttanks\tplanes\tships\tspies\tscore\tbeige\tinactive\tlogin_chance\tweekly_activity\tatt1\tatt2\tatt3");
+    expect(rows[1]).toContain("Target One");
+    expect(rows[1]).toContain("Bravo");
+    expect(rows[1]).toContain("Alpha");
+    expect(rows[1]).toContain("|type:Attrition");
+    expect(rows[2]).toContain("Target Two");
+  });
+
+  it("escapes formulas, preserves empty attacker cells, and caps each defender at three attackers", () => {
+    const response = createResponse();
+    response.nations.push({
+      ...response.nations[0]!,
+      nationId: 103,
+      cities: 15,
+    });
+    response.nations.push({
+      ...response.nations[0]!,
+      nationId: 104,
+      cities: 13,
+    });
+    response.assignments = [
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 103, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 104, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1 },
+    ];
+    const lookup = new Map([
+      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "1800", inactiveText: "1h", loginChanceText: "0.61", weeklyActivityText: "0.72" }],
+      [102, { nationId: 102, nationName: "Bravo", allianceId: 1, allianceName: "A1", scoreText: "1700", inactiveText: "2h", loginChanceText: "0.58", weeklyActivityText: "0.69" }],
+      [103, { nationId: 103, nationName: "Quote \"Name\"", allianceId: 1, allianceName: "A1", scoreText: "1650", inactiveText: "3h", loginChanceText: "0.57", weeklyActivityText: "0.68" }],
+      [104, { nationId: 104, nationName: "Fourth", allianceId: 1, allianceName: "A1", scoreText: "1600", inactiveText: "4h", loginChanceText: "0.56", weeklyActivityText: "0.67" }],
+      [201, { nationId: 201, nationName: "Target \"One\"", allianceId: 2, allianceName: "Enemy \"A\"", scoreText: "1900", inactiveText: "45m", loginChanceText: "0.65", weeklyActivityText: "0.74" }],
+      [202, { nationId: 202, nationName: "Target Two", allianceId: 3, allianceName: "Enemy B", scoreText: "1500", inactiveText: "4h", loginChanceText: "0.47", weeklyActivityText: "0.51" }],
+    ]);
+
+    const rows = buildBlitzSheetTsv(response, lookup).split("\n");
+    const firstDefenderCells = rows[1]!.split("\t");
+    const secondDefenderCells = rows[2]!.split("\t");
+
+    expect(firstDefenderCells[0]).toContain('Enemy ""A""');
+    expect(firstDefenderCells[1]).toContain('Target ""One""');
+    expect(firstDefenderCells.slice(14)).toHaveLength(3);
+    expect(firstDefenderCells[15]).toContain('Quote ""Name""');
+    expect(firstDefenderCells.join("\t")).not.toContain("Fourth");
+    expect(secondDefenderCells.slice(14)).toEqual([
+      '=HYPERLINK("https://politicsandwar.com/nation/id=101","Alpha")',
+      "",
+      "",
+    ]);
+  });
+});
+
+describe("buildReplayFrameViews", () => {
+  it("expands cumulative replay frames from the changed-only delta stream", () => {
+    const response = createResponse();
+    const frames = buildReplayFrameViews(response.trace);
+
+    expect(frames).toHaveLength(2);
+    expect(frames[0]?.currentTurn).toBe(120);
+    expect(frames[1]?.currentTurn).toBe(121);
+    expect(frames[1]?.nations[0]?.unitsByMilitaryUnitOrdinal[0]).toBe(9800);
+    expect(frames[1]?.wars[0]?.defenderResistance).toBe(92);
+  });
+});

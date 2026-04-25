@@ -714,6 +714,7 @@ export function DataTable({
 
   const expandedRowIds = controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerState?.expandedRowIds ?? []);
   const expandedRowIdsKey = useMemo(() => expandedRowIds.join("\u0000"), [expandedRowIds]);
+  const expandedRowIdSet = useMemo(() => new Set<TableRowId>(expandedRowIds), [expandedRowIds]);
 
   useEffect(() => {
     if (!rowDetailsEnabled || !pageQueryState) {
@@ -1025,11 +1026,11 @@ export function DataTable({
             <button
               type="button"
               className="flex h-5 w-5 items-center justify-center rounded border border-border bg-background text-[10px] font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              aria-expanded={expandedRowIds.includes(row.id)}
-              aria-label={`${expandedRowIds.includes(row.id) ? "Hide" : "Show"} details for ${row.id}`}
+              aria-expanded={expandedRowIdSet.has(row.id)}
+              aria-label={`${expandedRowIdSet.has(row.id) ? "Hide" : "Show"} details for ${row.id}`}
               onClick={() => handleRowDetailsToggle(row.id)}
             >
-              {expandedRowIds.includes(row.id) ? "-" : "+"}
+              {expandedRowIdSet.has(row.id) ? "-" : "+"}
             </button>
           </td>
         ) : null}
@@ -1066,10 +1067,10 @@ export function DataTable({
         ) : null}
       </>
     );
-  }, [defaultIndexColumnWidth, expandedRowIds, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
+  }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
 
   const renderExpandedRow = useCallback((row: TablePageRow, absoluteIndex: number) => {
-    if (!rowDetailsEnabled || !renderRowDetails || !expandedRowIds.includes(row.id)) {
+    if (!rowDetailsEnabled || !renderRowDetails || !expandedRowIdSet.has(row.id)) {
       return null;
     }
 
@@ -1096,7 +1097,7 @@ export function DataTable({
         </td>
       </tr>
     );
-  }, [expandedRowIds, hiddenColumnsInfo, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
+  }, [expandedRowIdSet, hiddenColumnsInfo, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
 
   const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
   const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !hasResolvedQuery);

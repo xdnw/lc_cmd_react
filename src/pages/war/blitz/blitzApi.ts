@@ -416,6 +416,43 @@ export function createBlitzExistingWarsArgs(attackers: string, defenders: string
   };
 }
 
+function uniqueNationRows(rows: readonly BlitzNationRow[]): BlitzNationRow[] {
+  const byNationId = new Map<number, BlitzNationRow>();
+  rows.forEach((row) => {
+    if (!byNationId.has(row.nationId)) {
+      byNationId.set(row.nationId, row);
+    }
+  });
+
+  return Array.from(byNationId.values()).sort((left, right) => left.nationId - right.nationId);
+}
+
+export function createBlitzInitialTableResponse(options: {
+  attackerRows: readonly BlitzNationRow[];
+  defenderRows: readonly BlitzNationRow[];
+  existingWars: readonly BlitzExistingWar[];
+  horizonTurns: number;
+}): BlitzPlanResponse {
+  const attackerRows = uniqueNationRows(options.attackerRows);
+  const defenderRows = uniqueNationRows(options.defenderRows);
+  const nations = uniqueNationRows([...attackerRows, ...defenderRows]);
+
+  return {
+    currentTurn: 0,
+    horizonTurns: options.horizonTurns,
+    attackerNationIds: attackerRows.map((nation) => nation.nationId),
+    defenderNationIds: defenderRows.map((nation) => nation.nationId),
+    nations,
+    existingWars: [...options.existingWars],
+    legalEdges: [],
+    assignments: [],
+    warnings: [],
+    diagnostics: [],
+    objective: null,
+    trace: null,
+  };
+}
+
 export function parseBlitzNationLookupTable(table?: WebTable | null): Map<number, BlitzNationLookupRow> {
   const rows = Array.isArray(table?.cells) ? table.cells.slice(1) : [];
   const lookup = new Map<number, BlitzNationLookupRow>();

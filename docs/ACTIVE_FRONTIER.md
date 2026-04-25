@@ -10,11 +10,11 @@
   an `Include existing wars` bootstrap toggle, and a single `Build tables`
   action inside a collapsible Stage 1 section. Building tables collapses that
   section, but it remains user-expandable.
-- `Build tables` now calls the typed `blitzPlan` preview contract instead of
-  stitching a partial preview together from two raw nation tables. Population
-  overlap, active-war inclusion, legal declaration edges, warnings, and full
-  nation row membership all come from the backend preview response.
-- `blitzplan` is only called after tables exist, through `Run planner`.
+- `Build tables` now resolves attacker and defender populations through the
+  shared `table` endpoint and active-war context through the shared
+  `warsBetween` webtable endpoint. It rejects attacker/defender overlap before
+  populating either table.
+- `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
 - Planner assignments, existing-war counts, selected-row manual declarations,
@@ -33,16 +33,17 @@
   reset controls.
 - Manual declarations are checkbox-driven from selected attacker/defender rows.
   The direction selector chooses offensive or defensive declaration direction,
-  and Declare rejects missing preview legality, illegal pairs, and duplicate
+  and Declare rejects empty side selection, self/active-war pairs, and duplicate
   manual assignments through the modal dialog before adding any drafts.
 - Compact nation tables expose only nation, cities, average infra, soldier %,
   tank %, aircraft %, missiles|nukes, and off|def slot columns. Unit percentage
   cells are badge-styled, edited infra and military cells show an asterisk, and
   row styling encodes activity plus a left strength marker. Nation-link hover
-  text includes current fighting/assigned nations and legal in-range opponents.
+  text includes current fighting/assigned nations and planner-provided legal
+  opponents when a run response supplies them.
 - Shared table row details are controlled by the page, so the blitz page can
-  expand/collapse all rows without duplicating table state, and expanded tables
-  keep the same virtual viewport behavior.
+  expand/collapse all rows without duplicating table state. Shared expanded-row
+  rendering now uses set membership for row checks.
 - Trace capture is opt-in after tables exist; trace navigation appears only
   after the planner returns trace frames.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when

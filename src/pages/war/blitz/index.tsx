@@ -25,9 +25,15 @@ import {
   BLITZ_SIDE_MODE_LABELS,
   EDITABLE_MILITARY_UNIT_ORDINALS,
   MILITARY_UNIT_LABELS,
+  WARS_BETWEEN,
   WAR_POLICY_LABELS,
+  createBlitzExistingWarsArgs,
+  createBlitzInitialNationTableArgs,
+  createBlitzInitialTableResponse,
   createBlitzNationLookupArgs,
   labelFromOrdinal,
+  parseBlitzExistingWarsTable,
+  parseBlitzInitialNationTable,
   parseBlitzNationLookupTable,
   type BlitzAssignedWar,
   type BlitzExistingWar,
@@ -649,6 +655,42 @@ function parseNationIdTable(table: { cells?: unknown[][] } | null | undefined): 
   });
 }
 
+function mergeLookupMaps(...maps: readonly Map<number, BlitzNationLookupRow>[]): Map<number, BlitzNationLookupRow> {
+  const merged = new Map<number, BlitzNationLookupRow>();
+  maps.forEach((map) => {
+    map.forEach((value, key) => {
+      merged.set(key, value);
+    });
+  });
+  return merged;
+}
+
+function findNationOverlap(left: readonly BlitzNationRow[], right: readonly BlitzNationRow[]): number[] {
+  const rightIds = new Set(right.map((nation) => nation.nationId));
+  return Array.from(new Set(left
+    .map((nation) => nation.nationId)
+    .filter((nationId) => rightIds.has(nationId))))
+    .sort((a, b) => a - b);
+}
+
+function formatOverlapError(overlapIds: readonly number[], lookupByNationId: Map<number, BlitzNationLookupRow>): string {
+  const sample = overlapIds
+    .slice(0, 12)
+    .map((nationId) => formatNationLabel(nationId, lookupByNationId))
+    .join(", ");
+  const suffix = overlapIds.length > 12 ? ` and ${overlapIds.length - 12} more` : "";
+  return `Attacker and defender populations cannot overlap. Remove: ${sample}${suffix}`;
+}
+
+function parseHorizonTurns(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return 6;
+  }
+
+  return Math.min(12, Math.trunc(parsed));
+}
+
 function selectedSideIds(selectedNationIds: ReadonlySet<number>, rows: readonly BlitzNationRow[]): number[] {
   return rows.map((row) => row.nationId).filter((nationId) => selectedNationIds.has(nationId));
 }
@@ -683,7 +725,6 @@ export default function BlitzPlannerPage() {
   const doubleBreakdown = useMemo(() => getTypeBreakdown(CM, "double"), []);
   const warPolicyBreakdown = useMemo(() => getTypeBreakdown(CM, "WarPolicy"), []);
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
-  const previewRequestJson = useMemo(() => JSON.stringify(buildBlitzPlanRequest(state, "preview")), [state]);
   const runRequestJson = useMemo(() => JSON.stringify(buildBlitzPlanRequest(state, "run")), [state]);
   const lookupArgs = useMemo(() => createBlitzNationLookupArgs(activeResponse?.nations.map((nation) => nation.nationId)), [activeResponse]);
   const lookupKey = lookupArgs ? `${lookupArgs.selection_str}|${lookupArgs.columns.join("|")}` : "";
@@ -762,25 +803,53 @@ export default function BlitzPlannerPage() {
     setRequestStatus("loading-tables");
     setRequestError(null);
     try {
-      const result = await queryClient.fetchQuery(bulkQueryOptions(BLITZPLAN.endpoint, { request: previewRequestJson }, undefined, 30, 10));
-      if (!result.data) {
-        throw new Error("Planner preview returned no data");
+      const [attackerResult, defenderResult, warsResult] = await Promise.all([
+        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(state.attackers), undefined, 30, 10)),
+        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(state.defenders), undefined, 30, 10)),
+        state.includeExistingWars
+          ? queryClient.fetchQuery(bulkQueryOptions(WARS_BETWEEN.endpoint, createBlitzExistingWarsArgs(state.attackers, state.defenders), undefined, 30, 10))
+          : Promise.resolve(null),
+      ]);
+      const attackers = parseBlitzInitialNationTable(attackerResult.data);
+      const defenders = parseBlitzInitialNationTable(defenderResult.data);
+      const lookup = mergeLookupMaps(attackers.lookupByNationId, defenders.lookupByNationId);
+      const overlapIds = findNationOverlap(attackers.rows, defenders.rows);
+
+      if (attackers.rows.length === 0) {
+        throw new Error("Attacker selection returned no nations.");
+      }
+      if (defenders.rows.length === 0) {
+        throw new Error("Defender selection returned no nations.");
+      }
+      if (overlapIds.length > 0) {
+        throw new Error(formatOverlapError(overlapIds, lookup));
       }
 
+      const existingWars = state.includeExistingWars ? parseBlitzExistingWarsTable(warsResult?.data) : [];
+      const response = createBlitzInitialTableResponse({
+        attackerRows: attackers.rows,
+        defenderRows: defenders.rows,
+        existingWars,
+        horizonTurns: parseHorizonTurns(state.horizonTurns),
+      });
+
+      setLookupByNationId(lookup);
+      setLookupStatus("ready");
+      setLookupError(null);
       setTraceFrameIndex(0);
       setExpandedNationIds([]);
       setInitialStageOpen(false);
       dispatch({
         type: "apply-response",
         mode: "preview",
-        response: result.data,
+        response,
       });
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : String(error));
     } finally {
       setRequestStatus("idle");
     }
-  }, [previewRequestJson, queryClient]);
+  }, [queryClient, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);
@@ -912,24 +981,20 @@ export default function BlitzPlannerPage() {
 
     const declarerIds = manualWarDirection === "offensive" ? selectedAttackers : selectedDefenders;
     const targetIds = manualWarDirection === "offensive" ? selectedDefenders : selectedAttackers;
-    const legalEdgeKeys = new Set((activeResponse?.legalEdges ?? [])
-      .filter((edge) => edge.legal)
-      .map((edge) => `${edge.declarerNationId}:${edge.targetNationId}`));
     const drafts: Partial<Omit<BlitzManualWarDraft, "id">>[] = [];
     const invalidPairs: string[] = [];
     const duplicatePairs: string[] = [];
     const existingWarKeys = new Set(state.manualWars
       .map((war) => `${Number(war.declarerNationId)}:${Number(war.targetNationId)}`));
-
-    if (legalEdgeKeys.size === 0) {
-      showDialog("Invalid Declaration", "Build tables again so the planner can load the legal declaration graph.");
-      return;
-    }
+    const activeWarPairKeys = new Set((activeResponse?.existingWars ?? []).flatMap((war) => [
+      `${war.attackerNationId}:${war.defenderNationId}`,
+      `${war.defenderNationId}:${war.attackerNationId}`,
+    ]));
 
     declarerIds.forEach((declarerNationId) => {
       targetIds.forEach((targetNationId) => {
         const key = `${declarerNationId}:${targetNationId}`;
-        if (!legalEdgeKeys.has(key)) {
+        if (declarerNationId === targetNationId || activeWarPairKeys.has(key)) {
           invalidPairs.push(`${formatNationLabel(declarerNationId, lookupByNationId)} -> ${formatNationLabel(targetNationId, lookupByNationId)}`);
           return;
         }
@@ -957,7 +1022,7 @@ export default function BlitzPlannerPage() {
     }
 
     drafts.forEach(addManualWar);
-  }, [activeResponse?.legalEdges, addManualWar, lookupByNationId, manualWarDirection, selectedAttackers, selectedDefenders, showDialog, state.manualWars]);
+  }, [activeResponse?.existingWars, addManualWar, lookupByNationId, manualWarDirection, selectedAttackers, selectedDefenders, showDialog, state.manualWars]);
 
   return (
     <div className="mx-auto flex w-full max-w-[96rem] flex-col gap-3 px-3 pb-6 pt-3 sm:px-4">

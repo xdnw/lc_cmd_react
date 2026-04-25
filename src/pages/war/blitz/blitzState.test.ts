@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createBlitzInitialTableResponse,
   parseBlitzExistingWarsTable,
   parseBlitzInitialNationTable,
   type BlitzPlanResponse,
@@ -299,6 +300,35 @@ describe("initial webtable parsing", () => {
       defenderResistance: 100,
       turnsLeft: 54,
     }]);
+  });
+
+  it("creates the initial table response without planner preview fields", () => {
+    const base = createResponse();
+    const response = createBlitzInitialTableResponse({
+      attackerRows: [base.nations[0]!, base.nations[0]!, base.nations[1]!],
+      defenderRows: [base.nations[2]!],
+      existingWars: [{
+        warId: 501,
+        attackerNationId: 101,
+        defenderNationId: 201,
+        warTypeOrdinal: 1,
+        warStatusOrdinal: 0,
+        attackerMap: 0,
+        defenderMap: 0,
+        attackerResistance: 100,
+        defenderResistance: 100,
+        turnsLeft: 54,
+      }],
+      horizonTurns: 6,
+    });
+
+    expect(response.attackerNationIds).toEqual([101, 102]);
+    expect(response.defenderNationIds).toEqual([201]);
+    expect(response.nations.map((nation) => nation.nationId)).toEqual([101, 102, 201]);
+    expect(response.existingWars).toHaveLength(1);
+    expect(response.legalEdges).toEqual([]);
+    expect(response.assignments).toEqual([]);
+    expect(response.objective).toBeNull();
   });
 });
 

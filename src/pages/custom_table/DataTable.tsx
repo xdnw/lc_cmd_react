@@ -537,7 +537,7 @@ export function DataTable({
         : initializeTableController(nextBootstrap, {
           sort: requestedSort,
           pageSize: "all",
-          expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : [],
+          expandedRowIds: [],
           viewport: INITIAL_VIEWPORT,
         }));
     }).catch(() => {
@@ -551,7 +551,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [controlledExpandedRowIds, model.provider, requestedSort]);
+  }, [model.provider, requestedSort]);
 
   useEffect(() => {
     if (!bootstrap) {

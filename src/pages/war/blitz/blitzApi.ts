@@ -44,6 +44,7 @@ export interface BlitzPlanRequest {
 export interface BlitzNationRow {
   nationId: number;
   allianceId: number;
+  score: number;
   cities: number;
   unitsByMilitaryUnitOrdinal: number[];
   unitCapsByMilitaryUnitOrdinal: number[];
@@ -217,6 +218,11 @@ export type BlitzWarsBetweenEndpointArgs = {
   columns?: string[] | string;
 };
 
+export type BlitzWarsInvolvingEndpointArgs = {
+  nations?: string;
+  columns?: string[] | string;
+};
+
 export const WARS_BETWEEN: CommonEndpoint<WebTable, BlitzWarsBetweenEndpointArgs, BlitzWarsBetweenEndpointArgs> = {
   endpoint: new ApiEndpoint<WebTable>(
     "warsbetween",
@@ -244,6 +250,31 @@ export const WARS_BETWEEN: CommonEndpoint<WebTable, BlitzWarsBetweenEndpointArgs
     "SessionStorage",
     "WebTable",
     "Render active wars between two selected nation populations as a WebTable",
+    false,
+  ),
+};
+
+export const WARS_INVOLVING: CommonEndpoint<WebTable, BlitzWarsInvolvingEndpointArgs, BlitzWarsInvolvingEndpointArgs> = {
+  endpoint: new ApiEndpoint<WebTable>(
+    "warsinvolving",
+    "warsInvolving",
+    {
+      nations: {
+        name: "nations",
+        optional: true,
+        type: "Set<DBNation>",
+        def: "*",
+      },
+      columns: {
+        name: "columns",
+        type: "List<String>[TextArea]",
+      },
+    },
+    (data: unknown) => data as WebTable,
+    30,
+    "SessionStorage",
+    "WebTable",
+    "Render active wars involving selected nations as a WebTable",
     false,
   ),
 };
@@ -331,11 +362,12 @@ export const WAR_POLICY_LABELS = ["Attrition", "Turtle", "Blitzkrieg", "Fortress
 export const WAR_STATUS_LABELS = ["Active", "Defender Victory", "Attacker Victory", "Peace", "Defender Offered Peace", "Attacker Offered Peace", "Expired"] as const;
 export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", "Auto"] as const;
 export const MILITARY_UNIT_LABELS = ["Soldiers", "Tanks", "Planes", "Ships", "Money", "Missiles", "Nukes", "Spies", "Infra"] as const;
-export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3, 7, 5, 6] as const;
+export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
 
 const WAR_POLICY_ORDINAL_BY_LABEL = new Map(WAR_POLICY_LABELS.map((label, index) => [label.toLowerCase(), index]));
 const WAR_TYPE_ORDINAL_BY_LABEL = new Map(WAR_TYPE_LABELS.map((label, index) => [label.toLowerCase(), index]));
 const WAR_STATUS_ORDINAL_BY_LABEL = new Map(WAR_STATUS_LABELS.map((label, index) => [label.toLowerCase(), index]));
+const DEFENSIVE_SLOT_CAP = 3;
 
 function toPositiveInt(value: unknown): number | null {
   const parsed = toNumber(value);
@@ -422,6 +454,34 @@ export function createBlitzExistingWarsArgs(attackers: string, defenders: string
   };
 }
 
+function wrapNationSelector(selector: string): string {
+  const trimmed = selector.trim();
+  if (!trimmed) {
+    return "*";
+  }
+
+  return trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed : `(${trimmed})`;
+}
+
+export function createBlitzExistingWarsInvolvingArgs(attackers: string, defenders: string): BlitzWarsInvolvingEndpointArgs {
+  return {
+    nations: `${wrapNationSelector(attackers)},${wrapNationSelector(defenders)}`,
+    columns: [...BLITZ_EXISTING_WAR_COLUMNS],
+  };
+}
+
+function normalizeExistingWarSlots(row: BlitzNationRow, includeExistingWars: boolean): BlitzNationRow {
+  if (includeExistingWars) {
+    return row;
+  }
+
+  return {
+    ...row,
+    freeOffensiveSlots: row.maxOffensiveSlots,
+    freeDefensiveSlots: DEFENSIVE_SLOT_CAP,
+  };
+}
+
 function uniqueNationRows(rows: readonly BlitzNationRow[]): BlitzNationRow[] {
   const byNationId = new Map<number, BlitzNationRow>();
   rows.forEach((row) => {
@@ -437,10 +497,12 @@ export function createBlitzInitialTableResponse(options: {
   attackerRows: readonly BlitzNationRow[];
   defenderRows: readonly BlitzNationRow[];
   existingWars: readonly BlitzExistingWar[];
+  includeExistingWars?: boolean;
   horizonTurns: number;
 }): BlitzPlanResponse {
-  const attackerRows = uniqueNationRows(options.attackerRows);
-  const defenderRows = uniqueNationRows(options.defenderRows);
+  const includeExistingWars = options.includeExistingWars !== false;
+  const attackerRows = uniqueNationRows(options.attackerRows).map((row) => normalizeExistingWarSlots(row, includeExistingWars));
+  const defenderRows = uniqueNationRows(options.defenderRows).map((row) => normalizeExistingWarSlots(row, includeExistingWars));
   const nations = uniqueNationRows([...attackerRows, ...defenderRows]);
 
   return {
@@ -449,7 +511,7 @@ export function createBlitzInitialTableResponse(options: {
     attackerNationIds: attackerRows.map((nation) => nation.nationId),
     defenderNationIds: defenderRows.map((nation) => nation.nationId),
     nations,
-    existingWars: [...options.existingWars],
+    existingWars: includeExistingWars ? [...options.existingWars] : [],
     legalEdges: [],
     assignments: [],
     warnings: [],
@@ -569,6 +631,7 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
     nationRows.push({
       nationId: lookup.nationId,
       allianceId: lookup.allianceId,
+      score: toNumber(row[37]),
       cities: toInt(row[4]),
       unitsByMilitaryUnitOrdinal: unitArrayFromRow(row, 6),
       unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 23),

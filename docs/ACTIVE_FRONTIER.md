@@ -8,29 +8,38 @@
 
 - `/war/blitz` starts with attacker and defender `ArgInput` nation selectors,
   an `Include existing wars` bootstrap toggle, and a single `Build tables`
-  action inside a collapsible Stage 1 section. Building tables collapses that
-  section, but it remains user-expandable.
+  action inside a collapsible Stage 1 section. Stage 1 attacker/defender
+  selectors now initialize from and persist to hash-route `?attackers=&defenders=`
+  via React Router search params, so query state stays after `/war/blitz` instead
+  of being written before the hash route. Building tables collapses that section,
+  but it remains user-expandable.
 - `Build tables` now resolves attacker and defender populations through the
   shared `table` endpoint and active-war context through the shared
-  `warsBetween` webtable endpoint. It rejects attacker/defender overlap before
-  populating either table.
+  `warsInvolving` webtable endpoint for all selected nations. It rejects
+  attacker/defender overlap before populating either table. When `Include
+  existing wars` is unchecked, the initial response clears existing-war facts and
+  resets free slots to max offensive / 3 defensive instead of inheriting live
+  war usage from the DBNation table; the page still keeps opportunistic hidden
+  active-war pair facts for same-opponent validation when the lookup succeeds.
 - `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
 - Planner assignments, existing-war counts, selected-row manual declarations,
   bulk overrides, and trace state all operate on those same two tables from one
-  post-build control surface. The existing-war toggle is not duplicated in that
-  surface because changing it requires rebuilding the preview rows.
+  post-build control surface. The control surface is organized as full-width
+  operator bands rather than side-by-side cards, with distinct visual priority
+  for row selection, overrides, run settings, and declarations.
 - Dismissing existing active wars records their war ids in the next planner
   request as excluded-war context, so the backend filters those active pairs
   out of both displayed `existingWars` and legality blocking.
 - The row matcher is now a `Set<DBNation>` `ArgInput` and resolves selected ids
   through the shared `table` endpoint before checking table row checkboxes.
 - Row details are context-only and compact: activity/policy/infra/reset state,
-  projects, research levels, derived unit counts, buys used, existing wars,
-  planner assignments, and removable war facts while the trace is still at its
-  initial frame. The expander no longer re-states the nation header or wraps
-  those facts in card sections.
+  military-relevant project acronyms, research levels, combined buy/unit chips,
+  and one directed war-fact row covering existing wars, planner assignments, and
+  manual assignments. Existing/manual/planner facts use different styling and
+  can be removed while the trace is still at its initial frame. Existing war
+  labels include outside opponents loaded through the shared lookup path.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
   `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
@@ -39,18 +48,31 @@
   buy arrays in reducer state before requests are built.
 - Manual declarations are checkbox-driven from selected attacker/defender rows.
   The Declare action is a dropdown button with offensive/defensive directions,
-  and it rejects empty side selection, self/active-war pairs, and duplicate
-  manual assignments through the modal dialog before adding any drafts.
+  batches accepted drafts through one reducer action, and rejects all invalid
+  pairs before mutating drafts. Errors name the specific pair and reason: empty
+  side selection, self/active-war pairs, duplicate or reciprocal draft pairs,
+  the exact nation missing an offensive/defensive slot, planner-blocked edges
+  when a legal-edge graph exists, and score-range misses using the backend war
+  range constants (`0.75` to `2.5`). Backend legal edges now keep same-opponent
+  active/recent lockout separate from existing-war slot/display mode, so
+  `includeExistingWars=false` does not make impossible same-pair declarations
+  legal during planner runs.
 - Compact nation tables still expose only nation, cities, average infra,
   soldier %, tank %, aircraft %, ship %, missiles|nukes, and off|def slot
-  columns. Unit percentage cells are badge-styled, edited values show
-  asterisks, and the row background now renders as a full-row militarization
-  progress bar instead of per-cell activity/strength chrome. Hovering a row now
-  dims unrelated rows and uses distinct left-border treatments for offensive
-  fighting, defensive fighting, both-range, offensive-range, and
-  defensive-range rows while keeping matched rows opaque.
+  columns. The off|def column now subtracts visible planner/manual draft slot
+  usage from the live free-slot values. Unit percentage cells are badge-styled,
+  edited values show asterisks, missile/nuke detail chips omit uncapped unit
+  caps, and the row background renders as a full-row militarization progress bar.
+  Hovering a row dims unrelated rows and uses
+  distinct left-border treatments for offensive fighting, defensive fighting,
+  both fighting, both-range, offensive-range, and defensive-range rows while
+  keeping matched rows opaque. Hover detection is section-level pointer tracking
+  so leaving rows or expanded details clears stale hover state; one compact legend
+  documents the left-border meanings.
 - Shared table row details are controlled by the page, so the blitz page can
-  expand/collapse all rows without duplicating table state. The shared table
+  expand/collapse all rows without duplicating table state. Expansion state no
+  longer participates in shared table bootstrap, so expanding/collapsing rows
+  does not briefly reset both tables to their loading state. The shared table
   keeps virtualized viewport queries when row details are enabled, avoiding the
   old full-table render cost while still loading details on demand.
 - Trace capture is opt-in after tables exist; trace navigation appears only
@@ -74,6 +96,8 @@
 
 - `runTests: src/pages/war/blitz/blitzState.test.ts`
 - `runTests: src/pages/custom_table/DataTable.test.tsx`
+- `npm run typecheck`
+- `H:\Github\locutus3> .\gradlew.bat compileJava`
 
 ## Blockers
 

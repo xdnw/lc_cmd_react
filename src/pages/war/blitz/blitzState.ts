@@ -1,3 +1,5 @@
+import { parseSearchParamStringRecord, writeSearchParamStringRecord, type SearchParamStringSpec } from "@/lib/searchParams";
+
 import {
   EDITABLE_MILITARY_UNIT_ORDINALS,
   WAR_TYPE_LABELS,
@@ -28,6 +30,16 @@ export type BlitzPlannerFieldState = {
   includeExistingWars: boolean;
   assume5553Buildings: boolean;
   captureTrace: boolean;
+};
+
+export type BlitzPlannerSearchParamState = {
+  attackers?: string;
+  defenders?: string;
+};
+
+const BLITZ_PLANNER_SEARCH_PARAM_SPEC: SearchParamStringSpec<BlitzPlannerSearchParamState> = {
+  attackers: {},
+  defenders: {},
 };
 
 export type BlitzNationEditDraft = {
@@ -79,6 +91,7 @@ export type BlitzPlannerAction =
   | { type: "back-to-draft" }
   | { type: "keep-run-assignments" }
   | { type: "add-manual-war"; draft?: Partial<Omit<BlitzManualWarDraft, "id">> }
+  | { type: "add-manual-wars"; drafts: readonly Partial<Omit<BlitzManualWarDraft, "id">>[] }
   | { type: "remove-manual-war"; id: string }
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
@@ -221,6 +234,17 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
   };
 }
 
+export function parseBlitzPlannerSearchParamState(searchParams: URLSearchParams): BlitzPlannerSearchParamState {
+  return parseSearchParamStringRecord(searchParams, BLITZ_PLANNER_SEARCH_PARAM_SPEC);
+}
+
+export function writeBlitzPlannerSearchParamState(
+  searchParams: URLSearchParams,
+  values: BlitzPlannerSearchParamState,
+): URLSearchParams {
+  return writeSearchParamStringRecord(searchParams, values, BLITZ_PLANNER_SEARCH_PARAM_SPEC);
+}
+
 export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlannerAction): BlitzPlannerState {
   switch (action.type) {
     case "set-text-field":
@@ -269,6 +293,15 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       return {
         ...state,
         manualWars: [...state.manualWars, createManualWarDraft(action.draft)],
+      };
+    case "add-manual-wars":
+      if (action.drafts.length === 0) {
+        return state;
+      }
+
+      return {
+        ...state,
+        manualWars: [...state.manualWars, ...action.drafts.map((draft) => createManualWarDraft(draft))],
       };
     case "remove-manual-war":
       return {

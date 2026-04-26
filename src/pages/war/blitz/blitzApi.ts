@@ -384,11 +384,33 @@ function toNumber(value: unknown): number {
   }
 
   if (typeof value === "string") {
-    const parsed = Number(value.replace(/,/g, "").trim());
+    const trimmed = value.trim();
+    const direct = Number(trimmed.replace(/,/g, ""));
+    if (Number.isFinite(direct)) {
+      return direct;
+    }
+
+    const numericText = trimmed.match(/-?\d[\d,]*(?:\.\d+)?/)?.[0] ?? "";
+    const parsed = Number(numericText.replace(/,/g, ""));
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
   return 0;
+}
+
+function toBasisPoints(value: unknown): number {
+  const numeric = toNumber(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return 0;
+  }
+
+  if (numeric <= 1) {
+    return Math.round(numeric * 10_000);
+  }
+  if (numeric <= 100) {
+    return Math.round(numeric * 100);
+  }
+  return Math.round(numeric);
 }
 
 function toInt(value: unknown): number {
@@ -645,7 +667,7 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
       beigeTurns: toInt(row[13]),
       vmTurns: toInt(row[14]),
       inactiveMinutes: toInt(row[15]),
-      activityBp: Math.round(toNumber(row[40]) * 100),
+      activityBp: toBasisPoints(row[40]),
       freeOffensiveSlots: Math.max(0, toInt(row[18]) - toInt(row[17])),
       freeDefensiveSlots: Math.max(0, 3 - toInt(row[19])),
       maxOffensiveSlots: toInt(row[18]),

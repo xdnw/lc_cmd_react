@@ -720,9 +720,27 @@ export function DataTable({
     });
   }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState]);
 
-  const expandedRowIds = controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerState?.expandedRowIds ?? []);
+  const controllerExpandedRowIds = controllerState?.expandedRowIds;
+  const expandedRowIds = useMemo(
+    () => controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerExpandedRowIds ?? []),
+    [controlledExpandedRowIdsKey, controllerExpandedRowIds],
+  );
   const expandedRowIdsKey = useMemo(() => expandedRowIds.join("\u0000"), [expandedRowIds]);
   const expandedRowIdSet = useMemo(() => new Set<TableRowId>(expandedRowIds), [expandedRowIds]);
+  const loadedExpandedRowIds = useMemo(() => {
+    if (!rowDetailsEnabled || expandedRowIds.length === 0) {
+      return [];
+    }
+
+    const loadedIds = new Set<TableRowId>();
+    loadedRowsByIndex.forEach((row) => {
+      if (expandedRowIdSet.has(row.id)) {
+        loadedIds.add(row.id);
+      }
+    });
+    return expandedRowIds.filter((rowId) => loadedIds.has(rowId));
+  }, [expandedRowIdSet, expandedRowIds, expandedRowIdsKey, loadedRowsByIndex, rowDetailsEnabled]);
+  const loadedExpandedRowIdsKey = useMemo(() => loadedExpandedRowIds.join("\u0000"), [loadedExpandedRowIds]);
 
   useEffect(() => {
     if (!rowDetailsEnabled || !pageQueryState) {
@@ -732,7 +750,7 @@ export function DataTable({
     let cancelled = false;
     const scopeKey = rowCacheScopeKey;
 
-    expandedRowIds.forEach((rowId) => {
+    loadedExpandedRowIds.forEach((rowId) => {
       const existing = rowDetailsByIdRef.current.get(rowId);
       if (existing?.scopeKey === scopeKey && existing.status !== "error") {
         return;
@@ -782,7 +800,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [expandedRowIds, expandedRowIdsKey, model.provider, pageQueryState, rowCacheScopeKey, rowDetailsEnabled]);
+  }, [loadedExpandedRowIds, loadedExpandedRowIdsKey, model.provider, pageQueryState, rowCacheScopeKey, rowDetailsEnabled]);
 
   const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
     const currentBootstrap = bootstrapRef.current;

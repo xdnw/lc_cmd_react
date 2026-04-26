@@ -163,6 +163,11 @@ function formatActivityBp(value: number): string {
   return Number.isFinite(value) ? formatDecimal(value / 100) : "";
 }
 
+function formatActivityPercent(value: number): string {
+  const formatted = formatActivityBp(value);
+  return formatted ? `${formatted}%` : "unknown";
+}
+
 function formatInactiveMinutes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) {
     return "0m";
@@ -703,7 +708,7 @@ function NationReadOnlyDetails({
     <div className="space-y-2 text-[12px]">
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="outline" className="rounded-sm border-sky-300/60 bg-sky-500/5 px-1.5 py-0 text-[11px]">
-          {lookup?.weeklyActivityText || `${formatActivityBp(nation.activityBp)}%`}
+          {formatActivityPercent(nation.activityBp)}
         </Badge>
         {activityOverrideLabel ? (
           <Badge variant="outline" className="rounded-sm border-amber-300/70 bg-amber-500/10 px-1.5 py-0 text-[11px] text-amber-800 dark:text-amber-200">
@@ -711,7 +716,7 @@ function NationReadOnlyDetails({
           </Badge>
         ) : null}
         <Badge variant="outline" className="rounded-sm border-stone-300/60 px-1.5 py-0 text-[11px]">
-          Inactive {lookup?.inactiveText || formatInactiveMinutes(nation.inactiveMinutes)}
+          Inactive {formatInactiveMinutes(nation.inactiveMinutes)}
         </Badge>
         <Badge variant="outline" className="rounded-sm border-violet-300/60 bg-violet-500/5 px-1.5 py-0 text-[11px]">
           {labelFromOrdinal(WAR_POLICY_LABELS, effectiveNation.policyOrdinal, `Policy ${effectiveNation.policyOrdinal}`)}
@@ -881,7 +886,7 @@ function NationTableSection({
     const isRelated = isHoveredRow || isOffensiveFighting || isDefensiveFighting || isOffensiveRange || isDefensiveRange;
     const shouldFade = hoveredNationId != null && !isRelated;
     return cn(
-      "transition-colors border-l-4 border-l-transparent",
+      "border-l-4 border-l-transparent",
       selectedNationIds.has(nationId) ? "outline outline-1 outline-orange-400/70 outline-offset-[-1px]" : undefined,
       hasNationEdit(state.nationEditsById, nationId) ? "shadow-[inset_0_0_0_1px_rgba(251,191,36,0.55)]" : undefined,
       isHoveredRow ? "shadow-[inset_0_0_0_1px_rgba(59,130,246,0.55)]" : undefined,
@@ -895,19 +900,22 @@ function NationTableSection({
     );
   }, [hoveredDefensiveFightingIds, hoveredDefensiveRangeIds, hoveredNationId, hoveredOffensiveFightingIds, hoveredOffensiveRangeIds, selectedNationIds, state.nationEditsById]);
   const resolveRowContainerStyle = useCallback((row: JSONValue[]) => buildMilitarizationProgressStyle(row), []);
-  const handleSectionPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const rowElement = target?.closest("[data-blitz-row-nation-id]") as HTMLElement | null | undefined;
-    const nationId = Number(rowElement?.dataset.blitzRowNationId);
-    onHoveredNationIdChange(Number.isFinite(nationId) && nationId > 0 ? nationId : null);
-  }, [onHoveredNationIdChange]);
   const handleSectionPointerLeave = useCallback(() => {
     onHoveredNationIdChange(null);
   }, [onHoveredNationIdChange]);
-  const resolveRowContainerProps = useCallback((row: JSONValue[]) => ({
-    "data-blitz-row-nation-id": String(Number(row[9])),
-    title: String(row[16] ?? "") || undefined,
-  }), []);
+  const handleSectionPointerCancel = useCallback(() => {
+    onHoveredNationIdChange(null);
+  }, [onHoveredNationIdChange]);
+  const resolveRowContainerProps = useCallback((row: JSONValue[]) => {
+    const nationId = Number(row[9]);
+    return {
+      "data-blitz-row-nation-id": String(nationId),
+      title: String(row[16] ?? "") || undefined,
+      onPointerEnter: () => onHoveredNationIdChange(Number.isFinite(nationId) && nationId > 0 ? nationId : null),
+      onPointerLeave: () => onHoveredNationIdChange(null),
+      onPointerCancel: () => onHoveredNationIdChange(null),
+    };
+  }, [onHoveredNationIdChange]);
   const renderNationRowDetails = useCallback(({ row }: { row: { id: TableRowId } }) => {
     const nationId = Number(row.id);
     const nation = rowByNationId.get(nationId);
@@ -932,7 +940,7 @@ function NationTableSection({
   }, [canRemoveWarFacts, effectiveNationById, lookupByNationId, onRemoveAssignment, onRemoveExistingWar, onRemoveManualWar, rowByNationId, state.nationEditsById, warFactsByNationId]);
 
   return (
-    <section className="min-w-0 space-y-2" onPointerMove={handleSectionPointerMove} onPointerLeave={handleSectionPointerLeave}>
+    <section className="min-w-0 space-y-2" onPointerLeave={handleSectionPointerLeave} onPointerCancel={handleSectionPointerCancel}>
       <h2 className="text-base font-semibold">{title}</h2>
       {rows.length === 0 ? (
         <div className="border border-dashed border-border/70 px-3 py-4 text-sm text-muted-foreground">No rows.</div>

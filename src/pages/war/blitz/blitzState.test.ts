@@ -272,7 +272,7 @@ describe("initial webtable parsing", () => {
           2, 0, 90, 5, 1, 5, 0, "Blitzkrieg", 7, 11,
           12000, 1200, 250, 25, 60, 5, 2,
           100, 10, 5, 1, 0, 0, 0,
-          "1800", "1h", "0.61", "0.72",
+          "Score: 1,800", "1h", "0.61", "0.72",
         ],
       ],
     };
@@ -291,6 +291,8 @@ describe("initial webtable parsing", () => {
       policyOrdinal: 2,
       projectBits: 7,
       researchBits: 11,
+      score: 1800,
+      activityBp: 7200,
       activeOrdinal: 2,
       resetHourUtc: 10,
       resetHourUtcFallback: false,

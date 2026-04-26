@@ -403,6 +403,53 @@ describe("DataTable", () => {
     expect(screen.queryByText("Row 100")).toBeNull();
   });
 
+  it("loads expanded row details only for loaded viewport rows", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockImplementation(async (state: TableQueryState) => {
+        const start = state.viewport?.start ?? 0;
+        const end = state.viewport?.end ?? 0;
+        return createPageResult({
+          rows: Array.from({ length: Math.max(0, end - start) }, (_, index) => {
+            const rowNumber = start + index + 1;
+            return {
+              id: `row-${rowNumber}`,
+              cells: {
+                "placeholder:name": {
+                  view: { kind: "text", text: `Row ${rowNumber}` },
+                },
+              },
+            };
+          }),
+        });
+      }),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        renderRowDetails={() => <div>details</div>}
+        expandedRowIds={Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Row 41")).toBeTruthy();
+    });
+
+    await waitFor(() => {
+      expect(provider.getRowDetails).toHaveBeenCalledTimes(41);
+    });
+  });
+
   it("keeps the table mounted during follow-up queries after the first page resolves", async () => {
     let resolveInitialQuery: ((result: TablePageResult) => void) | null = null;
     let resolveSecondQuery: ((result: TablePageResult) => void) | null = null;

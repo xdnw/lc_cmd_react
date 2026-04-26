@@ -19,8 +19,9 @@
   attacker/defender overlap before populating either table. When `Include
   existing wars` is unchecked, the initial response clears existing-war facts and
   resets free slots to max offensive / 3 defensive instead of inheriting live
-  war usage from the DBNation table; the page still keeps opportunistic hidden
-  active-war pair facts for same-opponent validation when the lookup succeeds.
+  war usage from the DBNation table; planner runs also force free offensive and
+  defensive slot overrides in the backend while still using active/recent pair
+  facts to reject same-opponent declarations.
 - `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
@@ -66,15 +67,17 @@
   Hovering a row dims unrelated rows and uses
   distinct left-border treatments for offensive fighting, defensive fighting,
   both fighting, both-range, offensive-range, and defensive-range rows while
-  keeping matched rows opaque. Hover detection is section-level pointer tracking
-  so leaving rows or expanded details clears stale hover state; one compact legend
+  keeping matched rows opaque. Hover detection is row-owned pointer
+  enter/leave/cancel handling with a section-level escape clear, so leaving a row
+  or unmounting a virtual row clears stale hover state; one compact legend
   documents the left-border meanings.
 - Shared table row details are controlled by the page, so the blitz page can
   expand/collapse all rows without duplicating table state. Expansion state no
   longer participates in shared table bootstrap, so expanding/collapsing rows
   does not briefly reset both tables to their loading state. The shared table
-  keeps virtualized viewport queries when row details are enabled, avoiding the
-  old full-table render cost while still loading details on demand.
+  keeps virtualized viewport queries when row details are enabled and loads
+  expanded details only for rows currently loaded in the viewport, avoiding the
+  old full-table render and expand-all detail-fetch costs.
 - Trace capture is opt-in after tables exist; trace navigation appears only
   after the planner returns trace frames.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
@@ -97,7 +100,7 @@
 - `runTests: src/pages/war/blitz/blitzState.test.ts`
 - `runTests: src/pages/custom_table/DataTable.test.tsx`
 - `npm run typecheck`
-- `H:\Github\locutus3> .\gradlew.bat compileJava`
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
 
 ## Blockers
 

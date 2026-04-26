@@ -44,6 +44,8 @@ function createResponse(): BlitzPlanResponse {
         projectBits: 0,
         researchBits: 0,
         activeOrdinal: 2,
+        resetHourUtc: 10,
+        resetHourUtcFallback: false,
       },
       {
         nationId: 102,
@@ -64,6 +66,8 @@ function createResponse(): BlitzPlanResponse {
         projectBits: 0,
         researchBits: 0,
         activeOrdinal: 2,
+        resetHourUtc: 12,
+        resetHourUtcFallback: false,
       },
       {
         nationId: 201,
@@ -84,6 +88,8 @@ function createResponse(): BlitzPlanResponse {
         projectBits: 0,
         researchBits: 0,
         activeOrdinal: 2,
+        resetHourUtc: 14,
+        resetHourUtcFallback: false,
       },
       {
         nationId: 202,
@@ -104,6 +110,8 @@ function createResponse(): BlitzPlanResponse {
         projectBits: 0,
         researchBits: 0,
         activeOrdinal: 2,
+        resetHourUtc: 0,
+        resetHourUtcFallback: true,
       },
     ],
     existingWars: [],
@@ -254,7 +262,7 @@ describe("initial webtable parsing", () => {
         [
           101, "Alpha", 1, "A1", 16, 2850,
           10000, 1000, 200, 20, 3, 1, 10,
-          2, 0, 90, 1, 5, 0, "Blitzkrieg", 7, 11,
+          2, 0, 90, 5, 1, 5, 0, "Blitzkrieg", 7, 11,
           12000, 1200, 250, 25, 60, 5, 2,
           100, 10, 5, 1, 0, 0, 0,
           "1800", "1h", "0.61", "0.72",
@@ -277,6 +285,8 @@ describe("initial webtable parsing", () => {
       projectBits: 7,
       researchBits: 11,
       activeOrdinal: 2,
+      resetHourUtc: 10,
+      resetHourUtcFallback: false,
     }));
     expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
     expect(parsed.rows[0]?.unitCapsByMilitaryUnitOrdinal[7]).toBe(60);

@@ -17,10 +17,12 @@ vi.mock("react-virtuoso", () => ({
     components?: {
       Table?: React.ComponentType<React.TableHTMLAttributes<HTMLTableElement>>;
       Scroller?: React.ComponentType<React.HTMLAttributes<HTMLDivElement>>;
+      TableRow?: React.ComponentType<React.HTMLAttributes<HTMLTableRowElement>>;
     };
   }) => {
     const Table = components?.Table ?? ((props: React.TableHTMLAttributes<HTMLTableElement>) => <table {...props} />);
     const Scroller = components?.Scroller ?? ((props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />);
+    const TableRow = components?.TableRow ?? ((props: React.HTMLAttributes<HTMLTableRowElement>) => <tr {...props} />);
     return (
       <Scroller data-fixed-item-height={fixedItemHeight}>
         {rangeChanged ? (
@@ -32,7 +34,9 @@ vi.mock("react-virtuoso", () => ({
           <thead>{fixedHeaderContent?.()}</thead>
           <tbody>
             {Array.from({ length: totalCount }, (_, index) => (
-              <tr key={String(computeItemKey?.(index) ?? index)} data-virtuoso-key={String(computeItemKey?.(index) ?? index)}>{itemContent(index)}</tr>
+              <TableRow key={String(computeItemKey?.(index) ?? index)} data-index={index} data-virtuoso-key={String(computeItemKey?.(index) ?? index)}>
+                {itemContent(index)}
+              </TableRow>
             ))}
           </tbody>
         </Table>
@@ -353,13 +357,13 @@ describe("DataTable", () => {
     });
   });
 
-  it("loads the full row set when row details are enabled", async () => {
+  it("keeps row-detail tables bounded to the virtual viewport", async () => {
     const provider: TableDataProvider = {
       bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
       query: vi.fn().mockImplementation(async (state: TableQueryState) => {
         const start = state.viewport?.start ?? 0;
         const end = state.viewport?.end ?? 0;
-        const rows = Array.from({ length: Math.max(0, end - start) }, (_, index) => {
+        const rows: TablePageResult["rows"] = Array.from({ length: Math.max(0, end - start) }, (_, index) => {
           const rowNumber = start + index + 1;
           return {
             id: `row-${rowNumber}`,
@@ -394,8 +398,9 @@ describe("DataTable", () => {
 
     await waitFor(() => {
       expect(provider.query).toHaveBeenCalledTimes(1);
-      expect(screen.getByText("Row 100")).toBeTruthy();
+      expect(screen.getByText("Row 41")).toBeTruthy();
     });
+    expect(screen.queryByText("Row 100")).toBeNull();
   });
 
   it("keeps the table mounted during follow-up queries after the first page resolves", async () => {

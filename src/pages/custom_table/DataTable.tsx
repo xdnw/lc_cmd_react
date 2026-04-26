@@ -573,19 +573,7 @@ export function DataTable({
       }));
   }, [bootstrap, controlledExpandedRowIds, controlledExpandedRowIdsKey, requestedSort]);
 
-  const pageQueryControllerState = useMemo<TableControllerState | null>(() => {
-    if (!bootstrap || !controllerState || !rowDetailsEnabled) {
-      return controllerState;
-    }
-
-    return {
-      ...controllerState,
-      viewport: {
-        start: 0,
-        end: Math.max(0, bootstrap.rowCount),
-      },
-    };
-  }, [bootstrap, controllerState, rowDetailsEnabled]);
+  const pageQueryControllerState = controllerState;
 
   const pageQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
@@ -909,10 +897,10 @@ export function DataTable({
     () => Array.from({ length: filteredRowCount }, (_, index) => loadedRowsByIndex.get(index)).filter((row): row is TablePageRow => Boolean(row)),
     [filteredRowCount, loadedRowsByIndex],
   );
-  const canRenderFullTable = rowDetailsEnabled || (!tableHeight
+  const canRenderFullTable = !tableHeight
     && visibleViewportStart === 0
     && filteredRowCount <= SHORT_TABLE_ROW_THRESHOLD
-    && loadedRows.length === filteredRowCount);
+    && loadedRows.length === filteredRowCount;
   const defaultHeight = tableHeight ? "100%" : DEFAULT_TABLE_MAX_HEIGHT;
   const tableWrapperStyle = useMemo(() => {
     if (!tableHeight) {
@@ -1149,6 +1137,35 @@ export function DataTable({
     );
   }, [expandedRowIdSet, hiddenColumnsInfo, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
 
+  const virtualComponents = useMemo(() => ({
+    ...VIRTUOSO_COMPONENTS,
+    TableRow: React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(function VirtualizedTableRow(
+      { className, style, ...props },
+      ref,
+    ) {
+      const rawIndex = Number((props as { "data-index"?: number | string; "data-item-index"?: number | string })["data-index"]
+        ?? (props as { "data-item-index"?: number | string })["data-item-index"]);
+      const absoluteIndex = Number.isFinite(rawIndex) ? rawIndex : -1;
+      const row = absoluteIndex >= 0 ? loadedRowsByIndex.get(absoluteIndex) : undefined;
+      const containerProps = absoluteIndex >= 0 ? getRowContainerProps(absoluteIndex, row) : undefined;
+      const containerStyle = absoluteIndex >= 0 ? getRowContainerStyle(absoluteIndex, row) : undefined;
+      const containerClass = absoluteIndex >= 0 ? getRowContainerClass(absoluteIndex, row) : undefined;
+
+      return (
+        <>
+          <tr
+            {...props}
+            {...containerProps}
+            ref={ref}
+            className={cn("h-7", className, containerClass)}
+            style={{ ...style, height: ROW_HEIGHT, ...containerStyle }}
+          />
+          {row ? renderExpandedRow(row, absoluteIndex) : null}
+        </>
+      );
+    }),
+  }), [getRowContainerClass, getRowContainerProps, getRowContainerStyle, loadedRowsByIndex, renderExpandedRow]);
+
   const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
   const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !hasResolvedQuery);
 
@@ -1202,13 +1219,13 @@ export function DataTable({
         <TableVirtuoso
           style={{ height: defaultHeight }}
           totalCount={filteredRowCount}
-          fixedItemHeight={ROW_HEIGHT}
+          fixedItemHeight={expandedRowIds.length === 0 ? ROW_HEIGHT : undefined}
           overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
           increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
           fixedHeaderContent={renderHeader}
           rangeChanged={handleRangeChanged}
           itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
-          components={VIRTUOSO_COMPONENTS}
+          components={virtualComponents}
         />
       )}
     </div>

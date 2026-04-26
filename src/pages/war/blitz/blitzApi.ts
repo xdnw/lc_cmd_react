@@ -36,6 +36,7 @@ export interface BlitzPlanRequest {
   assume5553Buildings: boolean;
   stochasticSeed: number;
   currentTurnOverride: number | null;
+  excludedWarIds: number[];
   runAssignment: boolean;
   captureTrace: boolean;
 }
@@ -59,6 +60,8 @@ export interface BlitzNationRow {
   projectBits: number;
   researchBits: number;
   activeOrdinal: number;
+  resetHourUtc: number;
+  resetHourUtcFallback: boolean;
 }
 
 export interface BlitzExistingWar {
@@ -284,6 +287,7 @@ export const BLITZ_INITIAL_NATION_COLUMNS = [
   "{getbeigeturns}",
   "{getvm_turns}",
   "{getactive_m}",
+  "{getdc_turn}",
   "{getoff}",
   "{getmaxoff}",
   "{getdef}",
@@ -505,10 +509,10 @@ function createLookupFromInitialRow(row: unknown[]): BlitzNationLookupRow | null
     nationName: toText(row[1]) || `Nation ${nationId}`,
     allianceId,
     allianceName: toText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
-    scoreText: toText(row[36]),
-    inactiveText: toText(row[37]),
-    loginChanceText: toText(row[38]),
-    weeklyActivityText: toText(row[39]),
+    scoreText: toText(row[37]),
+    inactiveText: toText(row[38]),
+    loginChanceText: toText(row[39]),
+    weeklyActivityText: toText(row[40]),
   };
 }
 
@@ -522,6 +526,21 @@ function unitArrayFromRow(row: unknown[], offset: number): number[] {
   result[5] = toInt(row[offset + 5]);
   result[6] = toInt(row[offset + 6]);
   return result;
+}
+
+function resetHourFromDcTurn(value: unknown): { resetHourUtc: number; resetHourUtcFallback: boolean } {
+  const dcTurn = toInt(value);
+  if (dcTurn >= 0 && dcTurn < 12) {
+    return {
+      resetHourUtc: dcTurn * 2,
+      resetHourUtcFallback: false,
+    };
+  }
+
+  return {
+    resetHourUtc: 0,
+    resetHourUtcFallback: true,
+  };
 }
 
 export function parseBlitzInitialNationTable(table?: WebTable | null): {
@@ -543,15 +562,16 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
     }
 
     lookupByNationId.set(lookup.nationId, lookup);
-    const projectBits = toInt(row[20]);
-    const researchBits = toInt(row[21]);
-    const remainingUnitBuys = unitArrayFromRow(row, 29);
+    const projectBits = toInt(row[21]);
+    const researchBits = toInt(row[22]);
+    const remainingUnitBuys = unitArrayFromRow(row, 30);
+    const resetHour = resetHourFromDcTurn(row[16]);
     nationRows.push({
       nationId: lookup.nationId,
       allianceId: lookup.allianceId,
       cities: toInt(row[4]),
       unitsByMilitaryUnitOrdinal: unitArrayFromRow(row, 6),
-      unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 22),
+      unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 23),
       unitsBoughtTodayByMilitaryUnitOrdinal: deriveUnitsBoughtTodayFromRemainingBuys({
         cities: toInt(row[4]),
         projectBits,
@@ -562,14 +582,16 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
       beigeTurns: toInt(row[13]),
       vmTurns: toInt(row[14]),
       inactiveMinutes: toInt(row[15]),
-      activityBp: Math.round(toNumber(row[39]) * 100),
-      freeOffensiveSlots: Math.max(0, toInt(row[17]) - toInt(row[16])),
-      freeDefensiveSlots: Math.max(0, 3 - toInt(row[18])),
-      maxOffensiveSlots: toInt(row[17]),
-      policyOrdinal: enumOrdinal(row[19], WAR_POLICY_ORDINAL_BY_LABEL, -1),
+      activityBp: Math.round(toNumber(row[40]) * 100),
+      freeOffensiveSlots: Math.max(0, toInt(row[18]) - toInt(row[17])),
+      freeDefensiveSlots: Math.max(0, 3 - toInt(row[19])),
+      maxOffensiveSlots: toInt(row[18]),
+      policyOrdinal: enumOrdinal(row[20], WAR_POLICY_ORDINAL_BY_LABEL, -1),
       projectBits,
       researchBits,
       activeOrdinal: 2,
+      resetHourUtc: resetHour.resetHourUtc,
+      resetHourUtcFallback: resetHour.resetHourUtcFallback,
     });
   });
 

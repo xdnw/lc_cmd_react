@@ -618,6 +618,7 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
     assume5553Buildings: state.assume5553Buildings,
     stochasticSeed: 1,
     currentTurnOverride: null,
+    excludedWarIds: [],
     runAssignment: mode === "run",
     captureTrace: mode === "run" && state.captureTrace,
   };

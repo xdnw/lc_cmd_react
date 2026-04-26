@@ -295,10 +295,10 @@ export const BLITZ_NATION_LOOKUP_COLUMNS = [
   "{getname}",
   "{getalliance_id}",
   "{getalliancename}",
-  "score",
-  "inactive",
-  "login_chance",
-  "weekly_activity",
+  "{getscore}",
+  "{getactive_m}",
+  "{login_daychange}",
+  "{avg_daily_login_week}",
 ] as const;
 
 export const BLITZ_INITIAL_NATION_COLUMNS = [
@@ -306,6 +306,7 @@ export const BLITZ_INITIAL_NATION_COLUMNS = [
   "{getname}",
   "{getalliance_id}",
   "{getalliancename}",
+  "{getscore}",
   "{getcities}",
   "{getavg_infra}",
   "{getsoldiers}",
@@ -339,10 +340,9 @@ export const BLITZ_INITIAL_NATION_COLUMNS = [
   "{getremainingunitbuy(unit:spies)}",
   "{getremainingunitbuy(unit:missile)}",
   "{getremainingunitbuy(unit:nuke)}",
-  "score",
-  "inactive",
-  "login_chance",
-  "weekly_activity",
+  "{getactive_m}",
+  "{login_daychange}",
+  "{avg_daily_login_week}",
 ] as const;
 
 export const BLITZ_EXISTING_WAR_COLUMNS = [
@@ -383,6 +383,23 @@ function toNumber(value: unknown): number {
     return Number.isFinite(value) ? value : 0;
   }
 
+  if (Array.isArray(value)) {
+    return toNumber(value.map(toText).filter(Boolean).join(" "));
+  }
+
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    const preferredKeys = ["value", "text", "label", "title", "display", "name", "html"];
+    for (const key of preferredKeys) {
+      if (key in record) {
+        const parsed = toNumber(record[key]);
+        if (parsed !== 0) {
+          return parsed;
+        }
+      }
+    }
+  }
+
   if (typeof value === "string") {
     const trimmed = value.trim();
     const direct = Number(trimmed.replace(/,/g, ""));
@@ -419,6 +436,21 @@ function toInt(value: unknown): number {
 
 function toText(value: unknown): string {
   if (typeof value !== "string") {
+    if (Array.isArray(value)) {
+      return value.map(toText).filter(Boolean).join(" ").trim();
+    }
+    if (typeof value === "object" && value !== null) {
+      const record = value as Record<string, unknown>;
+      const preferredKeys = ["value", "text", "label", "title", "display", "name", "html"];
+      for (const key of preferredKeys) {
+        if (key in record) {
+          const text = toText(record[key]);
+          if (text) {
+            return text;
+          }
+        }
+      }
+    }
     return value == null ? "" : String(value);
   }
 
@@ -501,6 +533,18 @@ function normalizeExistingWarSlots(row: BlitzNationRow, includeExistingWars: boo
     ...row,
     freeOffensiveSlots: row.maxOffensiveSlots,
     freeDefensiveSlots: DEFENSIVE_SLOT_CAP,
+  };
+}
+
+export function normalizeBlitzResponseExistingWarMode(response: BlitzPlanResponse, includeExistingWars: boolean): BlitzPlanResponse {
+  if (includeExistingWars) {
+    return response;
+  }
+
+  return {
+    ...response,
+    nations: response.nations.map((row) => normalizeExistingWarSlots(row, false)),
+    existingWars: [],
   };
 }
 
@@ -593,14 +637,26 @@ function createLookupFromInitialRow(row: unknown[]): BlitzNationLookupRow | null
     nationName: toText(row[1]) || `Nation ${nationId}`,
     allianceId,
     allianceName: toText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
-    scoreText: toText(row[37]),
+    scoreText: toText(row[4]),
     inactiveText: toText(row[38]),
     loginChanceText: toText(row[39]),
     weeklyActivityText: toText(row[40]),
   };
 }
 
-function unitArrayFromRow(row: unknown[], offset: number): number[] {
+function nationUnitCountsFromRow(row: unknown[], offset: number): number[] {
+  const result = Array.from({ length: MILITARY_UNIT_LABELS.length }, () => 0);
+  result[0] = toInt(row[offset]);
+  result[1] = toInt(row[offset + 1]);
+  result[2] = toInt(row[offset + 2]);
+  result[3] = toInt(row[offset + 3]);
+  result[5] = toInt(row[offset + 4]);
+  result[6] = toInt(row[offset + 5]);
+  result[7] = toInt(row[offset + 6]);
+  return result;
+}
+
+function capOrBuyUnitArrayFromRow(row: unknown[], offset: number): number[] {
   const result = Array.from({ length: MILITARY_UNIT_LABELS.length }, () => 0);
   result[0] = toInt(row[offset]);
   result[1] = toInt(row[offset + 1]);
@@ -646,32 +702,32 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
     }
 
     lookupByNationId.set(lookup.nationId, lookup);
-    const projectBits = toInt(row[21]);
-    const researchBits = toInt(row[22]);
-    const remainingUnitBuys = unitArrayFromRow(row, 30);
-    const resetHour = resetHourFromDcTurn(row[16]);
+    const projectBits = toInt(row[22]);
+    const researchBits = toInt(row[23]);
+    const remainingUnitBuys = capOrBuyUnitArrayFromRow(row, 31);
+    const resetHour = resetHourFromDcTurn(row[17]);
     nationRows.push({
       nationId: lookup.nationId,
       allianceId: lookup.allianceId,
-      score: toNumber(row[37]),
-      cities: toInt(row[4]),
-      unitsByMilitaryUnitOrdinal: unitArrayFromRow(row, 6),
-      unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 23),
+      score: toNumber(row[4]),
+      cities: toInt(row[5]),
+      unitsByMilitaryUnitOrdinal: nationUnitCountsFromRow(row, 7),
+      unitCapsByMilitaryUnitOrdinal: capOrBuyUnitArrayFromRow(row, 24),
       unitsBoughtTodayByMilitaryUnitOrdinal: deriveUnitsBoughtTodayFromRemainingBuys({
-        cities: toInt(row[4]),
+        cities: toInt(row[5]),
         projectBits,
         researchBits,
         remainingBuysByMilitaryUnitOrdinal: remainingUnitBuys,
       }),
-      avgInfraCents: Math.round(toNumber(row[5]) * 100),
-      beigeTurns: toInt(row[13]),
-      vmTurns: toInt(row[14]),
-      inactiveMinutes: toInt(row[15]),
+      avgInfraCents: Math.round(toNumber(row[6]) * 100),
+      beigeTurns: toInt(row[14]),
+      vmTurns: toInt(row[15]),
+      inactiveMinutes: toInt(row[16]),
       activityBp: toBasisPoints(row[40]),
-      freeOffensiveSlots: Math.max(0, toInt(row[18]) - toInt(row[17])),
-      freeDefensiveSlots: Math.max(0, 3 - toInt(row[19])),
-      maxOffensiveSlots: toInt(row[18]),
-      policyOrdinal: enumOrdinal(row[20], WAR_POLICY_ORDINAL_BY_LABEL, -1),
+      freeOffensiveSlots: Math.max(0, toInt(row[19]) - toInt(row[18])),
+      freeDefensiveSlots: Math.max(0, 3 - toInt(row[20])),
+      maxOffensiveSlots: toInt(row[19]),
+      policyOrdinal: enumOrdinal(row[21], WAR_POLICY_ORDINAL_BY_LABEL, -1),
       projectBits,
       researchBits,
       activeOrdinal: 2,

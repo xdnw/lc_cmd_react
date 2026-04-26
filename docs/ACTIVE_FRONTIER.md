@@ -16,12 +16,17 @@
 - `Build tables` now resolves attacker and defender populations through the
   shared `table` endpoint and active-war context through the shared
   `warsInvolving` webtable endpoint for all selected nations. It rejects
-  attacker/defender overlap before populating either table. When `Include
-  existing wars` is unchecked, the initial response clears existing-war facts and
-  resets free slots to max offensive / 3 defensive instead of inheriting live
-  war usage from the DBNation table; planner runs also force free offensive and
-  defensive slot overrides in the backend while still using active/recent pair
-  facts to reject same-opponent declarations.
+  attacker/defender overlap before populating either table. Once tables exist,
+  planner requests use those exact resolved attacker/defender nation ids rather
+  than re-resolving the original selector expressions. When `Include existing
+  wars` is unchecked, every accepted response clears existing-war facts and
+  resets free slots to max offensive / 3 defensive instead of inheriting live war
+  usage from either the DBNation table or a planner run response; planner runs
+  also force free offensive and defensive slot overrides in the backend while
+  still using active/recent pair facts to reject same-opponent declarations.
+  Changing that bootstrap toggle after tables have been built now invalidates
+  the built planner state and reopens Stage 1 so the next table build cannot
+  silently keep rendering rows from the wrong existing-war mode.
 - `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
@@ -40,7 +45,10 @@
   and one directed war-fact row covering existing wars, planner assignments, and
   manual assignments. Existing/manual/planner facts use different styling and
   can be removed while the trace is still at its initial frame. Existing war
-  labels include outside opponents loaded through the shared lookup path.
+  labels include outside opponents loaded through the shared lookup path. When a
+  trace frame past Turn 0 is active, the same row now swaps to trace-derived
+  active war facts so post-blitz declarations and conclusions are visible in the
+  table instead of leaving the replay looking empty.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
   `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
@@ -60,8 +68,13 @@
   legal during planner runs.
 - Compact nation tables still expose only nation, cities, average infra,
   soldier %, tank %, aircraft %, ship %, missiles|nukes, and off|def slot
-  columns. The off|def column now subtracts visible planner/manual draft slot
-  usage from the live free-slot values. Unit percentage cells are badge-styled,
+  columns. Stage 1 now uses real DBNation placeholders for score and activity
+  (`{getscore}`, `{getactive_m}`, `{login_daychange}`,
+  `{avg_daily_login_week}`) instead of label strings, so client-side fallback
+  range checks have numeric scores and lookup rows no longer receive literal
+  `"score"` / `"inactive"` / `"login_chance"` / `"weekly_activity"` text.
+  The off|def column now subtracts visible planner/manual draft slot usage from
+  the mode-normalized free-slot values. Unit percentage cells are badge-styled,
   edited values show asterisks, missile/nuke detail chips omit uncapped unit
   caps, and the row background renders as a full-row militarization progress bar.
   Hovering a row dims unrelated rows and uses
@@ -75,11 +88,22 @@
   expand/collapse all rows without duplicating table state. Expansion state no
   longer participates in shared table bootstrap, so expanding/collapsing rows
   does not briefly reset both tables to their loading state. The shared table
-  keeps virtualized viewport queries when row details are enabled and loads
+  keeps virtualized viewport queries when row details are enabled, gives
+  Virtuoso a dynamic-row default height when details are expanded, and loads
   expanded details only for rows currently loaded in the viewport, avoiding the
-  old full-table render and expand-all detail-fetch costs.
+  old full-table render and expand-all detail-fetch costs. Blitz table sections
+  receive only the nation-edit slice rather than the whole planner state, so
+  unrelated control edits no longer invalidate table rendering, and the blitz
+  page now opts those tables into the virtualized path even for smaller result
+  sets to keep hover/expand interactions off the full-table fallback.
 - Trace capture is opt-in after tables exist; trace navigation appears only
-  after the planner returns trace frames.
+  after the planner returns trace frames. The frontend trace now renders a
+  relative timeline starting at Turn 0 while preserving the backend absolute
+  turn separately, shows cumulative declared/concluded counts, shows the current
+  active-war count plus a concise one-line declared/concluded summary, and locks
+  draft-mutation controls until the slider returns to Turn 0. The execute band
+  also exposes per-side `Clear ... off wars` actions for the initial planning
+  state.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
   assigned wars exist.
 - Removed redundant titles, obsolete prototype/war-finder links, idle lookup
@@ -88,7 +112,17 @@
 
 ## Remaining Acceptance Gaps
 
-- None for this cleanup pass.
+- War-goal selection remains absent because the backend request/solver contract
+  still exposes only `DamageObjective`; adding user-selectable goals requires a
+  backend objective expansion, not just a frontend control.
+- User-reported planner-side behavior around BOTH-mode / Attackers Only
+  post-blitz counter declarations and overall assignment quality still needs
+  live end-to-end verification against the backend. The frontend trace now shows
+  those declarations if the backend emits them, but this pass did not change the
+  planner algorithm.
+- Browser-only interaction lag still needs live UI verification after the
+  deferred hover/trace updates; this pass improved the React-side fan-out path,
+  but no benchmark or browser profiling capture was recorded yet.
 
 ## Known Limits
 
@@ -97,9 +131,9 @@
 
 ## Last Verified Commands
 
-- `runTests: src/pages/war/blitz/blitzState.test.ts`
-- `runTests: src/pages/custom_table/DataTable.test.tsx`
-- `npm run typecheck`
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-26)
+- `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
+- `npm run typecheck` (2026-04-26)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
 
 ## Blockers

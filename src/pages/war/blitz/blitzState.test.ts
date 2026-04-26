@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BLITZ_INITIAL_NATION_COLUMNS,
+  BLITZ_NATION_LOOKUP_COLUMNS,
   createBlitzExistingWarsInvolvingArgs,
   createBlitzInitialTableResponse,
   parseBlitzExistingWarsTable,
@@ -259,20 +261,65 @@ describe("buildBlitzPlanRequest", () => {
     expect(buildBlitzPlanRequest(state, "preview").captureTrace).toBe(false);
     expect(buildBlitzPlanRequest(state, "run").captureTrace).toBe(true);
   });
+
+  it("uses the built table ids as planner selectors after populations are loaded", () => {
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+
+    const request = buildBlitzPlanRequest({
+      ...withPreview,
+      attackers: "alliance:1",
+      defenders: "enemy alliances",
+    }, "run");
+
+    expect(request.attackers).toBe("101,102");
+    expect(request.defenders).toBe("201,202");
+  });
 });
 
 describe("initial webtable parsing", () => {
+  it("requests real score and activity placeholders for Stage 1 and lookup rows", () => {
+    expect(BLITZ_NATION_LOOKUP_COLUMNS).toEqual([
+      "{getid}",
+      "{getname}",
+      "{getalliance_id}",
+      "{getalliancename}",
+      "{getscore}",
+      "{getactive_m}",
+      "{login_daychange}",
+      "{avg_daily_login_week}",
+    ]);
+
+    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(0, 7)).toEqual([
+      "{getid}",
+      "{getname}",
+      "{getalliance_id}",
+      "{getalliancename}",
+      "{getscore}",
+      "{getcities}",
+      "{getavg_infra}",
+    ]);
+    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(-3)).toEqual([
+      "{getactive_m}",
+      "{login_daychange}",
+      "{avg_daily_login_week}",
+    ]);
+  });
+
   it("builds blitz nation rows and lookup labels from DBNation table output", () => {
     const table = {
       cells: [
         ["id", "name"],
         [
-          101, "Alpha", 1, "A1", 16, 2850,
+          101, "Alpha", 1, "A1", { value: "Score: 1,800" }, 16, 2850,
           10000, 1000, 200, 20, 3, 1, 10,
           2, 0, 90, 5, 1, 5, 0, "Blitzkrieg", 7, 11,
           12000, 1200, 250, 25, 60, 5, 2,
           100, 10, 5, 1, 0, 0, 0,
-          "Score: 1,800", "1h", "0.61", "0.72",
+          "1h", "0.61", "0.72",
         ],
       ],
     };
@@ -298,6 +345,9 @@ describe("initial webtable parsing", () => {
       resetHourUtcFallback: false,
     }));
     expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
+    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[5]).toBe(3);
+    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[6]).toBe(1);
+    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[7]).toBe(10);
     expect(parsed.rows[0]?.unitCapsByMilitaryUnitOrdinal[7]).toBe(60);
     expect(parsed.rows[0]?.unitsBoughtTodayByMilitaryUnitOrdinal[0]).toBe(101900);
   });
@@ -438,6 +488,43 @@ describe("blitzPlannerReducer", () => {
     expect(cleared.nationEditsById[101]).toBeUndefined();
   });
 
+  it("normalizes run response slots when existing wars are excluded", () => {
+    const response = createResponse();
+    response.nations[0] = {
+      ...response.nations[0]!,
+      freeOffensiveSlots: 0,
+      freeDefensiveSlots: 0,
+      maxOffensiveSlots: 6,
+    };
+    response.existingWars = [{
+      warId: 501,
+      attackerNationId: 101,
+      defenderNationId: 999,
+      warTypeOrdinal: 1,
+      warStatusOrdinal: 0,
+      attackerMap: 0,
+      defenderMap: 0,
+      attackerResistance: 100,
+      defenderResistance: 100,
+      turnsLeft: 54,
+    }];
+
+    const state = blitzPlannerReducer({
+      ...createInitialBlitzPlannerState(),
+      includeExistingWars: false,
+    }, {
+      type: "apply-response",
+      mode: "run",
+      response,
+    });
+
+    expect(state.runResponse?.existingWars).toEqual([]);
+    expect(state.runResponse?.nations.find((nation) => nation.nationId === 101)).toEqual(expect.objectContaining({
+      freeOffensiveSlots: 6,
+      freeDefensiveSlots: 3,
+    }));
+  });
+
   it("keeps run assignments as canonical planned wars only on explicit action", () => {
     const runResponse = createResponse();
     const withManual = {
@@ -479,6 +566,77 @@ describe("blitzPlannerReducer", () => {
     expect(draft.activeResultMode).toBe("preview");
     expect(draft.manualWars).toEqual([]);
     expect(draft.runResponse?.assignments).toHaveLength(3);
+  });
+
+  it("clears only manual wars declared by the selected side ids", () => {
+    const state = {
+      ...createInitialBlitzPlannerState(),
+      manualWars: [
+        { id: "a", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 1, userPinned: true },
+        { id: "b", declarerNationId: "201", targetNationId: "101", warTypeOrdinal: 1, userPinned: true },
+        { id: "c", declarerNationId: "102", targetNationId: "202", warTypeOrdinal: 1, userPinned: true },
+      ],
+    };
+
+    const cleared = blitzPlannerReducer(state, {
+      type: "clear-manual-wars-by-declarers",
+      nationIds: [101, 102],
+    });
+
+    expect(cleared.manualWars).toEqual([
+      { id: "b", declarerNationId: "201", targetNationId: "101", warTypeOrdinal: 1, userPinned: true },
+    ]);
+  });
+
+  it("clears stale run results when tables are rebuilt", () => {
+    const withRun = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "run",
+      response: createResponse(),
+    });
+    const rebuilt = blitzPlannerReducer(withRun, {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+
+    expect(rebuilt.activeResultMode).toBe("preview");
+    expect(rebuilt.previewResponse).not.toBeNull();
+    expect(rebuilt.runResponse).toBeNull();
+  });
+
+  it("clears built planner state when Stage 1 bootstrap mode changes", () => {
+    const withRun = blitzPlannerReducer({
+      ...createInitialBlitzPlannerState(),
+      manualWars: [{ id: "1", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 1, userPinned: true }],
+      nationEditsById: {
+        101: {
+          nationId: 101,
+          forceActive: "FALSE",
+          policyOrdinal: "",
+          avgInfraCents: "",
+          resetHour: "",
+          projectBitsSet: 0,
+          projectBitsClear: 0,
+          researchBitsSet: 0,
+          researchBitsClear: 0,
+          unitCounts: {},
+          unitsBoughtToday: {},
+        },
+      },
+    }, {
+      type: "apply-response",
+      mode: "run",
+      response: createResponse(),
+    });
+
+    const cleared = blitzPlannerReducer(withRun, { type: "clear-built-state" });
+
+    expect(cleared.previewResponse).toBeNull();
+    expect(cleared.runResponse).toBeNull();
+    expect(cleared.manualWars).toEqual([]);
+    expect(cleared.nationEditsById).toEqual({});
+    expect(cleared.activeResultMode).toBe("preview");
   });
 
   it("applies selected bulk edits through the draft state", () => {
@@ -689,14 +847,86 @@ describe("buildBlitzSheetTsv", () => {
 });
 
 describe("buildReplayFrameViews", () => {
-  it("expands cumulative replay frames from the changed-only delta stream", () => {
+  it("expands relative replay frames from the changed-only delta stream and removes concluded wars", () => {
     const response = createResponse();
+    response.trace = {
+      initialFrame: {
+        currentTurn: 120,
+        nations: [
+          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, resources: [10] },
+        ],
+        wars: [
+          {
+            declarerNationId: 101,
+            targetNationId: 201,
+            warTypeOrdinal: 1,
+            startTurn: 120,
+            statusOrdinal: 0,
+            attackerMaps: 12,
+            defenderMaps: 12,
+            attackerResistance: 100,
+            defenderResistance: 100,
+            groundControlOwnerOrdinal: 0,
+            airSuperiorityOwnerOrdinal: 0,
+            blockadeOwnerOrdinal: 0,
+            attackerFortified: false,
+            defenderFortified: false,
+          },
+        ],
+      },
+      deltas: [
+        {
+          turn: 121,
+          nations: [
+            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, resources: [8] },
+          ],
+          wars: [
+            {
+              declarerNationId: 102,
+              targetNationId: 202,
+              warTypeOrdinal: 2,
+              startTurn: 121,
+              statusOrdinal: 0,
+              attackerMaps: 12,
+              defenderMaps: 12,
+              attackerResistance: 100,
+              defenderResistance: 100,
+              groundControlOwnerOrdinal: 0,
+              airSuperiorityOwnerOrdinal: 0,
+              blockadeOwnerOrdinal: 0,
+              attackerFortified: false,
+              defenderFortified: false,
+            },
+          ],
+          declaredWars: [
+            { declarerNationId: 102, targetNationId: 202, warTypeOrdinal: 2, startTurn: 121 },
+          ],
+          concludedWars: [
+            { declarerNationId: 101, targetNationId: 201, endStatusOrdinal: 3 },
+          ],
+        },
+      ],
+      warnings: [],
+    };
+
     const frames = buildReplayFrameViews(response.trace);
 
     expect(frames).toHaveLength(2);
-    expect(frames[0]?.currentTurn).toBe(120);
-    expect(frames[1]?.currentTurn).toBe(121);
+    expect(frames[0]?.currentTurn).toBe(0);
+    expect(frames[0]?.absoluteTurn).toBe(120);
+    expect(frames[1]?.currentTurn).toBe(1);
+    expect(frames[1]?.absoluteTurn).toBe(121);
     expect(frames[1]?.nations[0]?.unitsByMilitaryUnitOrdinal[0]).toBe(9800);
-    expect(frames[1]?.wars[0]?.defenderResistance).toBe(92);
+    expect(frames[1]?.wars).toEqual([
+      expect.objectContaining({ declarerNationId: 102, targetNationId: 202 }),
+    ]);
+    expect(frames[1]?.declaredWarCount).toBe(1);
+    expect(frames[1]?.concludedWarCount).toBe(1);
+    expect(frames[1]?.deltaDeclaredWars).toEqual([
+      expect.objectContaining({ declarerNationId: 102, targetNationId: 202 }),
+    ]);
+    expect(frames[1]?.deltaConcludedWars).toEqual([
+      expect.objectContaining({ declarerNationId: 101, targetNationId: 201 }),
+    ]);
   });
 });

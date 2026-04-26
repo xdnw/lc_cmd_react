@@ -60,6 +60,8 @@ export function InMemoryDataTable({
   showCustomize = showExports,
   toolbarLeadingActions,
   fillAvailableHeight = false,
+  preferVirtualized = false,
+  shortTableRowThreshold,
   renderRowDetails,
   expandedRowIds,
   onExpandedRowIdsChange,
@@ -84,6 +86,8 @@ export function InMemoryDataTable({
   showCustomize?: boolean;
   toolbarLeadingActions?: ReactNode;
   fillAvailableHeight?: boolean;
+  preferVirtualized?: boolean;
+  shortTableRowThreshold?: number;
   renderRowDetails?: (context: DataTableRowDetailsRenderContext) => ReactNode;
   expandedRowIds?: readonly TableRowId[];
   onExpandedRowIdsChange?: (expandedRowIds: TableRowId[]) => void;
@@ -171,6 +175,8 @@ export function InMemoryDataTable({
       model={model}
       sort={sortState}
       tableHeight={fillAvailableHeight ? "100%" : undefined}
+      preferVirtualized={preferVirtualized}
+      shortTableRowThreshold={shortTableRowThreshold}
       searchSet={searchSet}
       rowClassName={rowClassName}
       rowContainerClassName={rowContainerClassName}

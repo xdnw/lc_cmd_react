@@ -414,6 +414,8 @@ export function DataTable({
   model,
   sort,
   tableHeight,
+  preferVirtualized = false,
+  shortTableRowThreshold,
   searchSet,
   rowClassName,
   rowContainerClassName,
@@ -436,6 +438,8 @@ export function DataTable({
   model: TableRenderModel;
   sort?: OrderIdx | OrderIdx[];
   tableHeight?: string;
+  preferVirtualized?: boolean;
+  shortTableRowThreshold?: number;
   searchSet: Set<number>;
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
   rowContainerClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
@@ -470,6 +474,10 @@ export function DataTable({
   const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection?.selectedIds]);
   const controlledExpandedRowIdsKey = useMemo(() => controlledExpandedRowIds?.join("\u0000") ?? "", [controlledExpandedRowIds]);
   const isMobile = viewportWidth < 768;
+  const shortTableRowThresholdValue = shortTableRowThreshold ?? SHORT_TABLE_ROW_THRESHOLD;
+  const effectiveShortTableRowThreshold = Number.isFinite(shortTableRowThresholdValue)
+    ? Math.max(0, Math.trunc(shortTableRowThresholdValue))
+    : SHORT_TABLE_ROW_THRESHOLD;
   const rowDetailsEnabled = Boolean(renderRowDetails);
   const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => getVisibleColumnsInfo(model.columnsInfo, isMobile), [isMobile, model.columnsInfo]);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -916,8 +924,9 @@ export function DataTable({
     [filteredRowCount, loadedRowsByIndex],
   );
   const canRenderFullTable = !tableHeight
+    && !preferVirtualized
     && visibleViewportStart === 0
-    && filteredRowCount <= SHORT_TABLE_ROW_THRESHOLD
+    && filteredRowCount <= effectiveShortTableRowThreshold
     && loadedRows.length === filteredRowCount;
   const defaultHeight = tableHeight ? "100%" : DEFAULT_TABLE_MAX_HEIGHT;
   const tableWrapperStyle = useMemo(() => {
@@ -1238,6 +1247,7 @@ export function DataTable({
           style={{ height: defaultHeight }}
           totalCount={filteredRowCount}
           fixedItemHeight={expandedRowIds.length === 0 ? ROW_HEIGHT : undefined}
+          defaultItemHeight={expandedRowIds.length === 0 ? ROW_HEIGHT : ROW_HEIGHT * 3}
           overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
           increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
           fixedHeaderContent={renderHeader}

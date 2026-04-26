@@ -3,10 +3,13 @@ import { parseSearchParamStringRecord, writeSearchParamStringRecord, type Search
 import {
   EDITABLE_MILITARY_UNIT_ORDINALS,
   WAR_TYPE_LABELS,
+  normalizeBlitzResponseExistingWarMode,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
   type BlitzLegalEdge,
   type BlitzNationLookupRow,
+  type BlitzReplayConcludedWar,
+  type BlitzReplayDeclaredWar,
   type BlitzNationReplayState,
   type BlitzNationRow,
   type BlitzPlanRequest,
@@ -68,8 +71,11 @@ export type BlitzReplayFrameView = {
   key: string;
   label: string;
   currentTurn: number;
+  absoluteTurn: number;
   nations: BlitzNationReplayState[];
   wars: BlitzWarReplayState[];
+  deltaDeclaredWars: BlitzReplayDeclaredWar[];
+  deltaConcludedWars: BlitzReplayConcludedWar[];
   declaredWarCount: number;
   concludedWarCount: number;
 };
@@ -86,6 +92,7 @@ export type BlitzPlannerAction =
   | { type: "set-text-field"; field: "attackers" | "defenders" | "horizonTurns"; value: string }
   | { type: "set-ordinal-field"; field: "sideModeOrdinal" | "rebuyModeOrdinal"; value: number }
   | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTrace"; value: boolean }
+  | { type: "clear-built-state" }
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
   | { type: "set-active-result-mode"; value: BlitzResultMode }
   | { type: "back-to-draft" }
@@ -95,6 +102,7 @@ export type BlitzPlannerAction =
   | { type: "remove-manual-war"; id: string }
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
+  | { type: "clear-manual-wars-by-declarers"; nationIds: readonly number[] }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "replace-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBits" | "researchBits"; value: number }
@@ -262,13 +270,33 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         [action.field]: action.value,
       };
-    case "apply-response":
+    case "clear-built-state":
       return {
         ...state,
-        previewResponse: action.mode === "preview" ? action.response : state.previewResponse,
-        runResponse: action.mode === "run" ? action.response : state.runResponse,
-        activeResultMode: action.mode,
+        manualWars: [],
+        nationEditsById: {},
+        previewResponse: null,
+        runResponse: null,
+        activeResultMode: "preview",
       };
+    case "apply-response": {
+      const normalizedResponse = normalizeBlitzResponseExistingWarMode(action.response, state.includeExistingWars);
+      if (action.mode === "preview") {
+        return {
+          ...state,
+          previewResponse: normalizedResponse,
+          runResponse: null,
+          activeResultMode: "preview",
+        };
+      }
+
+      return {
+        ...state,
+        previewResponse: state.previewResponse,
+        runResponse: normalizedResponse,
+        activeResultMode: "run",
+      };
+    }
     case "set-active-result-mode":
       return {
         ...state,
@@ -321,6 +349,17 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         manualWars: [],
       };
+    case "clear-manual-wars-by-declarers": {
+      if (action.nationIds.length === 0 || state.manualWars.length === 0) {
+        return state;
+      }
+
+      const declarerIds = new Set(action.nationIds);
+      return {
+        ...state,
+        manualWars: state.manualWars.filter((war) => !declarerIds.has(Number(war.declarerNationId))),
+      };
+    }
     case "set-nation-edit-field": {
       const nextEdit = {
         ...(state.nationEditsById[action.nationId] ?? createEmptyNationEdit(action.nationId)),
@@ -632,6 +671,12 @@ function toPlannedWar(draft: BlitzManualWarDraft): BlitzPlannedWar | null {
 export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResultMode): BlitzPlanRequest {
   const referenceResponse = state.previewResponse ?? state.runResponse;
   const nationById = new Map<number, BlitzNationRow>((referenceResponse?.nations ?? []).map((row) => [row.nationId, row]));
+  const attackerSelector = referenceResponse?.attackerNationIds.length
+    ? referenceResponse.attackerNationIds.join(",")
+    : (toTrimmedOrNull(state.attackers) ?? "*");
+  const defenderSelector = referenceResponse?.defenderNationIds.length
+    ? referenceResponse.defenderNationIds.join(",")
+    : (toTrimmedOrNull(state.defenders) ?? "*");
   const edits = Object.values(state.nationEditsById)
     .map((edit) => toDraftEdit(edit, nationById.get(edit.nationId)))
     .filter((edit): edit is BlitzDraftEdit => Boolean(edit));
@@ -640,8 +685,8 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
     .filter((war): war is BlitzPlannedWar => Boolean(war));
 
   return {
-    attackers: toTrimmedOrNull(state.attackers) ?? "*",
-    defenders: toTrimmedOrNull(state.defenders) ?? "*",
+    attackers: attackerSelector,
+    defenders: defenderSelector,
     edits,
     plannedWars,
     sideModeOrdinal: state.sideModeOrdinal,
@@ -843,14 +888,20 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
     return [];
   }
 
+  const initialAbsoluteTurn = trace.initialFrame.currentTurn;
   const nationById = new Map<number, BlitzNationReplayState>(trace.initialFrame.nations.map((nation) => [nation.nationId, nation]));
   const warByKey = new Map<string, BlitzWarReplayState>(trace.initialFrame.wars.map((war) => [replayWarKey(war), war]));
+  let declaredWarCount = 0;
+  let concludedWarCount = 0;
   const frames: BlitzReplayFrameView[] = [{
     key: "initial",
-    label: `Turn ${trace.initialFrame.currentTurn}`,
-    currentTurn: trace.initialFrame.currentTurn,
+    label: "Turn 0",
+    currentTurn: 0,
+    absoluteTurn: initialAbsoluteTurn,
     nations: Array.from(nationById.values()).sort((left, right) => left.nationId - right.nationId),
     wars: Array.from(warByKey.values()).sort((left, right) => replayWarKey(left).localeCompare(replayWarKey(right))),
+    deltaDeclaredWars: [],
+    deltaConcludedWars: [],
     declaredWarCount: 0,
     concludedWarCount: 0,
   }];
@@ -862,15 +913,23 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
     delta.wars.forEach((war) => {
       warByKey.set(replayWarKey(war), war);
     });
+    delta.concludedWars.forEach((war) => {
+      warByKey.delete(`${war.declarerNationId}:${war.targetNationId}`);
+    });
+    declaredWarCount += delta.declaredWars.length;
+    concludedWarCount += delta.concludedWars.length;
 
     frames.push({
       key: `delta-${index}`,
-      label: `Turn ${delta.turn}`,
-      currentTurn: delta.turn,
+      label: `Turn ${Math.max(0, delta.turn - initialAbsoluteTurn)}`,
+      currentTurn: Math.max(0, delta.turn - initialAbsoluteTurn),
+      absoluteTurn: delta.turn,
       nations: Array.from(nationById.values()).sort((left, right) => left.nationId - right.nationId),
       wars: Array.from(warByKey.values()).sort((left, right) => replayWarKey(left).localeCompare(replayWarKey(right))),
-      declaredWarCount: delta.declaredWars.length,
-      concludedWarCount: delta.concludedWars.length,
+      deltaDeclaredWars: [...delta.declaredWars],
+      deltaConcludedWars: [...delta.concludedWars],
+      declaredWarCount,
+      concludedWarCount,
     });
   });
 

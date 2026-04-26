@@ -353,6 +353,51 @@ describe("DataTable", () => {
     });
   });
 
+  it("loads the full row set when row details are enabled", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockImplementation(async (state: TableQueryState) => {
+        const start = state.viewport?.start ?? 0;
+        const end = state.viewport?.end ?? 0;
+        const rows = Array.from({ length: Math.max(0, end - start) }, (_, index) => {
+          const rowNumber = start + index + 1;
+          return {
+            id: `row-${rowNumber}`,
+            cells: {
+              "placeholder:name": {
+                view: { kind: "text", text: `Row ${rowNumber}` },
+              },
+            },
+          };
+        });
+
+        return createPageResult({
+          rows,
+        });
+      }),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+
+    render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(provider)}
+        searchSet={new Set()}
+        renderRowDetails={() => <div>details</div>}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(provider.query).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Row 100")).toBeTruthy();
+    });
+  });
+
   it("keeps the table mounted during follow-up queries after the first page resolves", async () => {
     let resolveInitialQuery: ((result: TablePageResult) => void) | null = null;
     let resolveSecondQuery: ((result: TablePageResult) => void) | null = null;

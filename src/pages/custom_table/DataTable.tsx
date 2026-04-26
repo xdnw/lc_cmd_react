@@ -1,4 +1,4 @@
-import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TableVirtuoso } from "react-virtuoso";
 
 import { useDialog } from "@/components/layout/DialogContext";
@@ -416,6 +416,9 @@ export function DataTable({
   tableHeight,
   searchSet,
   rowClassName,
+  rowContainerClassName,
+  rowContainerStyle,
+  rowContainerProps,
   showIndexColumn = true,
   indexCellRenderer,
   indexColumnWidth,
@@ -435,6 +438,9 @@ export function DataTable({
   tableHeight?: string;
   searchSet: Set<number>;
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  rowContainerClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  rowContainerStyle?: (row: JSONValue[], rowIdx: number) => CSSProperties | undefined;
+  rowContainerProps?: (row: JSONValue[], rowIdx: number) => Omit<React.HTMLAttributes<HTMLTableRowElement>, "className" | "style"> | undefined;
   showIndexColumn?: boolean;
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
   indexColumnWidth?: number;
@@ -567,10 +573,24 @@ export function DataTable({
       }));
   }, [bootstrap, controlledExpandedRowIds, controlledExpandedRowIdsKey, requestedSort]);
 
+  const pageQueryControllerState = useMemo<TableControllerState | null>(() => {
+    if (!bootstrap || !controllerState || !rowDetailsEnabled) {
+      return controllerState;
+    }
+
+    return {
+      ...controllerState,
+      viewport: {
+        start: 0,
+        end: Math.max(0, bootstrap.rowCount),
+      },
+    };
+  }, [bootstrap, controllerState, rowDetailsEnabled]);
+
   const pageQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
-    controllerState,
-  }), [bootstrap, controllerState]);
+    controllerState: pageQueryControllerState,
+  }), [bootstrap, pageQueryControllerState]);
   const snapshotQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
     controllerState,
@@ -1069,6 +1089,36 @@ export function DataTable({
     );
   }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
 
+  const getRowContainerClass = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
+    const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
+    if (!row) {
+      return undefined;
+    }
+
+    const rawRow = model.getRawRowById(row.id) ?? [];
+    return rowContainerClassName?.(rawRow, absoluteIndex);
+  }, [loadedRowsByIndex, model, rowContainerClassName]);
+
+  const getRowContainerStyle = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
+    const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
+    if (!row) {
+      return undefined;
+    }
+
+    const rawRow = model.getRawRowById(row.id) ?? [];
+    return rowContainerStyle?.(rawRow, absoluteIndex);
+  }, [loadedRowsByIndex, model, rowContainerStyle]);
+
+  const getRowContainerProps = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
+    const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
+    if (!row) {
+      return undefined;
+    }
+
+    const rawRow = model.getRawRowById(row.id) ?? [];
+    return rowContainerProps?.(rawRow, absoluteIndex);
+  }, [loadedRowsByIndex, model, rowContainerProps]);
+
   const renderExpandedRow = useCallback((row: TablePageRow, absoluteIndex: number) => {
     if (!rowDetailsEnabled || !renderRowDetails || !expandedRowIdSet.has(row.id)) {
       return null;
@@ -1142,7 +1192,7 @@ export function DataTable({
           <tbody>
             {loadedRows.map((row, rowIndex) => (
               <React.Fragment key={row.id}>
-                <tr>{renderRowCells(rowIndex, row)}</tr>
+                <tr {...getRowContainerProps(rowIndex, row)} className={getRowContainerClass(rowIndex, row)} style={getRowContainerStyle(rowIndex, row)}>{renderRowCells(rowIndex, row)}</tr>
                 {renderExpandedRow(row, rowIndex)}
               </React.Fragment>
             ))}

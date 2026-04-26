@@ -23,27 +23,32 @@
   surface because changing it requires rebuilding the preview rows.
 - The row matcher is now a `Set<DBNation>` `ArgInput` and resolves selected ids
   through the shared `table` endpoint before checking table row checkboxes.
-- Row details are context-only: active wars, nation facts, planner/manual
-  assignments, and removing an assigned manual war. The old row-local edit and
-  declaration controls were deleted; draft edit controls live in the single
-  top-level post-build control set.
-- The top-level post-build overrides now include selected-row activity,
-  war-policy, average-infra double input, reset hour, `Set<Project>`,
-  `Map<Research,Integer>`, exact unit counts, initial buys used, max-units, and
-  reset controls.
+- Row details are context-only and compact: activity/policy/infra state,
+  projects, research levels, exact unit counts, buys used, existing wars,
+  planner assignments, and removable manual drafts. The expander no longer
+  re-states the nation header or wraps those facts in card sections.
+- The top-level post-build overrides now use typed inputs for selected-row
+  activity, war-policy, average-infra double input, reset hour integer,
+  `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
+  and reset controls. MMR is UI-only convenience that expands into exact unit
+  and buy arrays in reducer state before requests are built.
 - Manual declarations are checkbox-driven from selected attacker/defender rows.
-  The direction selector chooses offensive or defensive declaration direction,
-  and Declare rejects empty side selection, self/active-war pairs, and duplicate
+  The Declare action is a dropdown button with offensive/defensive directions,
+  and it rejects empty side selection, self/active-war pairs, and duplicate
   manual assignments through the modal dialog before adding any drafts.
-- Compact nation tables expose only nation, cities, average infra, soldier %,
-  tank %, aircraft %, missiles|nukes, and off|def slot columns. Unit percentage
-  cells are badge-styled, edited infra and military cells show an asterisk, and
-  row styling encodes activity plus a left strength marker. Nation-link hover
-  text includes current fighting/assigned nations and planner-provided legal
-  opponents when a run response supplies them.
+- Compact nation tables still expose only nation, cities, average infra,
+  soldier %, tank %, aircraft %, missiles|nukes, and off|def slot columns. Unit
+  percentage cells are badge-styled, edited values show asterisks, and the row
+  background now renders as a full-row militarization progress bar instead of
+  per-cell activity/strength chrome. Hovering a row now dims unrelated rows,
+  outlines direct wars/assignments differently from legal-only opponents, and
+  still keeps the nation-link hover text for the current fighting/assigned
+  nations plus planner-provided legal opponents when a run response supplies
+  them.
 - Shared table row details are controlled by the page, so the blitz page can
-  expand/collapse all rows without duplicating table state. Shared expanded-row
-  rendering now uses set membership for row checks.
+  expand/collapse all rows without duplicating table state. The shared full-row
+  path now forces a full data query when row details are enabled, which fixes
+  the old hard truncation on detail tables.
 - Trace capture is opt-in after tables exist; trace navigation appears only
   after the planner returns trace frames.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
@@ -63,8 +68,8 @@
 
 ## Last Verified Commands
 
-- `npm run typecheck`
-- `npm test -- src/pages/war/blitz/blitzState.test.ts src/pages/custom_table/DataTable.test.tsx src/appRoutes.test.ts`
+- `runTests: src/pages/war/blitz/blitzState.test.ts`
+- `runTests: src/pages/custom_table/DataTable.test.tsx`
 
 ## Blockers
 

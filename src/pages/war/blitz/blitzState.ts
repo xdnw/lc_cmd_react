@@ -14,6 +14,7 @@ import {
   type BlitzWarReplayState,
   labelFromOrdinal,
 } from "./blitzApi";
+import { applyBlitzNationEdit, diffBits, mmrOverridesForNation } from "./blitzNationMath";
 
 export type BlitzResultMode = "preview" | "run";
 export type BlitzForceActiveValue = "AUTO" | "TRUE" | "FALSE";
@@ -36,7 +37,9 @@ export type BlitzNationEditDraft = {
   avgInfraCents: string;
   resetHour: string;
   projectBitsSet: number;
+  projectBitsClear: number;
   researchBitsSet: number;
+  researchBitsClear: number;
   unitCounts: Partial<Record<number, string>>;
   unitsBoughtToday: Partial<Record<number, string>>;
 };
@@ -81,9 +84,10 @@ export type BlitzPlannerAction =
   | { type: "clear-manual-wars" }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
-  | { type: "set-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBitsSet" | "researchBitsSet"; value: number }
+  | { type: "replace-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBits" | "researchBits"; value: number }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-unit-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
+  | { type: "set-nation-mmr-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; value: string }
   | { type: "set-selected-unit-counts-to-caps"; nationIds: readonly number[] }
   | { type: "clear-nation-edit"; nationId: number }
   | { type: "clear-nation-edits"; nationIds: readonly number[] };
@@ -123,7 +127,9 @@ function createEmptyNationEdit(nationId: number): BlitzNationEditDraft {
     avgInfraCents: "",
     resetHour: "",
     projectBitsSet: 0,
+    projectBitsClear: 0,
     researchBitsSet: 0,
+    researchBitsClear: 0,
     unitCounts: {},
     unitsBoughtToday: {},
   };
@@ -310,17 +316,32 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         nationEditsById: nextEdits,
       };
     }
-    case "set-nation-bit-field-bulk": {
-      if (action.nationIds.length === 0 || action.value === 0) {
+    case "replace-nation-bit-field-bulk": {
+      if (action.nationIds.length === 0) {
         return state;
       }
 
+      const activeResponse = getActiveBlitzResponse(state);
+      const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
       const nextEdits = { ...state.nationEditsById };
       action.nationIds.forEach((nationId) => {
         const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
+        const baseNation = baseNationById.get(nationId);
+        const baseBits = action.field === "projectBits"
+          ? baseNation?.projectBits ?? 0
+          : baseNation?.researchBits ?? 0;
+        const { setBits, clearBits } = diffBits(baseBits, action.value);
         nextEdits[nationId] = {
           ...currentEdit,
-          [action.field]: currentEdit[action.field] | action.value,
+          ...(action.field === "projectBits"
+            ? {
+              projectBitsSet: setBits,
+              projectBitsClear: clearBits,
+            }
+            : {
+              researchBitsSet: setBits,
+              researchBitsClear: clearBits,
+            }),
         };
       });
 
@@ -370,6 +391,39 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         nationEditsById: nextEdits,
       };
     }
+    case "set-nation-mmr-field-bulk": {
+      if (action.nationIds.length === 0) {
+        return state;
+      }
+
+      const selectedIds = new Set(action.nationIds);
+      const activeResponse = getActiveBlitzResponse(state);
+      const nextEdits = { ...state.nationEditsById };
+      activeResponse?.nations.forEach((nation) => {
+        if (!selectedIds.has(nation.nationId)) {
+          return;
+        }
+
+        const currentEdit = nextEdits[nation.nationId] ?? createEmptyNationEdit(nation.nationId);
+        const effectiveNation = applyBlitzNationEdit(nation, currentEdit);
+        nextEdits[nation.nationId] = {
+          ...currentEdit,
+          [action.bucket]: mmrOverridesForNation({
+            bucket: action.bucket,
+            cities: nation.cities,
+            projectBits: effectiveNation.projectBits,
+            researchBits: effectiveNation.researchBits,
+            mmrValue: action.value,
+            currentOverrides: currentEdit[action.bucket],
+          }),
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
     case "set-selected-unit-counts-to-caps": {
       const selectedIds = new Set(action.nationIds);
       if (selectedIds.size === 0) {
@@ -384,9 +438,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         }
 
         const currentEdit = nextEdits[nation.nationId] ?? createEmptyNationEdit(nation.nationId);
+        const effectiveNation = applyBlitzNationEdit(nation, currentEdit);
         const nextUnitCounts = { ...currentEdit.unitCounts };
         EDITABLE_MILITARY_UNIT_ORDINALS.forEach((ordinal) => {
-          nextUnitCounts[ordinal] = String(nation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0);
+          nextUnitCounts[ordinal] = String(effectiveNation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0);
         });
         nextEdits[nation.nationId] = {
           ...currentEdit,
@@ -501,7 +556,9 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
     || avgInfraCents != null
     || resetHour != null
     || edit.projectBitsSet !== 0
+    || edit.projectBitsClear !== 0
     || edit.researchBitsSet !== 0
+    || edit.researchBitsClear !== 0
     || unitCountsByMilitaryUnitOrdinal != null
     || unitsBoughtTodayByMilitaryUnitOrdinal != null;
 
@@ -517,9 +574,9 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
     unitCountsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal,
     projectBitsSet: edit.projectBitsSet,
-    projectBitsClear: 0,
+    projectBitsClear: edit.projectBitsClear,
     researchBitsSet: edit.researchBitsSet,
-    researchBitsClear: 0,
+    researchBitsClear: edit.researchBitsClear,
     resetHour,
   };
 }

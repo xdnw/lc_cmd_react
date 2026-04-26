@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { JSONValue } from "@/lib/internaltypes";
 
@@ -47,6 +47,9 @@ export function InMemoryDataTable({
   showIndexColumn = true,
   highlightedRowIndexes,
   rowClassName,
+  rowContainerClassName,
+  rowContainerStyle,
+  rowContainerProps,
   indexCellRenderer,
   indexColumnWidth,
   onRowsRendered,
@@ -68,6 +71,9 @@ export function InMemoryDataTable({
   showIndexColumn?: boolean;
   highlightedRowIndexes?: ReadonlySet<number> | readonly number[];
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  rowContainerClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
+  rowContainerStyle?: (row: JSONValue[], rowIdx: number) => CSSProperties | undefined;
+  rowContainerProps?: (row: JSONValue[], rowIdx: number) => Omit<React.HTMLAttributes<HTMLTableRowElement>, "className" | "style"> | undefined;
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
   indexColumnWidth?: number;
   onRowsRendered?: (rows: JSONValue[][]) => void;
@@ -167,6 +173,9 @@ export function InMemoryDataTable({
       tableHeight={fillAvailableHeight ? "100%" : undefined}
       searchSet={searchSet}
       rowClassName={rowClassName}
+      rowContainerClassName={rowContainerClassName}
+      rowContainerStyle={rowContainerStyle}
+      rowContainerProps={rowContainerProps}
       showIndexColumn={showIndexColumn}
       indexCellRenderer={indexCellRenderer}
       indexColumnWidth={indexColumnWidth}

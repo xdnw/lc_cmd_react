@@ -16,6 +16,7 @@ import {
   getLegalManualWarDeclarerIds,
   getLegalManualWarTargetIds,
 } from "./blitzState";
+import { parseResearchBitsInput } from "./blitzNationMath";
 
 function createResponse(): BlitzPlanResponse {
   return {
@@ -190,7 +191,9 @@ describe("buildBlitzPlanRequest", () => {
       avgInfraCents: "290000",
       resetHour: "11",
       projectBitsSet: 0,
+      projectBitsClear: 0,
       researchBitsSet: 0,
+      researchBitsClear: 0,
       unitCounts: { 0: "12345", 7: "14" },
       unitsBoughtToday: { 2: "9" },
     };
@@ -277,7 +280,7 @@ describe("initial webtable parsing", () => {
     }));
     expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
     expect(parsed.rows[0]?.unitCapsByMilitaryUnitOrdinal[7]).toBe(60);
-    expect(parsed.rows[0]?.unitsBoughtTodayByMilitaryUnitOrdinal[0]).toBe(100);
+    expect(parsed.rows[0]?.unitsBoughtTodayByMilitaryUnitOrdinal[0]).toBe(101900);
   });
 
   it("builds existing wars from the active-wars table output", () => {
@@ -448,9 +451,69 @@ describe("blitzPlannerReducer", () => {
     expect(cleared.nationEditsById[101]?.forceActive).toBe("FALSE");
     expect(withPolicy.nationEditsById[101]?.policyOrdinal).toBe("3");
     expect(cleared.nationEditsById[101]?.avgInfraCents).toBe("250000");
-    expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("12000");
+    expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("240000");
     expect(withInitialBuy.nationEditsById[201]?.unitsBoughtToday[2]).toBe("17");
     expect(cleared.nationEditsById[201]).toBeUndefined();
+  });
+
+  it("stores exact project and research replacement diffs against the base row", () => {
+    const response = createResponse();
+    response.nations[0] = {
+      ...response.nations[0]!,
+      projectBits: 3,
+      researchBits: 1,
+    };
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response,
+    });
+
+    const withProjects = blitzPlannerReducer(withPreview, {
+      type: "replace-nation-bit-field-bulk",
+      nationIds: [101],
+      field: "projectBits",
+      value: 2,
+    });
+    const withResearch = blitzPlannerReducer(withProjects, {
+      type: "replace-nation-bit-field-bulk",
+      nationIds: [101],
+      field: "researchBits",
+      value: parseResearchBitsInput("{ground_efficiency=2}"),
+    });
+
+    expect(withResearch.nationEditsById[101]).toEqual(expect.objectContaining({
+      projectBitsSet: 0,
+      projectBitsClear: 1,
+      researchBitsSet: parseResearchBitsInput("{ground_efficiency=2}"),
+      researchBitsClear: 1,
+    }));
+  });
+
+  it("expands MMR bulk edits into exact unit and buy overrides", () => {
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+
+    const withUnits = blitzPlannerReducer(withPreview, {
+      type: "set-nation-mmr-field-bulk",
+      nationIds: [101],
+      bucket: "unitCounts",
+      value: "5/5/5/3",
+    });
+    const withBuys = blitzPlannerReducer(withUnits, {
+      type: "set-nation-mmr-field-bulk",
+      nationIds: [101],
+      bucket: "unitsBoughtToday",
+      value: "1/1/1/1",
+    });
+
+    expect(withBuys.nationEditsById[101]?.unitCounts[0]).toBe("240000");
+    expect(withBuys.nationEditsById[101]?.unitCounts[3]).toBe("240");
+    expect(withBuys.nationEditsById[101]?.unitsBoughtToday[0]).toBe("16000");
+    expect(withBuys.nationEditsById[101]?.unitsBoughtToday[2]).toBe("48");
   });
 });
 

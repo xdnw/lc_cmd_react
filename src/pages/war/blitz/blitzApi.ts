@@ -1,6 +1,8 @@
 import { ApiEndpoint, type CommonEndpoint } from "@/lib/BulkQuery";
 import type { WebTable } from "@/lib/apitypes";
 
+import { deriveUnitsBoughtTodayFromRemainingBuys } from "./blitzNationMath";
+
 export interface BlitzDraftEdit {
   nationId: number;
   forceActive: boolean | null;
@@ -541,13 +543,21 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
     }
 
     lookupByNationId.set(lookup.nationId, lookup);
+    const projectBits = toInt(row[20]);
+    const researchBits = toInt(row[21]);
+    const remainingUnitBuys = unitArrayFromRow(row, 29);
     nationRows.push({
       nationId: lookup.nationId,
       allianceId: lookup.allianceId,
       cities: toInt(row[4]),
       unitsByMilitaryUnitOrdinal: unitArrayFromRow(row, 6),
       unitCapsByMilitaryUnitOrdinal: unitArrayFromRow(row, 22),
-      unitsBoughtTodayByMilitaryUnitOrdinal: unitArrayFromRow(row, 29),
+      unitsBoughtTodayByMilitaryUnitOrdinal: deriveUnitsBoughtTodayFromRemainingBuys({
+        cities: toInt(row[4]),
+        projectBits,
+        researchBits,
+        remainingBuysByMilitaryUnitOrdinal: remainingUnitBuys,
+      }),
       avgInfraCents: Math.round(toNumber(row[5]) * 100),
       beigeTurns: toInt(row[13]),
       vmTurns: toInt(row[14]),
@@ -557,8 +567,8 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
       freeDefensiveSlots: Math.max(0, 3 - toInt(row[18])),
       maxOffensiveSlots: toInt(row[17]),
       policyOrdinal: enumOrdinal(row[19], WAR_POLICY_ORDINAL_BY_LABEL, -1),
-      projectBits: toInt(row[20]),
-      researchBits: toInt(row[21]),
+      projectBits,
+      researchBits,
       activeOrdinal: 2,
     });
   });

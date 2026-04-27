@@ -1,4 +1,11 @@
 import { parseSearchParamStringRecord, writeSearchParamStringRecord, type SearchParamStringSpec } from "@/lib/searchParams";
+import {
+  formatActivityBp,
+  formatDecimal,
+  formatInactiveMinutes,
+  parseNonNegativeInt,
+  parsePositiveInt,
+} from "@/lib/utils";
 
 import {
   EDITABLE_MILITARY_UNIT_ORDINALS,
@@ -553,12 +560,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
 }
 
 function toPositiveInt(value: string | number | null | undefined): number | null {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return Math.trunc(parsed);
+  return parsePositiveInt(value);
 }
 
 function toClampedPositiveInt(value: string | number | null | undefined, fallback: number, min: number, max: number): number {
@@ -571,16 +573,7 @@ function toClampedPositiveInt(value: string | number | null | undefined, fallbac
 }
 
 function toNonNegativeInt(value: string | number | null | undefined): number | null {
-  if (value == null || value === "") {
-    return null;
-  }
-
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return null;
-  }
-
-  return Math.trunc(parsed);
+  return parseNonNegativeInt(value);
 }
 
 function toTrimmedOrNull(value: string): string | null {
@@ -738,33 +731,8 @@ function hyperlinkFormula(url: string, label: string): string {
   return `=HYPERLINK("${escapeFormulaText(url)}","${escapeFormulaText(label)}")`;
 }
 
-function formatDecimal(value: number): string {
-  return Number.isFinite(value) ? value.toFixed(2).replace(/\.00$/, "") : "";
-}
-
-function formatInactiveMinutes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) {
-    return "0m";
-  }
-
-  if (value >= 1440 && value % 1440 === 0) {
-    return `${Math.trunc(value / 1440)}d`;
-  }
-
-  if (value >= 60 && value % 60 === 0) {
-    return `${Math.trunc(value / 60)}h`;
-  }
-
-  return `${Math.trunc(value)}m`;
-}
-
-function formatActivityBp(value: number): string {
-  if (!Number.isFinite(value)) {
-    return "";
-  }
-
-  return formatDecimal(value / 100);
-}
+// formatDecimal / formatInactiveMinutes / formatActivityBp now come from
+// @/lib/utils so the duplicates in this file have been removed.
 
 function renderAssignmentCell(assignment: BlitzAssignedWar, lookupByNationId: Map<number, BlitzNationLookupRow>): string {
   const lookup = lookupByNationId.get(assignment.declarerNationId);

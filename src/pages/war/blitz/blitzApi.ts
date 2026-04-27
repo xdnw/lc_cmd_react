@@ -1,7 +1,27 @@
-import { ApiEndpoint, type CommonEndpoint } from "@/lib/BulkQuery";
 import type { WebTable } from "@/lib/apitypes";
+import { ApiEndpoint, type CommonEndpoint } from "@/lib/BulkQuery";
+import type { PlaceholderCommandArgs, PlaceholderCommandName } from "@/lib/layouts/types";
+import { placeholder } from "@/lib/placeholders";
+import {
+  formatActivityBp,
+  formatDecimal as sharedFormatDecimal,
+  formatInactiveMinutes,
+  labelFromOrdinal as sharedLabelFromOrdinal,
+  ordinalFromCell,
+  parseActivityBasisPoints,
+  parseCellText,
+  parseFiniteNumber,
+  parseInt32,
+  parsePositiveInt,
+} from "@/lib/utils";
 
-import { deriveUnitsBoughtTodayFromRemainingBuys } from "./blitzNationMath";
+import { DEFENSIVE_SLOT_CAP, deriveUnitsBoughtTodayFromRemainingBuys } from "./blitzNationMath";
+
+// Re-export shared formatters under the historical names so call sites in this
+// folder don't need to be touched as part of the dedup pass.
+export const formatDecimal = sharedFormatDecimal;
+export const labelFromOrdinal = sharedLabelFromOrdinal;
+export { formatActivityBp, formatInactiveMinutes };
 
 export interface BlitzDraftEdit {
   nationId: number;
@@ -213,72 +233,10 @@ export const BLITZPLAN: CommonEndpoint<BlitzPlanResponse, BlitzPlanEndpointArgs,
   ),
 };
 
-export type BlitzWarsBetweenEndpointArgs = {
-  sideA?: string;
-  sideB?: string;
-  columns?: string[] | string;
-};
-
-export type BlitzWarsInvolvingEndpointArgs = {
-  nations?: string;
-  columns?: string[] | string;
-};
-
-export const WARS_BETWEEN: CommonEndpoint<WebTable, BlitzWarsBetweenEndpointArgs, BlitzWarsBetweenEndpointArgs> = {
-  endpoint: new ApiEndpoint<WebTable>(
-    "warsbetween",
-    "warsBetween",
-    {
-      sideA: {
-        name: "sideA",
-        optional: true,
-        type: "Set<DBNation>",
-        def: "*",
-      },
-      sideB: {
-        name: "sideB",
-        optional: true,
-        type: "Set<DBNation>",
-        def: "*",
-      },
-      columns: {
-        name: "columns",
-        type: "List<String>[TextArea]",
-      },
-    },
-    (data: unknown) => data as WebTable,
-    30,
-    "SessionStorage",
-    "WebTable",
-    "Render active wars between two selected nation populations as a WebTable",
-    false,
-  ),
-};
-
-export const WARS_INVOLVING: CommonEndpoint<WebTable, BlitzWarsInvolvingEndpointArgs, BlitzWarsInvolvingEndpointArgs> = {
-  endpoint: new ApiEndpoint<WebTable>(
-    "warsinvolving",
-    "warsInvolving",
-    {
-      nations: {
-        name: "nations",
-        optional: true,
-        type: "Set<DBNation>",
-        def: "*",
-      },
-      columns: {
-        name: "columns",
-        type: "List<String>[TextArea]",
-      },
-    },
-    (data: unknown) => data as WebTable,
-    30,
-    "SessionStorage",
-    "WebTable",
-    "Render active wars involving selected nations as a WebTable",
-    false,
-  ),
-};
+// `warsbetween` / `warsinvolving` and `table` endpoints are exported from
+// src/lib/endpoints.ts (WARSBETWEEN / WARSINVOLVING / TABLE). The blitz page
+// imports those directly; this module no longer redeclares them.
+export type BlitzWarsInvolvingEndpointArgs = { nations?: string; columns?: string[] | string };
 
 export type BlitzNationLookupRow = {
   nationId: number;
@@ -291,69 +249,85 @@ export type BlitzNationLookupRow = {
   weeklyActivityText: string;
 };
 
+// Build placeholder column arrays through a typed helper so command names are
+// checked against COMMANDS.placeholders.DBNation / DBWar at compile time.
+const dbn = <C extends PlaceholderCommandName<"DBNation">>(
+  cmd: C,
+  args?: PlaceholderCommandArgs<"DBNation", C>,
+): string => placeholder("DBNation", cmd, args);
+
+type UnitArg = "soldier" | "tank" | "aircraft" | "ship" | "spies" | "missile" | "nuke";
+const unitCapCol = (unit: UnitArg) =>
+  dbn("getunitcap", { unit } as PlaceholderCommandArgs<"DBNation", "getunitcap">);
+const remainingBuyCol = (unit: UnitArg) =>
+  dbn("getremainingunitbuy", { unit } as PlaceholderCommandArgs<"DBNation", "getremainingunitbuy">);
+
 export const BLITZ_NATION_LOOKUP_COLUMNS = [
-  "{getid}",
-  "{getname}",
-  "{getalliance_id}",
-  "{getalliancename}",
-  "{getscore}",
-  "{getactive_m}",
-  "{login_daychange}",
-  "{avg_daily_login_week}",
+  dbn("getid"),
+  dbn("getname"),
+  dbn("getalliance_id"),
+  dbn("getalliancename"),
+  dbn("getscore"),
+  dbn("getactive_m"),
+  dbn("login_daychange"),
+  dbn("avg_daily_login_week"),
 ] as const;
 
 export const BLITZ_INITIAL_NATION_COLUMNS = [
-  "{getid}",
-  "{getname}",
-  "{getalliance_id}",
-  "{getalliancename}",
-  "{getscore}",
-  "{getcities}",
-  "{getavg_infra}",
-  "{getsoldiers}",
-  "{gettanks}",
-  "{getaircraft}",
-  "{getships}",
-  "{getmissiles}",
-  "{getnukes}",
-  "{getspies}",
-  "{getbeigeturns}",
-  "{getvm_turns}",
-  "{getactive_m}",
-  "{getdc_turn}",
-  "{getoff}",
-  "{getmaxoff}",
-  "{getdef}",
-  "{getwarpolicy}",
-  "{getprojectbitmask}",
-  "{getresearchbits}",
-  "{getunitcap(unit:soldier)}",
-  "{getunitcap(unit:tank)}",
-  "{getunitcap(unit:aircraft)}",
-  "{getunitcap(unit:ship)}",
-  "{getunitcap(unit:spies)}",
-  "{getunitcap(unit:missile)}",
-  "{getunitcap(unit:nuke)}",
-  "{getremainingunitbuy(unit:soldier)}",
-  "{getremainingunitbuy(unit:tank)}",
-  "{getremainingunitbuy(unit:aircraft)}",
-  "{getremainingunitbuy(unit:ship)}",
-  "{getremainingunitbuy(unit:spies)}",
-  "{getremainingunitbuy(unit:missile)}",
-  "{getremainingunitbuy(unit:nuke)}",
-  "{getactive_m}",
-  "{login_daychange}",
-  "{avg_daily_login_week}",
-  "{getcolor}",
+  dbn("getid"),
+  dbn("getname"),
+  dbn("getalliance_id"),
+  dbn("getalliancename"),
+  dbn("getscore"),
+  dbn("getcities"),
+  dbn("getavg_infra"),
+  dbn("getsoldiers"),
+  dbn("gettanks"),
+  dbn("getaircraft"),
+  dbn("getships"),
+  dbn("getmissiles"),
+  dbn("getnukes"),
+  dbn("getspies"),
+  dbn("getbeigeturns"),
+  dbn("getvm_turns"),
+  dbn("getactive_m"),
+  dbn("getdc_turn"),
+  dbn("getoff"),
+  dbn("getmaxoff"),
+  dbn("getdef"),
+  dbn("getwarpolicy"),
+  dbn("getprojectbitmask"),
+  dbn("getresearchbits"),
+  unitCapCol("soldier"),
+  unitCapCol("tank"),
+  unitCapCol("aircraft"),
+  unitCapCol("ship"),
+  unitCapCol("spies"),
+  unitCapCol("missile"),
+  unitCapCol("nuke"),
+  remainingBuyCol("soldier"),
+  remainingBuyCol("tank"),
+  remainingBuyCol("aircraft"),
+  remainingBuyCol("ship"),
+  remainingBuyCol("spies"),
+  remainingBuyCol("missile"),
+  remainingBuyCol("nuke"),
+  dbn("getactive_m"),
+  dbn("login_daychange"),
+  dbn("avg_daily_login_week"),
+  dbn("getcolor"),
 ] as const;
 
+const dbwar = <C extends PlaceholderCommandName<"DBWar">>(cmd: C): string =>
+  placeholder("DBWar", cmd);
+
 export const BLITZ_EXISTING_WAR_COLUMNS = [
-  "{getwarid}",
-  "{getattacker_id}",
-  "{getdefender_id}",
-  "{getwartype}",
-  "{getstatus}",
-  "{getturnsleft}",
+  dbwar("getwarid"),
+  dbwar("getattacker_id"),
+  dbwar("getdefender_id"),
+  dbwar("getwartype"),
+  dbwar("getstatus"),
+  dbwar("getturnsleft"),
 ] as const;
 
 export const BLITZ_SIDE_MODE_LABELS = ["Attackers Only", "Defenders Only", "Both Sides"] as const;
@@ -371,108 +345,13 @@ export const NATION_COLOR_LABELS = [
 ] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
 
-const WAR_POLICY_ORDINAL_BY_LABEL = new Map(WAR_POLICY_LABELS.map((label, index) => [label.toLowerCase(), index]));
-const NATION_COLOR_ORDINAL_BY_LABEL = new Map(NATION_COLOR_LABELS.map((label, index) => [label.toLowerCase(), index]));
-const WAR_TYPE_ORDINAL_BY_LABEL = new Map(WAR_TYPE_LABELS.map((label, index) => [label.toLowerCase(), index]));
-const WAR_STATUS_ORDINAL_BY_LABEL = new Map(WAR_STATUS_LABELS.map((label, index) => [label.toLowerCase(), index]));
-const DEFENSIVE_SLOT_CAP = 3;
-
-function toPositiveInt(value: unknown): number | null {
-  const parsed = toNumber(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return Math.trunc(parsed);
-}
-
-function toNumber(value: unknown): number {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : 0;
-  }
-
-  if (Array.isArray(value)) {
-    return toNumber(value.map(toText).filter(Boolean).join(" "));
-  }
-
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>;
-    const preferredKeys = ["value", "text", "label", "title", "display", "name", "html"];
-    for (const key of preferredKeys) {
-      if (key in record) {
-        const parsed = toNumber(record[key]);
-        if (parsed !== 0) {
-          return parsed;
-        }
-      }
-    }
-  }
-
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    const direct = Number(trimmed.replace(/,/g, ""));
-    if (Number.isFinite(direct)) {
-      return direct;
-    }
-
-    const numericText = trimmed.match(/-?\d[\d,]*(?:\.\d+)?/)?.[0] ?? "";
-    const parsed = Number(numericText.replace(/,/g, ""));
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-
-  return 0;
-}
-
-function toBasisPoints(value: unknown): number {
-  const numeric = toNumber(value);
-  if (!Number.isFinite(numeric) || numeric <= 0) {
-    return 0;
-  }
-
-  if (numeric <= 1) {
-    return Math.round(numeric * 10_000);
-  }
-  if (numeric <= 100) {
-    return Math.round(numeric * 100);
-  }
-  return Math.round(numeric);
-}
-
-function toInt(value: unknown): number {
-  return Math.trunc(toNumber(value));
-}
-
-function toText(value: unknown): string {
-  if (typeof value !== "string") {
-    if (Array.isArray(value)) {
-      return value.map(toText).filter(Boolean).join(" ").trim();
-    }
-    if (typeof value === "object" && value !== null) {
-      const record = value as Record<string, unknown>;
-      const preferredKeys = ["value", "text", "label", "title", "display", "name", "html"];
-      for (const key of preferredKeys) {
-        if (key in record) {
-          const text = toText(record[key]);
-          if (text) {
-            return text;
-          }
-        }
-      }
-    }
-    return value == null ? "" : String(value);
-  }
-
-  return value.trim();
-}
-
-function enumOrdinal(value: unknown, labels: Map<string, number>, fallback: number): number {
-  if (typeof value === "number" && Number.isInteger(value)) {
-    return value;
-  }
-
-  const text = toText(value).toLowerCase().replace(/_/g, " ");
-  return labels.get(text) ?? fallback;
-}
+// Webtable cell parsing reuses the shared helpers in src/lib/utils.ts.
+// Local aliases keep call sites in this file readable.
+const toPositiveInt = parsePositiveInt;
+const toNumber = parseFiniteNumber;
+const toInt = parseInt32;
+const toText = parseCellText;
+const toBasisPoints = parseActivityBasisPoints;
 
 export function createBlitzNationLookupArgs(nationIds: readonly number[] | null | undefined): {
   type: "DBNation";
@@ -508,14 +387,6 @@ export function createBlitzInitialNationTableArgs(selection: string): {
   };
 }
 
-export function createBlitzExistingWarsArgs(attackers: string, defenders: string): BlitzWarsBetweenEndpointArgs {
-  return {
-    sideA: attackers.trim() || "*",
-    sideB: defenders.trim() || "*",
-    columns: [...BLITZ_EXISTING_WAR_COLUMNS],
-  };
-}
-
 function wrapNationSelector(selector: string): string {
   const trimmed = selector.trim();
   if (!trimmed) {
@@ -533,10 +404,7 @@ export function createBlitzExistingWarsInvolvingArgs(attackers: string, defender
 }
 
 function normalizeExistingWarSlots(row: BlitzNationRow, includeExistingWars: boolean): BlitzNationRow {
-  if (includeExistingWars) {
-    return row;
-  }
-
+  if (includeExistingWars) return row;
   return {
     ...row,
     freeOffensiveSlots: row.maxOffensiveSlots,
@@ -623,14 +491,6 @@ export function parseBlitzNationLookupTable(table?: WebTable | null): Map<number
   });
 
   return lookup;
-}
-
-export function labelFromOrdinal(labels: readonly string[], ordinal: number | null | undefined, fallback: string): string {
-  if (ordinal == null || ordinal < 0 || ordinal >= labels.length) {
-    return fallback;
-  }
-
-  return labels[ordinal] ?? fallback;
 }
 
 function createLookupFromInitialRow(row: unknown[]): BlitzNationLookupRow | null {
@@ -733,15 +593,15 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
       inactiveMinutes: toInt(row[16]),
       activityBp: toBasisPoints(row[40]),
       freeOffensiveSlots: Math.max(0, toInt(row[19]) - toInt(row[18])),
-      freeDefensiveSlots: Math.max(0, 3 - toInt(row[20])),
+      freeDefensiveSlots: Math.max(0, DEFENSIVE_SLOT_CAP - toInt(row[20])),
       maxOffensiveSlots: toInt(row[19]),
-      policyOrdinal: enumOrdinal(row[21], WAR_POLICY_ORDINAL_BY_LABEL, -1),
+      policyOrdinal: ordinalFromCell(row[21], WAR_POLICY_LABELS, -1),
       projectBits,
       researchBits,
       activeOrdinal: 2,
       resetHourUtc: resetHour.resetHourUtc,
       resetHourUtcFallback: resetHour.resetHourUtcFallback,
-      colorOrdinal: enumOrdinal(row[41], NATION_COLOR_ORDINAL_BY_LABEL, -1),
+      colorOrdinal: ordinalFromCell(row[41], NATION_COLOR_LABELS, -1),
     });
   });
 
@@ -767,8 +627,8 @@ export function parseBlitzExistingWarsTable(table?: WebTable | null): BlitzExist
       warId,
       attackerNationId,
       defenderNationId,
-      warTypeOrdinal: enumOrdinal(row[3], WAR_TYPE_ORDINAL_BY_LABEL, 1),
-      warStatusOrdinal: enumOrdinal(row[4], WAR_STATUS_ORDINAL_BY_LABEL, 0),
+      warTypeOrdinal: ordinalFromCell(row[3], WAR_TYPE_LABELS, 1),
+      warStatusOrdinal: ordinalFromCell(row[4], WAR_STATUS_LABELS, 0),
       attackerMap: 0,
       defenderMap: 0,
       attackerResistance: 100,

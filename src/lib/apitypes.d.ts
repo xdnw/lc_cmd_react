@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-20 13:53:14.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-27 14:25:10.
 
 export interface WebError {
     error: string;
@@ -337,8 +337,11 @@ export interface WebSimAdHocPlan {
     suggestedWaitTurns: number;
     currentActivityChance: number;
     futureActivityChance: number;
+    currentObjectiveScore: number;
+    futureObjectiveScore: number;
     targets: WebSimAdHocTarget[];
-    notes: string[];
+    diagnostics: PlannerDiagnostic[];
+    metadata: AdHocPlanMetadata;
 }
 
 export interface WebSimAdHocTarget {
@@ -347,6 +350,184 @@ export interface WebSimAdHocTarget {
     counterRisk: number;
     lootEstimate: number;
     scoreSummary: ScoreSummary;
+}
+
+export interface BlitzAssignedWar {
+    declarerNationId: number;
+    targetNationId: number;
+    warTypeOrdinal: number;
+    sourceOrdinal: number;
+}
+
+export interface BlitzDraftEdit {
+    nationId: number;
+    forceActive: boolean;
+    policyOrdinal: number;
+    avgInfraCents: number;
+    unitCountsByMilitaryUnitOrdinal: number[];
+    unitsBoughtTodayByMilitaryUnitOrdinal: number[];
+    projectBitsSet: number;
+    projectBitsClear: number;
+    researchBitsSet: number;
+    researchBitsClear: number;
+    resetHour: number;
+}
+
+export interface BlitzExistingWar {
+    warId: number;
+    attackerNationId: number;
+    defenderNationId: number;
+    warTypeOrdinal: number;
+    warStatusOrdinal: number;
+    attackerMap: number;
+    defenderMap: number;
+    attackerResistance: number;
+    defenderResistance: number;
+    turnsLeft: number;
+}
+
+export interface BlitzLegalEdge {
+    declarerNationId: number;
+    targetNationId: number;
+    legal: boolean;
+    blockedReasonOrdinals: number[];
+}
+
+export interface BlitzNationRow {
+    nationId: number;
+    allianceId: number;
+    cities: number;
+    unitsByMilitaryUnitOrdinal: number[];
+    unitCapsByMilitaryUnitOrdinal: number[];
+    unitsBoughtTodayByMilitaryUnitOrdinal: number[];
+    avgInfraCents: number;
+    beigeTurns: number;
+    vmTurns: number;
+    inactiveMinutes: number;
+    activityBp: number;
+    freeOffensiveSlots: number;
+    freeDefensiveSlots: number;
+    maxOffensiveSlots: number;
+    policyOrdinal: number;
+    projectBits: number;
+    researchBits: number;
+    activeOrdinal: number;
+    resetHourUtc: number;
+    resetHourUtcFallback: boolean;
+}
+
+export interface BlitzObjectiveSummary {
+    scoreMean: number;
+    scoreP10: number;
+    scoreP50: number;
+    scoreP90: number;
+    sampleCount: number;
+}
+
+export interface BlitzPlanRequest {
+    attackers: string;
+    defenders: string;
+    edits: BlitzDraftEdit[];
+    plannedWars: BlitzPlannedWar[];
+    sideModeOrdinal: number;
+    rebuyModeOrdinal: number;
+    horizonTurns: number;
+    includeExistingWars: boolean;
+    assume5553Buildings: boolean;
+    stochasticSeed: number;
+    currentTurnOverride: number;
+    excludedWarIds: number[];
+    runAssignment: boolean;
+    captureTrace: boolean;
+}
+
+export interface BlitzPlanResponse {
+    currentTurn: number;
+    horizonTurns: number;
+    attackerNationIds: number[];
+    defenderNationIds: number[];
+    nations: BlitzNationRow[];
+    existingWars: BlitzExistingWar[];
+    legalEdges: BlitzLegalEdge[];
+    assignments: BlitzAssignedWar[];
+    warnings: BlitzWarning[];
+    diagnostics: PlannerDiagnostic[];
+    objective: BlitzObjectiveSummary;
+    trace: BlitzReplayTrace;
+}
+
+export interface BlitzPlannedWar {
+    declarerNationId: number;
+    targetNationId: number;
+    warTypeOrdinal: number;
+    userPinned: boolean;
+}
+
+export interface BlitzReplayConcludedWar {
+    declarerNationId: number;
+    targetNationId: number;
+    endStatusOrdinal: number;
+}
+
+export interface BlitzReplayDeclaredWar {
+    declarerNationId: number;
+    targetNationId: number;
+    warTypeOrdinal: number;
+    startTurn: number;
+}
+
+export interface BlitzReplayDelta {
+    turn: number;
+    nations: BlitzNationReplayState[];
+    wars: BlitzWarReplayState[];
+    declaredWars: BlitzReplayDeclaredWar[];
+    concludedWars: BlitzReplayConcludedWar[];
+}
+
+export interface BlitzReplayFrame {
+    currentTurn: number;
+    nations: BlitzNationReplayState[];
+    wars: BlitzWarReplayState[];
+}
+
+export interface BlitzNationReplayState {
+    nationId: number;
+    unitsByMilitaryUnitOrdinal: number[];
+    cityInfra: number[];
+    score: number;
+    beigeTurns: number;
+    resources: number[];
+}
+
+export interface BlitzReplayTrace {
+    initialFrame: BlitzReplayFrame;
+    deltas: BlitzReplayDelta[];
+    warnings: BlitzWarning[];
+}
+
+export interface BlitzWarReplayState {
+    declarerNationId: number;
+    targetNationId: number;
+    warTypeOrdinal: number;
+    startTurn: number;
+    statusOrdinal: number;
+    attackerMaps: number;
+    defenderMaps: number;
+    attackerResistance: number;
+    defenderResistance: number;
+    groundControlOwnerOrdinal: number;
+    airSuperiorityOwnerOrdinal: number;
+    blockadeOwnerOrdinal: number;
+    attackerFortified: boolean;
+    defenderFortified: boolean;
+}
+
+export interface BlitzWarning {
+    code: BlitzWarningCode;
+    attackerNationId: number;
+    defenderNationId: number;
+    warId: number;
+    detail: string;
 }
 
 export interface WebTransferResult {
@@ -379,7 +560,8 @@ export interface AdHocPlan {
     attackerId: number;
     horizonTurns: number;
     recommendations: AdHocTargetRecommendation[];
-    notes: string[];
+    diagnostics: PlannerDiagnostic[];
+    metadata: AdHocPlanMetadata;
 }
 
 export interface AdHocTargetRecommendation {
@@ -413,13 +595,15 @@ export interface ScheduledBucketAssignment {
     startTurn: number;
     endTurnInclusive: number;
     availableAttackerIds: number[];
+    eligibleAttackerIds: number[];
     assignment: BlitzAssignment;
 }
 
 export interface ScheduledTargetPlan {
     bucketSizeTurns: number;
     buckets: ScheduledBucketAssignment[];
-    notes: string[];
+    timingComparisons: ScheduledTimingComparison[];
+    diagnostics: PlannerDiagnostic[];
 }
 
 export interface TaxExpenses {
@@ -571,32 +755,14 @@ export interface ConflictPosts {
     posts: { [index: string]: { [index: string]: any[] } };
 }
 
-export interface WebConflictStartDetectionAllianceSummary {
-    allianceId: number;
-    allianceName?: string;
-    nations: number;
-    declarations: number;
-}
-
-export interface WebConflictStartDetectionCandidate {
-    turn: number;
-    coal1Nations: number;
-    coal2Nations: number;
-    coal1Declarations: number;
-    coal2Declarations: number;
-    totalDeclarations: number;
-    coal1Alliances: WebConflictStartDetectionAllianceSummary[];
-    coal2Alliances: WebConflictStartDetectionAllianceSummary[];
-}
-
 export interface WebConflictStartDetection {
     conflictId: string;
     currentStartTurn: number;
     searchedFromTurn: number;
-    appliedStartTurn?: number;
+    appliedStartTurn: number;
     applied: boolean;
-    token?: string;
-    candidates: WebConflictStartDetectionCandidate[];
+    token: string;
+    candidates: Candidate[];
 }
 
 export interface WebVirtualConflict {
@@ -766,7 +932,29 @@ export interface WebTaxBracket {
     rssRate: number;
 }
 
+export interface PlannerDiagnostic {
+    code: Code;
+    severity: Severity;
+    nationRole: NationRole;
+    nationId: number;
+}
+
+export interface AdHocPlanMetadata {
+    exactValidationDefault: boolean;
+    runtimePreviewApplied: boolean;
+}
+
 export interface DBNationSnapshot {
+}
+
+export interface ScheduledTimingComparison {
+    attackerId: number;
+    currentBucketStartTurn: number;
+    currentBucketEndTurnInclusive: number;
+    currentObjectiveScore: number;
+    waitBucketStartTurn: number;
+    waitBucketEndTurnInclusive: number;
+    waitObjectiveScore: number;
 }
 
 export interface RankingValueColumn {
@@ -779,6 +967,17 @@ export interface RankingSectionRange {
     kind: RankingSectionKind;
     rowOffset: number;
     rowCount: number;
+}
+
+export interface Candidate {
+    turn: number;
+    coal1Nations: number;
+    coal2Nations: number;
+    coal1Declarations: number;
+    coal2Declarations: number;
+    totalDeclarations: number;
+    coal1Alliances: AllianceSummary[];
+    coal2Alliances: AllianceSummary[];
 }
 
 export interface WebTreatyChange {
@@ -813,6 +1012,13 @@ export interface ConditionalRole {
     role_id: number;
 }
 
+export interface AllianceSummary {
+    allianceId: number;
+    allianceName: string;
+    nations: number;
+    declarations: number;
+}
+
 export interface WebCoalitionMember {
     id: number;
     name: string;
@@ -822,6 +1028,14 @@ export interface WebCoalitionMember {
 export type CacheType = "None" | "Cookie" | "LocalStorage" | "SessionStorage" | "Memory";
 
 export type GraphType = "STACKED_BAR" | "SIDE_BY_SIDE_BAR" | "HORIZONTAL_BAR" | "LINE" | "STACKED_LINE" | "FILLED_LINE" | "SCATTER";
+
+export type BlitzAssignedWarSource = "USER_PINNED" | "PLANNER";
+
+export type BlitzRebuyMode = "CURRENT_BUYS" | "FULL_REBUYS" | "NO_REBUYS";
+
+export type BlitzSideMode = "ATTACKERS_ONLY" | "DEFENDERS_ONLY" | "BOTH";
+
+export type BlitzWarningCode = "BELOW_WAR_RANGE" | "ABOVE_WAR_RANGE" | "UPDECLARE_TOO_STRONG" | "DEFENDER_SLOTTED" | "DEFENDER_SPY_SLOTTED" | "ATTACKER_INACTIVE" | "ATTACKER_VM" | "DEFENDER_INACTIVE" | "DEFENDER_VM" | "ATTACKER_AT_MAX_OFFENSIVES" | "UNKNOWN_NATION" | "DUPLICATE_NATION" | "NATION_ON_BOTH_SIDES" | "ACTIVE_PAIR_CONFLICT" | "BEIGE_DEFENDER" | "TREATY_BLOCKED" | "MANUAL_DECLARATION_REJECTED" | "MANUAL_DECLARATION_FORCED" | "OVERRIDE_INVALID" | "ALLIANCE_MISMATCH" | "TARGET_NOT_ENEMY" | "DUPLICATE_SHEET_COLUMN";
 
 export type AutoRoleIssueType = "NOT_REGISTERED" | "MISSING_REGISTERED_ROLE_MAPPING" | "MISSING_REGISTERED_ROLE" | "AUTO_NICKNAME_DISABLED" | "PLANNING_FAILED" | "CREATE_ROLE_FAILED" | "ADD_ROLE_FAILED" | "REMOVE_ROLE_FAILED" | "RENAME_ROLE_FAILED" | "SET_NICKNAME_FAILED" | "CLEAR_NICKNAME_FAILED" | "ROLE_ALREADY_PRESENT" | "ROLE_NOT_PRESENT" | "ROLE_ALREADY_NAMED" | "NICKNAME_ALREADY_SET" | "NICKNAME_NOT_PRESENT";
 
@@ -846,6 +1060,12 @@ export type AutoNickOption = "FALSE" | "LEADER" | "NATION" | "DISCORD" | "NICKNA
 export type AutoRoleOption = "FALSE" | "ALL" | "ALLIES";
 
 export type Rank = "LEADER" | "HEIR" | "OFFICER" | "MEMBER" | "APPLICANT" | "REMOVE" | "BAN" | "UNBAN" | "INVITE" | "UNINVITE";
+
+export type Code = "RESET_HOUR_FALLBACK";
+
+export type Severity = "WARNING";
+
+export type NationRole = "ATTACKER" | "DEFENDER";
 
 export type RankingValueKind = "PRIMARY" | "AMOUNT" | "PRICE_PER_UNIT";
 

@@ -170,10 +170,35 @@
 
 ## Last Verified Commands
 
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27)
-- `npx tsc -p tsconfig.json --noEmit` (2026-04-27)
+- `npx tsc -p tsconfig.json --noEmit` (2026-04-27, post-dedup)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27, post-dedup)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
+
+## Recent Structural Dedup
+
+- Generic webtable cell parsers (`parseCellText`, `parseFiniteNumber`,
+  `parseInt32`, `parsePositiveInt`, `parseNonNegativeInt`,
+  `parseActivityBasisPoints`) plus display formatters (`formatDecimal`,
+  `formatInactiveMinutes`, `formatActivityBp`) and the
+  `labelFromOrdinal` / `ordinalFromCell` enum-cell helpers now live in
+  `src/lib/utils.ts`. Blitz files import from there instead of
+  redefining the same helpers two or three times.
+- A new `src/lib/placeholders.ts` exposes a typed `placeholder<T, C>()` /
+  `placeholderColumns()` helper. Blitz column arrays
+  (`BLITZ_NATION_LOOKUP_COLUMNS`, `BLITZ_INITIAL_NATION_COLUMNS`,
+  `BLITZ_EXISTING_WAR_COLUMNS`) are built through small `dbn` / `dbwar`
+  command-name-checked wrappers around it; the previous raw `"{getX}"`
+  string arrays are gone, and command renames will surface a TS error
+  instead of silently emitting an unknown placeholder.
+- `blitzApi.ts` no longer redeclares `warsbetween` / `warsinvolving`
+  endpoints. The page imports the shared `WARSINVOLVING` from
+  `src/lib/endpoints.ts`. `createBlitzExistingWarsArgs` (the unused
+  side-A/side-B variant) was removed.
+- War-mechanics constants used in multiple places
+  (`WAR_RANGE_MIN`, `WAR_RANGE_MAX`, `DEFENSIVE_SLOT_CAP`,
+  `MILITARY_PROJECT_NAMES`) now live in `blitzNationMath.ts` as the
+  single source. `index.tsx` and `blitzApi.ts` import from there.
 
 ## Blockers
 

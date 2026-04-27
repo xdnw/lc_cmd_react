@@ -12,10 +12,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Color from "@/components/renderer/Color";
-import { TABLE } from "@/lib/endpoints";
+import { TABLE, WARSINVOLVING } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
-import { clamp, cn } from "@/lib/utils";
+import {
+  clamp,
+  cn,
+  formatActivityBp,
+  formatDecimal,
+  formatInactiveMinutes,
+} from "@/lib/utils";
 import { COMMANDS } from "@/lib/commands";
 import type { ConfigColumns, TableRowSelection } from "@/pages/custom_table/DataTable";
 import type { TableRowId } from "@/pages/custom_table/grid/types";
@@ -39,7 +45,6 @@ import {
   BLITZ_REBUY_MODE_LABELS,
   BLITZ_SIDE_MODE_LABELS,
   MILITARY_UNIT_LABELS,
-  WARS_INVOLVING,
   WAR_POLICY_LABELS,
   createBlitzExistingWarsInvolvingArgs,
   createBlitzInitialNationTableArgs,
@@ -59,6 +64,12 @@ import {
   type BlitzWarning,
   type PlannerDiagnostic,
 } from "./blitzApi";
+import {
+  DEFENSIVE_SLOT_CAP,
+  MILITARY_PROJECT_NAMES,
+  WAR_RANGE_MAX,
+  WAR_RANGE_MIN,
+} from "./blitzNationMath";
 import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
@@ -88,18 +99,7 @@ const UNIT_EMOJI_BY_ORDINAL: Record<number, string> = {
   5: "🚀",
   6: "☢️",
 };
-const MILITARY_PROJECT_NAMES = new Set([
-  "PROPAGANDA_BUREAU",
-  "MISSILE_LAUNCH_PAD",
-  "IRON_DOME",
-  "VITAL_DEFENSE_SYSTEM",
-  "SPACE_PROGRAM",
-  "NUCLEAR_RESEARCH_FACILITY",
-  "NUCLEAR_LAUNCH_FACILITY",
-]);
-const WAR_RANGE_MIN = 0.75;
-const WAR_RANGE_MAX = 2.5;
-const DEFENSIVE_SLOT_CAP = 3;
+const MILITARY_PROJECT_NAME_SET = MILITARY_PROJECT_NAMES;
 const BLITZ_FULL_TABLE_ROW_THRESHOLD = 240;
 
 type DirectedWarFactSource = "existing" | "assignment" | "manual" | "trace";
@@ -175,30 +175,9 @@ function hasNationEdit(nationEditsById: BlitzPlannerState["nationEditsById"], na
     || Object.values(edit.unitsBoughtToday).some((value) => value?.trim());
 }
 
-function formatDecimal(value: number): string {
-  return Number.isFinite(value) ? value.toFixed(2).replace(/\.00$/, "") : "";
-}
-
-function formatActivityBp(value: number): string {
-  return Number.isFinite(value) ? formatDecimal(value / 100) : "";
-}
-
 function formatActivityPercent(value: number): string {
   const formatted = formatActivityBp(value);
   return formatted ? `${formatted}%` : "unknown";
-}
-
-function formatInactiveMinutes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) {
-    return "0m";
-  }
-  if (value >= 1440 && value % 1440 === 0) {
-    return `${Math.trunc(value / 1440)}d`;
-  }
-  if (value >= 60 && value % 60 === 0) {
-    return `${Math.trunc(value / 60)}h`;
-  }
-  return `${Math.trunc(value)}m`;
 }
 
 function formatNationLabel(nationId: number, lookupByNationId: Map<number, BlitzNationLookupRow>): string {
@@ -744,7 +723,7 @@ function NationReadOnlyDetails({
   canRemoveWarFacts: boolean;
 }) {
   const rowWarFacts = warFactsByNationId.get(nation.nationId) ?? [];
-  const projects = decodeProjectBits(effectiveNation.projectBits).filter((project) => MILITARY_PROJECT_NAMES.has(project));
+  const projects = decodeProjectBits(effectiveNation.projectBits).filter((project) => MILITARY_PROJECT_NAME_SET.has(project));
   const research = formatResearchBits(effectiveNation.researchBits);
   const activityOverrideLabel = formatActivityOverrideLabel(edit, nation.activityBp);
   const handleRemoveManualWarClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
@@ -1409,8 +1388,8 @@ export default function BlitzPlannerPage() {
         queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(attackersSelection), undefined, 30, 10)),
         queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(defendersSelection), undefined, 30, 10)),
         state.includeExistingWars
-          ? queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10))
-          : queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10)).catch(() => null),
+          ? queryClient.fetchQuery(bulkQueryOptions(WARSINVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10))
+          : queryClient.fetchQuery(bulkQueryOptions(WARSINVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10)).catch(() => null),
       ]);
       const attackers = parseBlitzInitialNationTable(attackerResult.data);
       const defenders = parseBlitzInitialNationTable(defenderResult.data);

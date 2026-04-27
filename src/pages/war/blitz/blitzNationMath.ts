@@ -1,8 +1,29 @@
 import { normalizeMapEntries, normalizeSetValues, parseSetString } from "@/components/cmd/collectionInputNormalization";
 import { COMMANDS } from "@/lib/commands";
-import { clamp } from "@/lib/utils";
+import { clamp, parseNonNegativeInt } from "@/lib/utils";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 import { parseMapStringDetailed } from "@/utils/MapParser";
+
+// ---------------------------------------------------------------------------
+// War-mechanics constants shared across the blitz planner pages.
+// Centralized here so both blitzApi (slot normalization) and the page UI
+// (validation, expander, label rendering) read from one source.
+// ---------------------------------------------------------------------------
+
+export const WAR_RANGE_MIN = 0.75;
+export const WAR_RANGE_MAX = 2.5;
+export const DEFENSIVE_SLOT_CAP = 3;
+
+/** Project name set for the militarization-relevant project chips. */
+export const MILITARY_PROJECT_NAMES: ReadonlySet<string> = new Set([
+  "PROPAGANDA_BUREAU",
+  "MISSILE_LAUNCH_PAD",
+  "IRON_DOME",
+  "VITAL_DEFENSE_SYSTEM",
+  "SPACE_PROGRAM",
+  "NUCLEAR_RESEARCH_FACILITY",
+  "NUCLEAR_LAUNCH_FACILITY",
+]);
 
 const PROJECT_BREAKDOWN = getTypeBreakdown(CM, "Project");
 const RESEARCH_BREAKDOWN = getTypeBreakdown(CM, "Research");
@@ -137,16 +158,7 @@ function readResearchBits(bits: number, researchIndex: number | undefined): numb
 }
 
 function toNonNegativeInt(value: string | number | null | undefined): number | null {
-  if (value == null || value === "") {
-    return null;
-  }
-
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return null;
-  }
-
-  return Math.trunc(parsed);
+  return parseNonNegativeInt(value);
 }
 
 function mergeOrdinalOverrides(base: readonly number[], overrides?: Partial<Record<number, string>>): number[] {

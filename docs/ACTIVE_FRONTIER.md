@@ -9,10 +9,12 @@
 - `/war/blitz` starts with attacker and defender `ArgInput` nation selectors,
   an `Include existing wars` bootstrap toggle, and a single `Build tables`
   action inside a collapsible Stage 1 section. Stage 1 attacker/defender
-  selectors now initialize from and persist to hash-route `?attackers=&defenders=`
-  via React Router search params, so query state stays after `/war/blitz` instead
-  of being written before the hash route. Building tables collapses that section,
-  but it remains user-expandable.
+  selectors now initialize from hash-route search params and keep local draft
+  text while the user is actively typing. The committed selector values persist
+  to `?attackers=&defenders=&includeExistingWars=` only at explicit commit points
+  such as selector blur, `Build tables`, and bootstrap-toggle changes, so query
+  state stays after `/war/blitz` without effect-driven router churn during input.
+  Building tables collapses that section, but it remains user-expandable.
 - `Build tables` now resolves attacker and defender populations through the
   shared `table` endpoint and active-war context through the shared
   `warsInvolving` webtable endpoint for all selected nations. It rejects

@@ -459,9 +459,7 @@ export function TableColumnCustomizationDialog({
                   argName="column"
                   initialValue={composerValue}
                   breakdown={composerBreakdown}
-                  pickerInline
                   pickerButtonLabel="Browse"
-                  pickerDescription={false}
                   statusSlotMode="auto"
                   setOutputValue={(_name, value) => {
                     setComposerValue(value);

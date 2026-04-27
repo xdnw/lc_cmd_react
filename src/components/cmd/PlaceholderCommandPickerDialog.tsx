@@ -489,7 +489,7 @@ const PlaceholderCommandPickerDialog = memo(function PlaceholderCommandPickerDia
             <DialogContent className="max-w-4xl gap-3 p-0 sm:max-h-[85vh]">
                 <div ref={rootRef} {...{ [DIALOG_LOCAL_ESCAPE_ATTR]: "true" }} onBlurCapture={handleBlurCapture} className="contents">
                     <DialogHeader className="border-b border-border/60 px-5 pt-5">
-                        <DialogTitle>{selectedEntry ? `Configure ${selectedEntry.pathString}` : `Add simple ${placeholderType} placeholder`}</DialogTitle>
+                        <DialogTitle>{selectedEntry ? `Configure ${selectedEntry.pathString}` : `Choose ${placeholderType} placeholder`}</DialogTitle>
                     </DialogHeader>
 
                     {!selectedEntry ? (

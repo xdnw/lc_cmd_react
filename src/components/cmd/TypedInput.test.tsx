@@ -35,7 +35,7 @@ describe("TypedInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "getscore" },
     });
@@ -58,7 +58,7 @@ describe("TypedInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "canbedeclaredonbyscore" },
     });
@@ -86,7 +86,7 @@ describe("TypedInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "nation score" },
     });
@@ -107,7 +107,7 @@ describe("TypedInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "score" },
     });
@@ -131,7 +131,7 @@ describe("TypedInput", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /browse placeholders/i })).toBeTruthy();
     expect(screen.queryByText(/Browse placeholder paths and fill any required args\./i)).toBeNull();
   });
 });

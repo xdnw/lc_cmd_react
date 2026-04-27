@@ -69,6 +69,19 @@ async function clickSuggestion(name: string | RegExp) {
   });
 }
 
+async function openExpressionDropdown(input: ExpressionControl, caret = input.value.length) {
+  await act(async () => {
+    fireEvent.click(input);
+  });
+
+  await focusExpressionInput(input, caret, { waitForSuggestions: false });
+
+  await waitFor(() => {
+    expect(input.closest("[data-command-popup-open]")?.getAttribute("data-command-popup-open")).toBe("true");
+    expect(screen.getByRole("button", { name: /browse placeholders/i })).toBeTruthy();
+  });
+}
+
 describe("PlaceholderExpressionInput", () => {
   it("builds schema data from generated placeholder metadata", () => {
     const schema = getExpressionTypeSchema("DBNation");
@@ -168,7 +181,7 @@ describe("PlaceholderExpressionInput", () => {
     expect(screen.queryByText(/All nations/i)).toBeNull();
   });
 
-  it("does not render redundant helper copy below the add-simple button", () => {
+  it("keeps the add-simple action inside the placeholder dropdown", async () => {
     renderWithQueryClient(
       <PlaceholderExpressionInput
         argName="value"
@@ -178,8 +191,34 @@ describe("PlaceholderExpressionInput", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /browse placeholders/i })).toBeNull();
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await openExpressionDropdown(input, 0);
+
+    expect(screen.getByRole("button", { name: /browse placeholders/i })).toBeTruthy();
     expect(screen.queryByText(/Browse placeholder paths and append them to this expression\./i)).toBeNull();
+  });
+
+  it("opens the placeholder picker on the first add-simple click while the dropdown is focused", async () => {
+    renderWithQueryClient(
+      <PlaceholderExpressionInput
+        argName="value"
+        initialValue="nation:"
+        setOutputValue={vi.fn()}
+        breakdown={getTypeBreakdown(CM, "Set<DBNation>")}
+      />,
+    );
+
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await openExpressionDropdown(input, input.value.length);
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: /browse placeholders/i }));
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(/search placeholder path/i)).toBeTruthy();
+    });
+    expect(input.closest("[data-command-popup-open]")?.getAttribute("data-command-popup-open")).toBe("false");
   });
 
   it("stays idle for empty values until the field is focused", async () => {
@@ -253,6 +292,7 @@ describe("PlaceholderExpressionInput", () => {
 
     expect(screen.getByText(/Accept: Ctrl\+Right \/ Ctrl\+Enter/i)).toBeTruthy();
     expect(screen.getByRole("option", { name: "nation:" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /browse placeholders/i })).toBeTruthy();
   });
 
   it("shows selector completions and query-backed option completions at the root", async () => {
@@ -673,9 +713,10 @@ describe("PlaceholderExpressionInput", () => {
     const input = screen.getByRole("textbox") as HTMLInputElement;
     await focusExpressionInput(input, input.value.length, { waitForSuggestions: false });
 
-    const feedback = screen.getByRole("status");
-    expect(feedback.textContent).toContain("Unrecognized selector or option");
-    expect(screen.getByRole("button", { name: /add simple/i })).toBeTruthy();
+    expect(screen.getByText(/Unrecognized selector or option/i)).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /browse placeholders/i, hidden: true })).toBeTruthy();
+    });
   });
 
   it("preserves the closing bracket when completing an empty RHS map key", async () => {
@@ -718,7 +759,14 @@ describe("PlaceholderExpressionInput", () => {
     const textarea = screen.getByRole("textbox") as HTMLInputElement;
     const cursor = textarea.value.indexOf("]");
     await focusExpressionInput(textarea, cursor);
+    await act(async () => {
+      textarea.setSelectionRange(cursor, cursor);
+      fireEvent.click(textarea);
+    });
 
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "MONEY" })).toBeTruthy();
+    });
     await clickSuggestion("MONEY");
 
     await waitFor(() => {
@@ -740,7 +788,9 @@ describe("PlaceholderExpressionInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await openExpressionDropdown(input, input.value.length);
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "getscore" },
     });
@@ -765,7 +815,9 @@ describe("PlaceholderExpressionInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await openExpressionDropdown(input, input.value.length);
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "getscore" },
     });
@@ -790,7 +842,9 @@ describe("PlaceholderExpressionInput", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /add simple/i }));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await openExpressionDropdown(input, input.value.length);
+    fireEvent.click(screen.getByRole("button", { name: /browse placeholders/i }));
     fireEvent.change(screen.getByPlaceholderText(/search placeholder path/i), {
       target: { value: "getscore" },
     });

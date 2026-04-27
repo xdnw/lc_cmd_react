@@ -115,6 +115,21 @@ type DirectedWarFact = {
 };
 
 type BlitzNationEditsById = BlitzPlannerState["nationEditsById"];
+type BlitzSelectorField = "attackers" | "defenders";
+type BlitzRouteSearchParamOverrides = Partial<{
+  attackers: string;
+  defenders: string;
+  includeExistingWars: boolean;
+}>;
+
+function parseIncludeExistingWarsSearchParam(searchParams: URLSearchParams, fallback: boolean): boolean {
+  const rawValue = searchParams.get("includeExistingWars")?.trim().toLowerCase();
+  if (!rawValue) {
+    return fallback;
+  }
+
+  return rawValue !== "false" && rawValue !== "0";
+}
 
 const BLITZ_BLOCKED_REASON_LABELS = [
   "below score range",
@@ -1196,6 +1211,7 @@ export default function BlitzPlannerPage() {
       ...initial,
       attackers: params.attackers ?? initial.attackers,
       defenders: params.defenders ?? initial.defenders,
+      includeExistingWars: parseIncludeExistingWarsSearchParam(initialSearchParams, initial.includeExistingWars),
     };
   });
   const queryClient = useQueryClient();
@@ -1221,6 +1237,10 @@ export default function BlitzPlannerPage() {
   const [requestStatus, setRequestStatus] = useState<"idle" | "loading-tables" | "running">("idle");
   const [requestError, setRequestError] = useState<string | null>(null);
   const [traceFrameIndex, setTraceFrameIndex] = useState(0);
+  const [selectorDrafts, setSelectorDrafts] = useState<{ attackers: string; defenders: string }>(() => ({
+    attackers: state.attackers,
+    defenders: state.defenders,
+  }));
   const deferredHoveredNationId = useDeferredValue(hoveredNationId);
   const deferredTraceFrameIndex = useDeferredValue(traceFrameIndex);
 
@@ -1285,7 +1305,7 @@ export default function BlitzPlannerPage() {
 
   const setSelectorValue = useCallback((key: string, value: string) => {
     if (key === "attackers" || key === "defenders") {
-      dispatch({ type: "set-text-field", field: key, value });
+      setSelectorDrafts((current) => current[key] === value ? current : { ...current, [key]: value });
     }
   }, []);
   const setRowMatchSelectorValue = useCallback((_key: string, value: string) => {
@@ -1328,17 +1348,32 @@ export default function BlitzPlannerPage() {
     dispatch({ type: "add-manual-wars", drafts });
   }, []);
 
-  useEffect(() => {
-    const next = writeBlitzPlannerSearchParamState(searchParams, {
-      attackers: state.attackers,
-      defenders: state.defenders,
-    });
-    if (next.toString() === searchParams.toString()) {
+  const syncRouteSearchParams = useCallback((overrides?: BlitzRouteSearchParamOverrides) => {
+    setSearchParams((previousSearchParams) => {
+      const next = writeBlitzPlannerSearchParamState(previousSearchParams, {
+        attackers: overrides?.attackers ?? state.attackers,
+        defenders: overrides?.defenders ?? state.defenders,
+      });
+      next.set("includeExistingWars", (overrides?.includeExistingWars ?? state.includeExistingWars) ? "true" : "false");
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  }, [setSearchParams, state.attackers, state.defenders, state.includeExistingWars]);
+
+  const commitSelectorDraft = useCallback((field: BlitzSelectorField, value: string) => {
+    if (state[field] !== value) {
+      dispatch({ type: "set-text-field", field, value });
+    }
+
+    syncRouteSearchParams({ [field]: value });
+  }, [state, syncRouteSearchParams]);
+  const handleSelectorFieldBlur = useCallback((field: BlitzSelectorField) => (event: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
       return;
     }
 
-    setSearchParams(next, { replace: true, preventScrollReset: true });
-  }, [searchParams, setSearchParams, state.attackers, state.defenders]);
+    commitSelectorDraft(field, selectorDrafts[field]);
+  }, [commitSelectorDraft, selectorDrafts]);
   const removeManualWar = useCallback((id: string) => {
     dispatch({ type: "remove-manual-war", id });
   }, []);
@@ -1350,15 +1385,28 @@ export default function BlitzPlannerPage() {
     setRemovedAssignmentKeys((current) => new Set(current).add(key));
   }, []);
   const loadInitialTables = useCallback(async () => {
+    const attackersSelection = selectorDrafts.attackers;
+    const defendersSelection = selectorDrafts.defenders;
+    if (state.attackers !== attackersSelection) {
+      dispatch({ type: "set-text-field", field: "attackers", value: attackersSelection });
+    }
+    if (state.defenders !== defendersSelection) {
+      dispatch({ type: "set-text-field", field: "defenders", value: defendersSelection });
+    }
+    syncRouteSearchParams({
+      attackers: attackersSelection,
+      defenders: defendersSelection,
+    });
+
     setRequestStatus("loading-tables");
     setRequestError(null);
     try {
       const [attackerResult, defenderResult, warsResult] = await Promise.all([
-        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(state.attackers), undefined, 30, 10)),
-        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(state.defenders), undefined, 30, 10)),
+        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(attackersSelection), undefined, 30, 10)),
+        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(defendersSelection), undefined, 30, 10)),
         state.includeExistingWars
-          ? queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(state.attackers, state.defenders), undefined, 30, 10))
-          : queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(state.attackers, state.defenders), undefined, 30, 10)).catch(() => null),
+          ? queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10))
+          : queryClient.fetchQuery(bulkQueryOptions(WARS_INVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10)).catch(() => null),
       ]);
       const attackers = parseBlitzInitialNationTable(attackerResult.data);
       const defenders = parseBlitzInitialNationTable(defenderResult.data);
@@ -1404,7 +1452,7 @@ export default function BlitzPlannerPage() {
     } finally {
       setRequestStatus("idle");
     }
-  }, [queryClient, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars]);
+  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, syncRouteSearchParams]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);
@@ -1524,6 +1572,7 @@ export default function BlitzPlannerPage() {
   const handleIncludeExistingWarsChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const nextValue = event.target.checked;
     setBooleanField("includeExistingWars", nextValue);
+    syncRouteSearchParams({ includeExistingWars: nextValue });
     if ((activeResponse?.nations.length ?? 0) === 0 || nextValue === state.includeExistingWars) {
       return;
     }
@@ -1536,7 +1585,7 @@ export default function BlitzPlannerPage() {
     setTraceFrameIndex(0);
     setInitialStageOpen(true);
     setRequestError(null);
-  }, [activeResponse?.nations.length, setBooleanField, state.includeExistingWars]);
+  }, [activeResponse?.nations.length, setBooleanField, state.includeExistingWars, syncRouteSearchParams]);
   const handleAssume5553BuildingsChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setBooleanField("assume5553Buildings", event.target.checked);
   }, [setBooleanField]);
@@ -1778,10 +1827,14 @@ export default function BlitzPlannerPage() {
         <div className="mt-2.5 space-y-2.5">
           <div className="grid gap-2.5 lg:grid-cols-2">
             <FieldShell label="Attackers Expression">
-              <ArgInput argName="attackers" breakdown={nationSetBreakdown} initialValue={state.attackers} setOutputValue={setSelectorValue} forceMountAll />
+              <div onBlurCapture={handleSelectorFieldBlur("attackers")}>
+                <ArgInput argName="attackers" breakdown={nationSetBreakdown} initialValue={selectorDrafts.attackers} setOutputValue={setSelectorValue} forceMountAll />
+              </div>
             </FieldShell>
             <FieldShell label="Defenders Expression">
-              <ArgInput argName="defenders" breakdown={nationSetBreakdown} initialValue={state.defenders} setOutputValue={setSelectorValue} forceMountAll />
+              <div onBlurCapture={handleSelectorFieldBlur("defenders")}>
+                <ArgInput argName="defenders" breakdown={nationSetBreakdown} initialValue={selectorDrafts.defenders} setOutputValue={setSelectorValue} forceMountAll />
+              </div>
             </FieldShell>
           </div>
           <div className="flex flex-wrap items-center gap-2">

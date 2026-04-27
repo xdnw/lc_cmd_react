@@ -110,7 +110,7 @@ export default function TypedInput({
                     className="h-6 w-auto justify-between px-2 text-[11px]"
                     onClick={openSimplePicker}
                 >
-                    Add simple
+                    browse placeholders
                 </Button>
             </div>
             <PlaceholderCommandPickerDialog

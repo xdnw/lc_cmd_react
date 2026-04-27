@@ -206,9 +206,7 @@ export default function PlaceholderExpressionInput({
     forceMountAll,
     inputProps,
     simpleInsertDelimiter,
-    pickerInline = false,
-    pickerButtonLabel = "Add simple",
-    pickerDescription,
+    pickerButtonLabel = "browse placeholders",
     statusSlotMode = "fixed",
 }: {
     argName: string;
@@ -218,9 +216,7 @@ export default function PlaceholderExpressionInput({
     forceMountAll?: boolean;
     inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
     simpleInsertDelimiter?: string;
-    pickerInline?: boolean;
     pickerButtonLabel?: string;
-    pickerDescription?: string | false;
     statusSlotMode?: "fixed" | "auto" | "hidden";
 }) {
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -415,7 +411,12 @@ export default function PlaceholderExpressionInput({
     }, [argName, descriptor, setOutputValue, setValue, simpleInsertDelimiter, updateCursor, value]);
 
     const showSuggestionPanel = shouldAnalyze && hasFocusWithin && hasPanelInteraction && (
-        analysis.lazyOptionSource != null || analysis.suggestions.length > 0
+        analysis.lazyOptionSource != null
+        || analysis.suggestions.length > 0
+        || analysis.hint != null
+        || sourceMessages.length > 0
+        || analysis.errors.length > 0
+        || canAddSimple
     );
     const showInlineHint = !showSuggestionPanel && shouldRenderInlineHint(analysis.hint);
 
@@ -498,8 +499,9 @@ export default function PlaceholderExpressionInput({
     }, [inputProps, syncCursor]);
 
     const openSimplePicker = useCallback(() => {
+        dismissSuggestionPanel();
         setShowSimplePicker(true);
-    }, []);
+    }, [dismissSuggestionPanel]);
 
     const handleFocusWithin = useCallback(() => {
         setHasFocusWithin((previous) => previous ? previous : true);
@@ -603,28 +605,27 @@ export default function PlaceholderExpressionInput({
         };
     }, [cursor, panelSearchValue, schedulePanelPositionUpdate, showSuggestionPanel, value]);
 
-    const pickerDescriptionContent = pickerDescription === false
-        ? null
-        : (
-            <span className="text-[11px] text-muted-foreground">
-                {pickerDescription}
-            </span>
-        );
     const simplePickerButton = canAddSimple && descriptor ? (
         <Button
             type="button"
-            variant="outline"
+            variant="default"
             size="sm"
-            className={cn(pickerInline ? "h-7 px-2 text-[11px]" : "h-6 w-auto justify-between px-2 text-[11px]")}
+            className="shrink-0"
+            onMouseDown={(event) => {
+                event.preventDefault();
+            }}
             onClick={openSimplePicker}
         >
             {pickerButtonLabel}
         </Button>
     ) : null;
-    const inlineStatusMessage = statusSlotMode !== "hidden" && simplePickerButton && !pickerInline
+    const inlineStatusMessage = statusSlotMode !== "hidden" && !showSuggestionPanel
         ? getInlineStatusMessage(showInlineHint ? analysis.hint : undefined, sourceMessages, analysis.errors)
         : null;
-    const hasStatusContent = (showInlineHint || analysis.errors.length > 0 || sourceMessages.length > 0) && inlineStatusMessage == null;
+    const hasStatusContent = statusSlotMode !== "hidden"
+        && !showSuggestionPanel
+        && (showInlineHint || analysis.errors.length > 0 || sourceMessages.length > 0)
+        && inlineStatusMessage == null;
     const inlineStatusContent = inlineStatusMessage ? (
         <span
             className={cn(
@@ -677,25 +678,8 @@ export default function PlaceholderExpressionInput({
             onBlurCapture={handleBlurWithin}
             {...{ [COMMAND_POPUP_OPEN_ATTR]: showSuggestionPanel ? "true" : "false" }}
         >
-            {pickerInline && simplePickerButton ? (
-                <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">{renderedInput}</div>
-                    {simplePickerButton}
-                </div>
-            ) : (
-                <>
-                    <div>{renderedInput}</div>
-                    {simplePickerButton ? (
-                        <div className="flex items-center gap-2">
-                            {simplePickerButton}
-                            {pickerDescriptionContent}
-                            {inlineStatusContent}
-                        </div>
-                    ) : inlineStatusContent ? (
-                        <div>{inlineStatusContent}</div>
-                    ) : null}
-                </>
-            )}
+            <div>{renderedInput}</div>
+            {inlineStatusContent ? <div>{inlineStatusContent}</div> : null}
 
             {showSuggestionPanel && typeof document !== "undefined" && createPortal(
                 <div
@@ -710,6 +694,33 @@ export default function PlaceholderExpressionInput({
                             {analysis.hint.detail && <div className="text-muted-foreground">{analysis.hint.detail}</div>}
                         </div>
                     )}
+                    {(sourceMessages.length > 0 || analysis.errors.length > 0) && (
+                        <div className="border-b border-border/70 px-3 py-2 text-[11px]">
+                            {sourceMessages.length > 0 && (
+                                <div className="space-y-1">
+                                    {sourceMessages.map((message) => (
+                                        <div
+                                            key={`${message.kind}:${message.text}`}
+                                            className={cn(
+                                                message.kind === "error" && "text-destructive",
+                                                message.kind === "warning" && "text-amber-700",
+                                                message.kind === "loading" && "text-muted-foreground",
+                                            )}
+                                        >
+                                            {message.text}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {analysis.errors.length > 0 && (
+                                <div className="space-y-1 text-destructive">
+                                    {analysis.errors.map((error) => (
+                                        <div key={error}>{error}</div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <div className="max-h-[inherit] overflow-y-auto">
                         <PlaceholderSuggestionPanel
                             view={suggestionView}
@@ -717,6 +728,7 @@ export default function PlaceholderExpressionInput({
                             listboxId={suggestionListboxId}
                             activeIndex={activeIndex}
                             activeDescendantId={activeDescendantId}
+                            toolbarActions={simplePickerButton}
                             onSearchValueChange={setPanelSearchValue}
                             onApplySuggestion={applySuggestion}
                             onActiveIndexChange={setActiveIndex}
@@ -737,7 +749,7 @@ export default function PlaceholderExpressionInput({
                 />
             )}
 
-            {statusSlotMode !== "hidden" && hasStatusContent ? (
+            {hasStatusContent ? (
                 <div className={cn(statusSlotMode === "fixed" ? STATUS_SLOT_HEIGHT_CLASS : undefined)}>
                     <div className={cn(statusSlotMode === "fixed" ? "h-full" : undefined, "space-y-1 overflow-y-auto text-[11px]")}>
                         {showInlineHint && analysis.hint && (

@@ -239,6 +239,7 @@ export default function PlaceholderSuggestionPanel({
     listboxId,
     activeIndex,
     activeDescendantId,
+    toolbarActions,
     onSearchValueChange,
     onApplySuggestion,
     onActiveIndexChange,
@@ -249,6 +250,7 @@ export default function PlaceholderSuggestionPanel({
     listboxId: string;
     activeIndex: number;
     activeDescendantId?: string;
+    toolbarActions?: React.ReactNode;
     onSearchValueChange: (value: string) => void;
     onApplySuggestion: (suggestion: ExpressionSuggestion) => void;
     onActiveIndexChange: (index: number) => void;
@@ -367,11 +369,14 @@ export default function PlaceholderSuggestionPanel({
 
     return (
         <div className="rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-sm">
-            <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                <span className="text-[10px] normal-case tracking-normal text-muted-foreground">{SUGGESTION_ACCEPT_HINT}</span>
-                <div className="flex items-center gap-2 text-[10px] normal-case tracking-normal text-muted-foreground">
-                    <span>{view.visibleSuggestions.toLocaleString()} / {view.totalSuggestionUniverse.toLocaleString()}</span>
-                </div>
+            <div className="mb-1.5 flex items-center gap-2 px-0.5">
+                {toolbarActions}
+                <span className="min-w-0 flex-1 truncate text-[10px] font-medium normal-case tracking-normal text-muted-foreground">
+                    {SUGGESTION_ACCEPT_HINT}
+                </span>
+                <span className="shrink-0 text-[10px] normal-case tracking-normal text-muted-foreground">
+                    {view.visibleSuggestions.toLocaleString()} / {view.totalSuggestionUniverse.toLocaleString()}
+                </span>
             </div>
 
             {view.showSearch && (

@@ -76,9 +76,14 @@
   range checks have numeric scores and lookup rows no longer receive literal
   `"score"` / `"inactive"` / `"login_chance"` / `"weekly_activity"` text.
   The off|def column now subtracts visible planner/manual draft slot usage from
-  the mode-normalized free-slot values. Unit percentage cells are badge-styled,
-  edited values show asterisks, missile/nuke detail chips omit uncapped unit
-  caps, and the row background renders as a full-row militarization progress bar.
+  the mode-normalized free-slot values, and rows where the underlying nation is
+  in vacation mode now display `VM:N` (where N is the remaining VM turns)
+  instead of the slot fraction. Unit percentage cells are badge-styled, edited
+  values show asterisks, missile/nuke detail chips omit uncapped unit
+  caps, and the row background renders as a full-row militarization progress bar
+  whose color smoothly interpolates red (0%, weak) through yellow to green
+  (100%, strong); the per-cell unit-% badges and the expander buy/unit chips
+  use the same red→green scale.
   Hovering a row dims unrelated rows and uses
   distinct left-border treatments for offensive fighting, defensive fighting,
   both fighting, both-range, offensive-range, and defensive-range rows while
@@ -114,9 +119,37 @@
 
 ## Remaining Acceptance Gaps
 
+- VM/Beige toggle override (set a nation to / from VM and to / from beige in
+  the bulk-override band) is not yet exposed; the off|def column now displays
+  `VM:N` for VM nations but no UI lets the user clear the VM/beige flag, and
+  the planner request has no field for it. Needs reducer-state field, planner
+  request payload, and backend wiring.
+- Frontend has no "let opponents counter on turn 1" toggle; `BlitzPlanRequest`
+  has no corresponding flag. Needs a request field and a backend solver path
+  that lets non-declared-on opponents counter when the side mode is Attackers
+  Only.
+- The sim does not visibly include defender-side post-blitz declarations even
+  with side modes that allow them; the trace renders whatever the backend
+  emits but no end-to-end browser pass has confirmed those frames appear.
+  Requires backend verification, not a frontend change.
+- Non-participant existing wars are still simulated by the backend planner.
+  MVP plan: keep them visible in the planner and dismissable, but the backend
+  should treat them as "slot held until N turns from now" via a simple
+  MAP/resistance-based heuristic instead of simulating them. Pure backend
+  workstream.
 - War-goal selection remains absent because the backend request/solver contract
-  still exposes only `DamageObjective`; adding user-selectable goals requires a
-  backend objective expansion, not just a frontend control.
+  still exposes only `DamageObjective`; adding user-selectable goals (damage,
+  net damage, minimum damage received, control, balanced) requires a backend
+  objective expansion, not just a frontend control.
+- Placeholder vs literal text confusion is reportedly broader than blitz; the
+  blitz page already pivoted to real `{getscore}` / `{getactive_m}` /
+  `{login_daychange}` / `{avg_daily_login_week}` placeholders, but the
+  underlying ambiguity (where label strings round-trip as user-visible text)
+  needs an audit at the shared placeholder/lookup layer rather than a per-page
+  fix.
+- Strategic sanity: control objective is reportedly assigning weak
+  down-declares and leaving strong opponents untouched. Investigation +
+  backend solver tuning required.
 - User-reported planner-side behavior around BOTH-mode / Attackers Only
   post-blitz counter declarations and overall assignment quality still needs
   live end-to-end verification against the backend. The frontend trace now shows
@@ -133,7 +166,7 @@
 
 ## Last Verified Commands
 
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-26)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
 - `npm run typecheck` (2026-04-26)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`

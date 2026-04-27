@@ -264,7 +264,8 @@ function buildMilitarizationProgressStyle(row: JSONValue[]): React.CSSProperties
     return undefined;
   }
 
-  const hue = 210 - Math.round(percent * 2.1);
+  // 0% (weak) -> red (hue 0); 100% (strong) -> green (hue 120). Smooth red->yellow->green.
+  const hue = Math.round(percent * 1.2);
   const strongColor = `hsla(${hue}, 78%, 44%, 0.24)`;
   const softColor = `hsla(${hue}, 78%, 44%, 0.12)`;
 
@@ -275,7 +276,8 @@ function buildMilitarizationProgressStyle(row: JSONValue[]): React.CSSProperties
 
 function unitPercentStyle(percent: number): React.CSSProperties {
   const value = clamp(Number.isFinite(percent) ? percent : 0, 0, 100);
-  const hue = 210 - Math.round(value * 2.1);
+  // 0% (weak) -> red (hue 0); 100% (strong) -> green (hue 120). Smooth red->yellow->green.
+  const hue = Math.round(value * 1.2);
 
   return {
     borderColor: `hsla(${hue}, 72%, 42%, 0.32)`,
@@ -541,6 +543,10 @@ function createNationTableData(options: {
     const draftSlotUse = countDraftSlotUse(options.warFacts, nation.nationId);
     const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
     const usedDefensiveSlots = Math.max(0, Math.min(DEFENSIVE_SLOT_CAP, (DEFENSIVE_SLOT_CAP - nation.freeDefensiveSlots) + draftSlotUse.defensive));
+    const effectiveVmTurns = Math.max(0, nation.vmTurns ?? 0);
+    const offDefLabel = effectiveVmTurns > 0
+      ? `VM:${effectiveVmTurns}`
+      : `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${DEFENSIVE_SLOT_CAP}`;
     const opponentLabel = [
       opponentIds.length > 0 ? `Fighting: ${toNationIdListLabel(opponentIds, options.lookupByNationId)}` : "",
       legalOpponentIds.length > 0 ? `In range: ${toNationIdListLabel(legalOpponentIds, options.lookupByNationId)}` : "",
@@ -555,7 +561,7 @@ function createNationTableData(options: {
       unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 2),
       unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 3),
       `${missiles}|${nukes}`,
-      `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${DEFENSIVE_SLOT_CAP}`,
+      offDefLabel,
       nation.nationId,
       nation.activityBp,
       militaryStrength(units),

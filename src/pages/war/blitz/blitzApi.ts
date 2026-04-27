@@ -63,6 +63,7 @@ export interface BlitzNationRow {
   activeOrdinal: number;
   resetHourUtc: number;
   resetHourUtcFallback: boolean;
+  colorOrdinal: number;
 }
 
 export interface BlitzExistingWar {
@@ -343,6 +344,7 @@ export const BLITZ_INITIAL_NATION_COLUMNS = [
   "{getactive_m}",
   "{login_daychange}",
   "{avg_daily_login_week}",
+  "{getcolor}",
 ] as const;
 
 export const BLITZ_EXISTING_WAR_COLUMNS = [
@@ -362,9 +364,15 @@ export const WAR_POLICY_LABELS = ["Attrition", "Turtle", "Blitzkrieg", "Fortress
 export const WAR_STATUS_LABELS = ["Active", "Defender Victory", "Attacker Victory", "Peace", "Defender Offered Peace", "Attacker Offered Peace", "Expired"] as const;
 export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", "Auto"] as const;
 export const MILITARY_UNIT_LABELS = ["Soldiers", "Tanks", "Planes", "Ships", "Money", "Missiles", "Nukes", "Spies", "Infra"] as const;
+export const NATION_COLOR_LABELS = [
+  "AQUA", "BEIGE", "BLACK", "BLUE", "BROWN", "GRAY", "GREEN", "LIME",
+  "MAROON", "OLIVE", "ORANGE", "PINK", "PURPLE", "RED", "WHITE", "YELLOW",
+  "MINT", "LAVENDER", "TURQUOISE", "GOLD",
+] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
 
 const WAR_POLICY_ORDINAL_BY_LABEL = new Map(WAR_POLICY_LABELS.map((label, index) => [label.toLowerCase(), index]));
+const NATION_COLOR_ORDINAL_BY_LABEL = new Map(NATION_COLOR_LABELS.map((label, index) => [label.toLowerCase(), index]));
 const WAR_TYPE_ORDINAL_BY_LABEL = new Map(WAR_TYPE_LABELS.map((label, index) => [label.toLowerCase(), index]));
 const WAR_STATUS_ORDINAL_BY_LABEL = new Map(WAR_STATUS_LABELS.map((label, index) => [label.toLowerCase(), index]));
 const DEFENSIVE_SLOT_CAP = 3;
@@ -733,6 +741,7 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
       activeOrdinal: 2,
       resetHourUtc: resetHour.resetHourUtc,
       resetHourUtcFallback: resetHour.resetHourUtcFallback,
+      colorOrdinal: enumOrdinal(row[41], NATION_COLOR_ORDINAL_BY_LABEL, -1),
     });
   });
 

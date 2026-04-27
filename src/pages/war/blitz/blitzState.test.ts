@@ -52,6 +52,7 @@ function createResponse(): BlitzPlanResponse {
         activeOrdinal: 2,
         resetHourUtc: 10,
         resetHourUtcFallback: false,
+        colorOrdinal: -1,
       },
       {
         nationId: 102,
@@ -75,6 +76,7 @@ function createResponse(): BlitzPlanResponse {
         activeOrdinal: 2,
         resetHourUtc: 12,
         resetHourUtcFallback: false,
+        colorOrdinal: -1,
       },
       {
         nationId: 201,
@@ -98,6 +100,7 @@ function createResponse(): BlitzPlanResponse {
         activeOrdinal: 2,
         resetHourUtc: 14,
         resetHourUtcFallback: false,
+        colorOrdinal: -1,
       },
       {
         nationId: 202,
@@ -121,6 +124,7 @@ function createResponse(): BlitzPlanResponse {
         activeOrdinal: 2,
         resetHourUtc: 0,
         resetHourUtcFallback: true,
+        colorOrdinal: -1,
       },
     ],
     existingWars: [],
@@ -302,10 +306,11 @@ describe("initial webtable parsing", () => {
       "{getcities}",
       "{getavg_infra}",
     ]);
-    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(-3)).toEqual([
+    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(-4)).toEqual([
       "{getactive_m}",
       "{login_daychange}",
       "{avg_daily_login_week}",
+      "{getcolor}",
     ]);
   });
 
@@ -319,7 +324,7 @@ describe("initial webtable parsing", () => {
           2, 0, 90, 5, 1, 5, 0, "Blitzkrieg", 7, 11,
           12000, 1200, 250, 25, 60, 5, 2,
           100, 10, 5, 1, 0, 0, 0,
-          "1h", "0.61", "0.72",
+          "1h", "0.61", "0.72", "GREEN",
         ],
       ],
     };
@@ -343,6 +348,7 @@ describe("initial webtable parsing", () => {
       activeOrdinal: 2,
       resetHourUtc: 10,
       resetHourUtcFallback: false,
+      colorOrdinal: 6,
     }));
     expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
     expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[5]).toBe(3);
@@ -930,3 +936,4 @@ describe("buildReplayFrameViews", () => {
     ]);
   });
 });
+

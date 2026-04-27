@@ -11,6 +11,7 @@ import CopyToClipboard from "@/components/ui/copytoclipboard";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import Color from "@/components/renderer/Color";
 import { TABLE } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
@@ -570,6 +571,8 @@ function createNationTableData(options: {
       Boolean(edit && (Object.values(edit.unitCounts).some((value) => value?.trim()) || Object.values(edit.unitsBoughtToday).some((value) => value?.trim()))),
       Boolean(edit && (edit.projectBitsSet || edit.projectBitsClear || edit.researchBitsSet || edit.researchBitsClear)),
       opponentLabel,
+      nation.colorOrdinal,
+      Math.max(0, nation.beigeTurns ?? 0),
     ];
   });
 }
@@ -618,6 +621,9 @@ const NATION_COLUMNS: ConfigColumns[] = [
           {String(props.text)}{props.edited ? <span aria-label={String(props.title ?? "Edited override")}> *</span> : null}
         </span>
       ),
+      "blitz-color": (props) => (
+        <Color colorId={Number(props.colorOrdinal)} beigeTurns={Number(props.beigeTurns) || undefined} />
+      ),
     },
     cell: (value, context) => ({
       view: {
@@ -639,6 +645,28 @@ const NATION_COLUMNS: ConfigColumns[] = [
     }),
   },
   { title: "🏙️", index: 1, sortable: true, draggable: true, type: "number", width: 56, headerCellClassName: "text-center", cellClassName: "text-center" },
+  {
+    title: "🎨",
+    index: 17,
+    sortable: true,
+    draggable: true,
+    width: 40,
+    headerCellClassName: "text-center",
+    cellClassName: "text-center",
+    cell: (value, context) => ({
+      view: {
+        kind: "custom",
+        rendererKey: "blitz-color",
+        props: {
+          colorOrdinal: Number(value),
+          beigeTurns: Number(context.row[18] ?? 0),
+        },
+      },
+      sortValue: Number(value),
+      filterText: String(value),
+      exportText: String(value),
+    }),
+  },
   {
     title: "🏗️",
     index: 2,
@@ -1168,36 +1196,6 @@ function formatInvalidDeclarationMessage(pairLabel: string, reasons: readonly st
   return `${pairLabel}: ${Array.from(new Set(reasons)).join("; ")}`;
 }
 
-function summarizeTracePairs(pairs: readonly string[]): string {
-  if (pairs.length === 0) {
-    return "none";
-  }
-
-  const preview = pairs.slice(0, 4).join(", ");
-  return pairs.length > 4 ? `${preview} +${pairs.length - 4} more` : preview;
-}
-
-function formatTraceSummary(
-  frame: ReturnType<typeof buildReplayFrameViews>[number] | undefined,
-  lookupByNationId: Map<number, BlitzNationLookupRow>,
-): string {
-  if (!frame) {
-    return "";
-  }
-
-  if (frame.currentTurn === 0) {
-    return `Initial state. Active wars ${frame.wars.length}.`;
-  }
-
-  const declaredPairs = frame.deltaDeclaredWars.map((war) => formatPairLabel(war.declarerNationId, war.targetNationId, lookupByNationId));
-  const concludedPairs = frame.deltaConcludedWars.map((war) => formatPairLabel(war.declarerNationId, war.targetNationId, lookupByNationId));
-
-  return [
-    `Declared ${summarizeTracePairs(declaredPairs)}`,
-    `Concluded ${summarizeTracePairs(concludedPairs)}`,
-  ].join(" | ");
-}
-
 function manualDraftsToWarFacts(drafts: readonly Partial<Omit<BlitzManualWarDraft, "id">>[]): DirectedWarFact[] {
   return drafts.map((draft) => ({
     key: directedWarKey(Number(draft.declarerNationId), Number(draft.targetNationId)),
@@ -1484,7 +1482,6 @@ export default function BlitzPlannerPage() {
   const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
   const traceByNationId = useMemo(() => new Map((traceFrame?.nations ?? []).map((nation) => [nation.nationId, nation])), [traceFrame?.nations]);
-  const traceSummary = useMemo(() => formatTraceSummary(traceFrame, lookupByNationId), [lookupByNationId, traceFrame]);
   const canRemoveWarFacts = traceFrameIndex === 0;
   const editLockedByTrace = traceFrames.length > 0 && !canRemoveWarFacts;
 
@@ -1761,6 +1758,18 @@ export default function BlitzPlannerPage() {
         if (declarerNationId === targetNationId) {
           reasons.push("same nation selected on both sides");
         }
+        if (declarer && (declarer.vmTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is in vacation mode (VM:${declarer.vmTurns})`);
+        }
+        if (target && (target.vmTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is in vacation mode (VM:${target.vmTurns})`);
+        }
+        if (declarer && (declarer.beigeTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is on beige (${declarer.beigeTurns}t)`);
+        }
+        if (target && (target.beigeTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is on beige (${target.beigeTurns}t)`);
+        }
         if (activeWarPairKeys.has(key)) {
           reasons.push("active war already exists");
         }
@@ -1996,10 +2005,8 @@ export default function BlitzPlannerPage() {
               onChange={handleTraceFrameIndexChange}
             />
             <span>{traceFrame?.label}</span>
-            <span className="text-muted-foreground">Absolute {traceFrame?.absoluteTurn ?? 0}</span>
             <span className="text-muted-foreground">Active wars {traceFrame?.wars.length ?? 0}</span>
             <span className="text-muted-foreground">Declared {traceFrame?.declaredWarCount ?? 0} / concluded {traceFrame?.concludedWarCount ?? 0}</span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={traceSummary}>{traceSummary}</span>
           </div>
         ) : null}
 

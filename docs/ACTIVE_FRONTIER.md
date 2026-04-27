@@ -63,14 +63,16 @@
   pairs before mutating drafts. Errors name the specific pair and reason: empty
   side selection, self/active-war pairs, duplicate or reciprocal draft pairs,
   the exact nation missing an offensive/defensive slot, planner-blocked edges
-  when a legal-edge graph exists, and score-range misses using the backend war
-  range constants (`0.75` to `2.5`). Backend legal edges now keep same-opponent
+  when a legal-edge graph exists, score-range misses using the backend war
+  range constants (`0.75` to `2.5`), and either side being in vacation mode
+  (`VM:N`) or on beige. Backend legal edges now keep same-opponent
   active/recent lockout separate from existing-war slot/display mode, so
   `includeExistingWars=false` does not make impossible same-pair declarations
   legal during planner runs.
-- Compact nation tables still expose only nation, cities, average infra,
-  soldier %, tank %, aircraft %, ship %, missiles|nukes, and off|def slot
-  columns. Stage 1 now uses real DBNation placeholders for score and activity
+- Compact nation tables expose only nation, cities, color (rendered with the
+  shared `Color` renderer using the `{getcolor}` placeholder ordinal so beige
+  turns are surfaced inside the swatch), average infra, soldier %, tank %,
+  aircraft %, ship %, missiles|nukes, and off|def slot columns. Stage 1 now uses real DBNation placeholders for score and activity
   (`{getscore}`, `{getactive_m}`, `{login_daychange}`,
   `{avg_daily_login_week}`) instead of label strings, so client-side fallback
   range checks have numeric scores and lookup rows no longer receive literal
@@ -106,11 +108,13 @@
 - Trace capture is opt-in after tables exist; trace navigation appears only
   after the planner returns trace frames. The frontend trace now renders a
   relative timeline starting at Turn 0 while preserving the backend absolute
-  turn separately, shows cumulative declared/concluded counts, shows the current
-  active-war count plus a concise one-line declared/concluded summary, and locks
-  draft-mutation controls until the slider returns to Turn 0. The execute band
-  also exposes per-side `Clear ... off wars` actions for the initial planning
-  state.
+  turn separately, shows cumulative declared/concluded counts, and surfaces a
+  single concise header line (frame label + active-war count + cumulative
+  declared/concluded). The redundant `Absolute N` and per-turn `Declared none |
+  Concluded none` summary spans were removed because they duplicated the
+  cumulative counts. Draft-mutation controls remain locked until the slider
+  returns to Turn 0. The execute band also exposes per-side `Clear ... off
+  wars` actions for the initial planning state.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
   assigned wars exist.
 - Removed redundant titles, obsolete prototype/war-finder links, idle lookup
@@ -167,8 +171,8 @@
 ## Last Verified Commands
 
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27)
+- `npx tsc -p tsconfig.json --noEmit` (2026-04-27)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
-- `npm run typecheck` (2026-04-26)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
 
 ## Blockers

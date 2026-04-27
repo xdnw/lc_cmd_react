@@ -135,21 +135,17 @@ Use note: stop using this file as a changelog/history dump.
   `BLITZ_NATION_LOOKUP_COLUMNS` have been deleted. `lookupByNationId` is now
   derived synchronously from `activeResponse.nations` plus
   `activeResponse.outsiderNations`.
-- `src/pages/war/blitz/blitzNationMath.ts` is a frontend reimplementation of
-  P&W cap math, daily-buy math, MMR-to-explicit-counts conversion, and
-  project/research bit decoding/encoding. Acceptance: delete the file by
-  having the backend emit the constants/tables it depends on
-  (military-rules constants generated alongside `apitypes.d.ts`, e.g. unit
-  caps per city tier, rebuy cap formula coefficients, MMR ordinal layout,
-  and Project/Research bit ordinals) so the remaining frontend math reads
-  generated values instead of hard-coded ones. Per-edit `/blitzplan`
-  round-trip is not acceptable (latency regression). Replace every callsite
-  (`applyBlitzNationEdit`, `dailyBuyCapForMmr`, `decodeProjectBits`,
-  `formatResearchBits`, `parseProjectBitsInput`, `parseResearchBitsInput`,
-  `MILITARY_PROJECT_NAMES`, `WAR_RANGE_MIN`, `WAR_RANGE_MAX`,
-  `BlitzEffectiveNationMathView`, `BlitzNationEditMathView`,
-  `BlitzNationRowMathView`, `diffBits`, `mmrOverridesForNation`) with thin
-  wrappers over the generated constants.
+- `src/pages/war/blitz/blitzNationMath.ts` no longer hard-codes P&W cap
+  math, daily-buy math, MMR layout, war-range, defensive slot cap, or
+  project ordinal sets. The backend now emits a `BlitzMilitaryRules` record
+  alongside `BlitzPlanResponse` (see `BlitzMilitaryRules.java` and
+  `apitypes.d.ts`); the frontend math file reads ordinals, bonuses, slot
+  caps, war-range bounds, propaganda multiplier, and project ordinals from
+  `activeResponse.rules`. `BlitzRulesContext` provides those rules to
+  consumer components, and reducer cases pull them from
+  `getActiveBlitzResponse(state)?.rules`. Project/Research/MilitaryUnit enum
+  labels still come from generated `COMMANDS.options`. There is no per-edit
+  `/blitzplan` round-trip.
 - The frontend still hand-builds enum label arrays from
   `COMMANDS.options[...]` for `BlitzSideMode`, `BlitzRebuyMode`,
   `BlitzAssignedWarSource`, `Turn1DeclarePolicy`, and
@@ -247,16 +243,26 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (lookup-loop deletion, 20 pass)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-29 + 2026-04-30 spy cleanup, 20 pass)
 - `npx tsc --noEmit -p tsconfig.json` (lookup-loop deletion, exit 0)
 - `npx tsc -p tsconfig.json --noEmit` (2026-04-29, post-Stage1-blitzplan-cut, exit 0)
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-29, 20 pass, post-Stage1-blitzplan-cut)
 - `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29, BUILD SUCCESSFUL after BlitzNationRow gained `nationName` and `allianceName`)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-29, BUILD SUCCESSFUL)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
 
 ## Recent Structural Dedup
 
+- Spies removed from blitz workflow (§4.7): `BLITZ_SHEET_HEADER` no longer
+  carries a `spies` column; `buildBlitzSheetTsv` no longer emits the spy
+  cell; `blitzNationMath.ts` no longer indexes a `SPY_UNIT_ORDINAL`,
+  no longer branches on it in `unitCapForMmr` / `dailyBuyCapForMmr`, and
+  no longer enriches `unitCapsByMilitaryUnitOrdinal[SPY]` inside
+  `applyBlitzNationEdit`. Detail chips already filter to
+  soldier/tank/aircraft/ship/missile/nuke through `DETAIL_UNIT_ORDINALS`,
+  so the row expander never showed a spy chip. The
+  `BlitzWarningCode.DEFENDER_SPY_SLOTTED` ordinal label remains in
+  `BLITZ_BLOCKED_REASON_LABELS` only because the array is positionally
+  aligned with the backend enum and blitz wars do not emit it.
 - Stage 1 `Build tables` now bootstraps via a single `/blitzplan` call with
   `runAssignment=false` / `captureTrace=false`. The backend planner runs the
   populate/normalize prefix and returns a `BlitzPlanResponse` with empty

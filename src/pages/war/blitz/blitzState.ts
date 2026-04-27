@@ -8,7 +8,6 @@ import {
 } from "@/lib/utils";
 
 import {
-  EDITABLE_MILITARY_UNIT_ORDINALS,
   WAR_TYPE_LABELS,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
@@ -129,7 +128,6 @@ export const BLITZ_SHEET_HEADER = [
   "tanks",
   "planes",
   "ships",
-  "spies",
   "score",
   "beige",
   "inactive",
@@ -399,6 +397,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       }
 
       const activeResponse = getActiveBlitzResponse(state);
+      const rules = activeResponse?.rules;
+      if (!rules) {
+        return state;
+      }
       const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
       const nextEdits = { ...state.nationEditsById };
       action.nationIds.forEach((nationId) => {
@@ -407,7 +409,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         const baseBits = action.field === "projectBits"
           ? baseNation?.projectBits ?? 0
           : baseNation?.researchBits ?? 0;
-        const { setBits, clearBits } = diffBits(baseBits, action.value);
+        const { setBits, clearBits } = diffBits(baseBits, action.value, rules);
         nextEdits[nationId] = {
           ...currentEdit,
           ...(action.field === "projectBits"
@@ -475,6 +477,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
 
       const selectedIds = new Set(action.nationIds);
       const activeResponse = getActiveBlitzResponse(state);
+      const rules = activeResponse?.rules;
+      if (!rules) {
+        return state;
+      }
       const nextEdits = { ...state.nationEditsById };
       activeResponse?.nations.forEach((nation) => {
         if (!selectedIds.has(nation.nationId)) {
@@ -482,7 +488,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         }
 
         const currentEdit = nextEdits[nation.nationId] ?? createEmptyNationEdit(nation.nationId);
-        const effectiveNation = applyBlitzNationEdit(nation, currentEdit);
+        const effectiveNation = applyBlitzNationEdit(nation, currentEdit, rules);
         nextEdits[nation.nationId] = {
           ...currentEdit,
           [action.bucket]: mmrOverridesForNation({
@@ -492,6 +498,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
             researchBits: effectiveNation.researchBits,
             mmrValue: action.value,
             currentOverrides: currentEdit[action.bucket],
+            rules,
           }),
         };
       });
@@ -508,6 +515,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       }
 
       const activeResponse = getActiveBlitzResponse(state);
+      const rules = activeResponse?.rules;
+      if (!rules) {
+        return state;
+      }
       const nextEdits = { ...state.nationEditsById };
       activeResponse?.nations.forEach((nation) => {
         if (!selectedIds.has(nation.nationId)) {
@@ -515,9 +526,9 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         }
 
         const currentEdit = nextEdits[nation.nationId] ?? createEmptyNationEdit(nation.nationId);
-        const effectiveNation = applyBlitzNationEdit(nation, currentEdit);
+        const effectiveNation = applyBlitzNationEdit(nation, currentEdit, rules);
         const nextUnitCounts = { ...currentEdit.unitCounts };
-        EDITABLE_MILITARY_UNIT_ORDINALS.forEach((ordinal) => {
+        rules.mmrUnitOrdinals.forEach((ordinal) => {
           nextUnitCounts[ordinal] = String(effectiveNation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0);
         });
         nextEdits[nation.nationId] = {
@@ -766,7 +777,6 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
       String(defender.unitsByMilitaryUnitOrdinal[1] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[2] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[3] ?? 0),
-      String(defender.unitsByMilitaryUnitOrdinal[7] ?? 0),
       formatDecimal(defender.score),
       String(defender.beigeTurns),
       formatInactiveMinutes(defender.inactiveMinutes),
@@ -881,10 +891,6 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
   });
 
   return frames;
-}
-
-export function getEditableUnitOrdinals(): readonly number[] {
-  return EDITABLE_MILITARY_UNIT_ORDINALS;
 }
 
 export function getActiveBlitzResponse(state: BlitzPlannerState): BlitzPlanResponse | null {

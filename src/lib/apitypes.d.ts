@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-27 17:49:34.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-27 18:57:36.
 
 export interface WebError {
     error: string;
@@ -393,6 +393,42 @@ export interface BlitzLegalEdge {
     blockedReasonOrdinals: number[];
 }
 
+export interface BlitzMilitaryRules {
+    warRangeMin: number;
+    warRangeMax: number;
+    defensiveSlotCap: number;
+    baseOffensiveSlotCap: number;
+    researchMaxLevel: number;
+    bitsPerResearchSlot: number;
+    mmrUnitOrdinals: number[];
+    mmrMaxByUnitOrdinal: number[];
+    capacityPerBuildingByUnitOrdinal: number[];
+    dailyBuyPerBuildingByUnitOrdinal: number[];
+    capacityResearchOrdinalByUnitOrdinal: number[];
+    capacityResearchBonusByUnitOrdinal: number[];
+    dailyBuyResearchOrdinalByUnitOrdinal: number[];
+    dailyBuyResearchBonusByUnitOrdinal: number[];
+    propagandaAffectsDailyBuyByUnitOrdinal: boolean[];
+    militaryProjectOrdinals: number[];
+    propagandaProjectOrdinal: number;
+    missileLaunchPadProjectOrdinal: number;
+    spaceProgramProjectOrdinal: number;
+    nuclearResearchProjectOrdinal: number;
+    nuclearLaunchProjectOrdinal: number;
+    intelligenceAgencyProjectOrdinal: number;
+    spySatelliteProjectOrdinal: number;
+    propagandaDailyBuyMultiplier: number;
+    missileLaunchPadDailyBuy: number;
+    spaceProgramDailyBuy: number;
+    nuclearResearchDailyBuy: number;
+    nuclearLaunchDailyBuy: number;
+    spyBaseDailyBuy: number;
+    spyIntelligenceAgencyDailyBuyBonus: number;
+    spySatelliteDailyBuyBonus: number;
+    spyBaseUnitCap: number;
+    spyIntelligenceAgencyUnitCap: number;
+}
+
 export interface BlitzNationRow {
     nationId: number;
     nationName: string;
@@ -461,6 +497,7 @@ export interface BlitzPlanResponse {
     diagnostics: PlannerDiagnostic[];
     objective: BlitzObjectiveSummary;
     trace: BlitzReplayTrace;
+    rules: BlitzMilitaryRules;
 }
 
 export interface BlitzPlannedWar {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { BlitzMilitaryRules } from "@/lib/apitypes";
 import {
   type BlitzPlanResponse,
 } from "./blitzApi";
@@ -16,6 +17,42 @@ import {
   writeBlitzPlannerSearchParamState,
 } from "./blitzState";
 import { parseResearchBitsInput } from "./blitzNationMath";
+
+const MOCK_BLITZ_MILITARY_RULES: BlitzMilitaryRules = {
+  warRangeMin: 0.75,
+  warRangeMax: 2.5,
+  defensiveSlotCap: 3,
+  baseOffensiveSlotCap: 5,
+  researchMaxLevel: 20,
+  bitsPerResearchSlot: 5,
+  mmrUnitOrdinals: [0, 1, 2, 3],
+  mmrMaxByUnitOrdinal: [5, 5, 5, 3, 0, 0, 0, 0, 0],
+  capacityPerBuildingByUnitOrdinal: [3000, 250, 15, 5, 0, 0, 0, 0, 0],
+  dailyBuyPerBuildingByUnitOrdinal: [1000, 50, 3, 1, 0, 0, 0, 0, 0],
+  capacityResearchOrdinalByUnitOrdinal: [-1, -1, -1, -1, -1, -1, -1, -1, -1],
+  capacityResearchBonusByUnitOrdinal: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+  dailyBuyResearchOrdinalByUnitOrdinal: [-1, -1, -1, -1, -1, -1, -1, -1, -1],
+  dailyBuyResearchBonusByUnitOrdinal: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+  propagandaAffectsDailyBuyByUnitOrdinal: [true, true, true, true, false, false, false, false, false],
+  militaryProjectOrdinals: [],
+  propagandaProjectOrdinal: -1,
+  missileLaunchPadProjectOrdinal: -1,
+  spaceProgramProjectOrdinal: -1,
+  nuclearResearchProjectOrdinal: -1,
+  nuclearLaunchProjectOrdinal: -1,
+  intelligenceAgencyProjectOrdinal: -1,
+  spySatelliteProjectOrdinal: -1,
+  propagandaDailyBuyMultiplier: 1.1,
+  missileLaunchPadDailyBuy: 2,
+  spaceProgramDailyBuy: 3,
+  nuclearResearchDailyBuy: 1,
+  nuclearLaunchDailyBuy: 1,
+  spyBaseDailyBuy: 2,
+  spyIntelligenceAgencyDailyBuyBonus: 1,
+  spySatelliteDailyBuyBonus: 1,
+  spyBaseUnitCap: 50,
+  spyIntelligenceAgencyUnitCap: 60,
+};
 
 function createResponse(): BlitzPlanResponse {
   return {
@@ -154,6 +191,7 @@ function createResponse(): BlitzPlanResponse {
       scoreP90: 16.0,
       sampleCount: 1,
     },
+    rules: MOCK_BLITZ_MILITARY_RULES,
     trace: {
       initialFrame: {
         currentTurn: 120,
@@ -552,13 +590,13 @@ describe("blitzPlannerReducer", () => {
       type: "replace-nation-bit-field-bulk",
       nationIds: [101],
       field: "researchBits",
-      value: parseResearchBitsInput("{ground_efficiency=2}"),
+      value: parseResearchBitsInput("{ground_efficiency=2}", MOCK_BLITZ_MILITARY_RULES),
     });
 
     expect(withResearch.nationEditsById[101]).toEqual(expect.objectContaining({
       projectBitsSet: 0,
       projectBitsClear: 1,
-      researchBitsSet: parseResearchBitsInput("{ground_efficiency=2}"),
+      researchBitsSet: parseResearchBitsInput("{ground_efficiency=2}", MOCK_BLITZ_MILITARY_RULES),
       researchBitsClear: 1,
     }));
   });
@@ -625,7 +663,7 @@ describe("buildBlitzSheetTsv", () => {
     const tsv = buildBlitzSheetTsv(response);
     const rows = tsv.split("\n");
 
-    expect(rows[0]).toBe("alliance\tnation\tcities\tinfra\tsoldiers\ttanks\tplanes\tships\tspies\tscore\tbeige\tinactive\tlogin_chance\tweekly_activity\tatt1\tatt2\tatt3");
+    expect(rows[0]).toBe("alliance\tnation\tcities\tinfra\tsoldiers\ttanks\tplanes\tships\tscore\tbeige\tinactive\tlogin_chance\tweekly_activity\tatt1\tatt2\tatt3");
     expect(rows[1]).toContain("Target One");
     expect(rows[1]).toContain("Bravo");
     expect(rows[1]).toContain("Alpha");
@@ -664,10 +702,10 @@ describe("buildBlitzSheetTsv", () => {
 
     expect(firstDefenderCells[0]).toContain('Enemy ""A""');
     expect(firstDefenderCells[1]).toContain('Target ""One""');
-    expect(firstDefenderCells.slice(14)).toHaveLength(3);
-    expect(firstDefenderCells[15]).toContain('Quote ""Name""');
+    expect(firstDefenderCells.slice(13)).toHaveLength(3);
+    expect(firstDefenderCells[14]).toContain('Quote ""Name""');
     expect(firstDefenderCells.join("\t")).not.toContain("Fourth");
-    expect(secondDefenderCells.slice(14)).toEqual([
+    expect(secondDefenderCells.slice(13)).toEqual([
       '=HYPERLINK("https://politicsandwar.com/nation/id=101","Alpha")',
       "",
       "",

@@ -1,29 +1,18 @@
 import { normalizeMapEntries, normalizeSetValues, parseSetString } from "@/components/cmd/collectionInputNormalization";
+import type { BlitzMilitaryRules } from "@/lib/apitypes";
 import { COMMANDS } from "@/lib/commands";
 import { clamp, parseNonNegativeInt } from "@/lib/utils";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 import { parseMapStringDetailed } from "@/utils/MapParser";
 
 // ---------------------------------------------------------------------------
-// War-mechanics constants shared across the blitz planner pages.
-// Centralized here so both blitzApi (slot normalization) and the page UI
-// (validation, expander, label rendering) read from one source.
+// Frontend math for the blitz planner. Game-mechanics constants (war range,
+// unit caps, daily-buy formulas, MMR ordinal layout, propaganda multiplier,
+// project bit ordinals) come from the backend-shipped `BlitzMilitaryRules`
+// record on `BlitzPlanResponse`. Project / Research / MilitaryUnit enum names
+// come from `COMMANDS.options` (also generated). Nothing here is a
+// frontend-owned source of truth for game rules.
 // ---------------------------------------------------------------------------
-
-export const WAR_RANGE_MIN = 0.75;
-export const WAR_RANGE_MAX = 2.5;
-export const DEFENSIVE_SLOT_CAP = 3;
-
-/** Project name set for the militarization-relevant project chips. */
-export const MILITARY_PROJECT_NAMES: ReadonlySet<string> = new Set([
-  "PROPAGANDA_BUREAU",
-  "MISSILE_LAUNCH_PAD",
-  "IRON_DOME",
-  "VITAL_DEFENSE_SYSTEM",
-  "SPACE_PROGRAM",
-  "NUCLEAR_RESEARCH_FACILITY",
-  "NUCLEAR_LAUNCH_FACILITY",
-]);
 
 const PROJECT_BREAKDOWN = getTypeBreakdown(CM, "Project");
 const RESEARCH_BREAKDOWN = getTypeBreakdown(CM, "Research");
@@ -31,64 +20,13 @@ const INTEGER_BREAKDOWN = getTypeBreakdown(CM, "Integer");
 
 const PROJECT_OPTIONS = COMMANDS.options.Project?.options ?? [];
 const RESEARCH_OPTIONS = COMMANDS.options.Research?.options ?? [];
+const MILITARY_UNIT_OPTIONS = COMMANDS.options.MilitaryUnit?.options ?? [];
 
 const PROJECT_INDEX_BY_NAME = new Map(PROJECT_OPTIONS.map((option, index) => [option, index]));
 const RESEARCH_INDEX_BY_NAME = new Map(RESEARCH_OPTIONS.map((option, index) => [option, index]));
 
-const SOLDIER_UNIT_ORDINAL = 0;
-const TANK_UNIT_ORDINAL = 1;
-const AIRCRAFT_UNIT_ORDINAL = 2;
-const SHIP_UNIT_ORDINAL = 3;
-const MISSILE_UNIT_ORDINAL = 5;
-const NUKE_UNIT_ORDINAL = 6;
-const SPY_UNIT_ORDINAL = 7;
-const TOTAL_UNIT_ORDINAL_COUNT = 9;
-
-export const MMR_UNIT_ORDINALS = [SOLDIER_UNIT_ORDINAL, TANK_UNIT_ORDINAL, AIRCRAFT_UNIT_ORDINAL, SHIP_UNIT_ORDINAL] as const;
-
-const UNIT_MMR_MAX_BY_ORDINAL: Record<number, number> = {
-  [SOLDIER_UNIT_ORDINAL]: 5,
-  [TANK_UNIT_ORDINAL]: 5,
-  [AIRCRAFT_UNIT_ORDINAL]: 5,
-  [SHIP_UNIT_ORDINAL]: 3,
-};
-
-const UNIT_CAPACITY_PER_BUILDING_BY_ORDINAL: Record<number, number> = {
-  [SOLDIER_UNIT_ORDINAL]: 3000,
-  [TANK_UNIT_ORDINAL]: 250,
-  [AIRCRAFT_UNIT_ORDINAL]: 15,
-  [SHIP_UNIT_ORDINAL]: 5,
-};
-
-const DAILY_BUY_PER_BUILDING_BY_ORDINAL: Record<number, number> = {
-  [SOLDIER_UNIT_ORDINAL]: 1000,
-  [TANK_UNIT_ORDINAL]: 50,
-  [AIRCRAFT_UNIT_ORDINAL]: 3,
-  [SHIP_UNIT_ORDINAL]: 1,
-};
-
-const CAPACITY_RESEARCH_BY_UNIT_ORDINAL: Record<number, { name: string; amount: number } | undefined> = {
-  [SOLDIER_UNIT_ORDINAL]: { name: "GROUND_CAPACITY", amount: 3000 },
-  [TANK_UNIT_ORDINAL]: { name: "GROUND_CAPACITY", amount: 250 },
-  [AIRCRAFT_UNIT_ORDINAL]: { name: "AIR_CAPACITY", amount: 15 },
-  [SHIP_UNIT_ORDINAL]: { name: "NAVAL_CAPACITY", amount: 5 },
-};
-
-const DAILY_BUY_RESEARCH_BY_UNIT_ORDINAL: Record<number, { name: string; amount: number } | undefined> = {
-  [SOLDIER_UNIT_ORDINAL]: { name: "GROUND_EFFICIENCY", amount: 2000 },
-  [TANK_UNIT_ORDINAL]: { name: "GROUND_EFFICIENCY", amount: 100 },
-  [AIRCRAFT_UNIT_ORDINAL]: { name: "AIR_EFFICIENCY", amount: 6 },
-  [SHIP_UNIT_ORDINAL]: { name: "NAVAL_EFFICIENCY", amount: 2 },
-};
-
-const PROPAGANDA_BUREAU = "PROPAGANDA_BUREAU";
-const MISSILE_LAUNCH_PAD = "MISSILE_LAUNCH_PAD";
-const SPACE_PROGRAM = "SPACE_PROGRAM";
-const NUCLEAR_RESEARCH_FACILITY = "NUCLEAR_RESEARCH_FACILITY";
-const NUCLEAR_LAUNCH_FACILITY = "NUCLEAR_LAUNCH_FACILITY";
-const INTELLIGENCE_AGENCY = "INTELLIGENCE_AGENCY";
-const SPY_SATELLITE = "SPY_SATELLITE";
-const RESEARCH_MAX_LEVEL = 20;
+const MISSILE_UNIT_ORDINAL = MILITARY_UNIT_OPTIONS.indexOf("MISSILE");
+const NUKE_UNIT_ORDINAL = MILITARY_UNIT_OPTIONS.indexOf("NUKE");
 
 export type BlitzNationRowMathView = {
   nationId: number;
@@ -144,17 +82,17 @@ function hasBit(bits: number, bitIndex: number | undefined): boolean {
   return Math.floor(bits / divisor) % 2 === 1;
 }
 
-function readResearchBits(bits: number, researchIndex: number | undefined): number {
+function readResearchBits(bits: number, researchIndex: number | undefined, bitsPerSlot: number): number {
   if (!Number.isFinite(bits) || researchIndex == null) {
     return 0;
   }
 
-  const divisor = bitValue(researchIndex * 5);
+  const divisor = bitValue(researchIndex * bitsPerSlot);
   if (!divisor) {
     return 0;
   }
 
-  return Math.floor(bits / divisor) % 32;
+  return Math.floor(bits / divisor) % (1 << bitsPerSlot);
 }
 
 function mergeOrdinalOverrides(base: readonly number[], overrides?: Partial<Record<number, string>>): number[] {
@@ -171,23 +109,27 @@ function mergeOrdinalOverrides(base: readonly number[], overrides?: Partial<Reco
   return next;
 }
 
-function normalizeMmrParts(value: string): [number, number, number, number] | null {
+function normalizeMmrParts(value: string, slotCount: number, perSlotMax: readonly number[]): number[] | null {
   const trimmed = value.trim();
   if (!trimmed) {
     return null;
   }
 
-  if (/^\d{4}$/.test(trimmed)) {
-    return trimmed.split("").map((part) => Number(part)) as [number, number, number, number];
+  let parts: number[] | null = null;
+  if (new RegExp(`^\\d{${slotCount}}$`).test(trimmed)) {
+    parts = trimmed.split("").map((part) => Number(part));
+  } else {
+    const split = trimmed.split("/").map((part) => Number(part.trim()));
+    if (split.length === slotCount && split.every((part) => Number.isFinite(part))) {
+      parts = split;
+    }
   }
 
-  const parts = trimmed.split("/").map((part) => Number(part.trim()));
-  if (parts.length !== 4 || parts.some((part) => !Number.isFinite(part))) {
+  if (!parts) {
     return null;
   }
 
-  const normalized = parts.map((part, index) => clamp(part, 0, index === 3 ? 3 : 5)) as [number, number, number, number];
-  return normalized;
+  return parts.map((part, index) => clamp(part, 0, perSlotMax[index] ?? 0));
 }
 
 function formatOptionLabel(option: string): string {
@@ -199,26 +141,24 @@ function formatOptionLabel(option: string): string {
     .join(" ");
 }
 
-function researchLevel(bits: number, researchName: string): number {
-  return readResearchBits(bits, RESEARCH_INDEX_BY_NAME.get(researchName));
-}
-
-function unitCapacityResearchBonus(unitOrdinal: number, researchBits: number): number {
-  const research = CAPACITY_RESEARCH_BY_UNIT_ORDINAL[unitOrdinal];
-  if (!research) {
+function unitCapacityResearchBonus(unitOrdinal: number, researchBits: number, rules: BlitzMilitaryRules): number {
+  const researchOrdinal = rules.capacityResearchOrdinalByUnitOrdinal[unitOrdinal];
+  if (researchOrdinal == null || researchOrdinal < 0) {
     return 0;
   }
 
-  return research.amount * researchLevel(researchBits, research.name);
+  const bonus = rules.capacityResearchBonusByUnitOrdinal[unitOrdinal] ?? 0;
+  return bonus * readResearchBits(researchBits, researchOrdinal, rules.bitsPerResearchSlot);
 }
 
-function dailyBuyResearchBonus(unitOrdinal: number, researchBits: number): number {
-  const research = DAILY_BUY_RESEARCH_BY_UNIT_ORDINAL[unitOrdinal];
-  if (!research) {
+function dailyBuyResearchBonus(unitOrdinal: number, researchBits: number, rules: BlitzMilitaryRules): number {
+  const researchOrdinal = rules.dailyBuyResearchOrdinalByUnitOrdinal[unitOrdinal];
+  if (researchOrdinal == null || researchOrdinal < 0) {
     return 0;
   }
 
-  return research.amount * researchLevel(researchBits, research.name);
+  const bonus = rules.dailyBuyResearchBonusByUnitOrdinal[unitOrdinal] ?? 0;
+  return bonus * readResearchBits(researchBits, researchOrdinal, rules.bitsPerResearchSlot);
 }
 
 export function parseProjectBitsInput(value: string): number {
@@ -226,29 +166,29 @@ export function parseProjectBitsInput(value: string): number {
   return normalizedProjects.reduce((bits, projectName) => bits + bitValue(PROJECT_INDEX_BY_NAME.get(projectName) ?? -1), 0);
 }
 
-export function parseResearchBitsInput(value: string): number {
+export function parseResearchBitsInput(value: string, rules: BlitzMilitaryRules): number {
   const parsed = parseMapStringDetailed(value, RESEARCH_BREAKDOWN, INTEGER_BREAKDOWN);
   const normalizedEntries = normalizeMapEntries(parsed.entries ?? [], RESEARCH_BREAKDOWN, INTEGER_BREAKDOWN).entries;
 
   return normalizedEntries.reduce((bits, entry) => {
     const researchName = Object.keys(entry)[0] ?? "";
-    const level = clamp(Number(entry[researchName] ?? 0), 0, RESEARCH_MAX_LEVEL);
+    const level = clamp(Number(entry[researchName] ?? 0), 0, rules.researchMaxLevel);
     const researchIndex = RESEARCH_INDEX_BY_NAME.get(researchName);
     if (researchIndex == null || !Number.isFinite(level) || level <= 0) {
       return bits;
     }
 
-    return bits + (Math.trunc(level) * bitValue(researchIndex * 5));
+    return bits + (Math.trunc(level) * bitValue(researchIndex * rules.bitsPerResearchSlot));
   }, 0);
 }
 
 export function decodeProjectBits(bits: number): string[] {
-  return PROJECT_OPTIONS.filter((projectName, index) => hasBit(bits, index));
+  return PROJECT_OPTIONS.filter((_, index) => hasBit(bits, index));
 }
 
-export function decodeResearchBits(bits: number): Array<{ name: string; level: number }> {
+export function decodeResearchBits(bits: number, rules: BlitzMilitaryRules): Array<{ name: string; level: number }> {
   return RESEARCH_OPTIONS.flatMap((researchName, index) => {
-    const level = readResearchBits(bits, index);
+    const level = readResearchBits(bits, index, rules.bitsPerResearchSlot);
     return level > 0 ? [{ name: researchName, level }] : [];
   });
 }
@@ -257,14 +197,14 @@ export function formatProjectBits(bits: number): string[] {
   return decodeProjectBits(bits).map(formatOptionLabel);
 }
 
-export function formatResearchBits(bits: number): string[] {
-  return decodeResearchBits(bits).map(({ name, level }) => `${formatOptionLabel(name)} ${level}`);
+export function formatResearchBits(bits: number, rules: BlitzMilitaryRules): string[] {
+  return decodeResearchBits(bits, rules).map(({ name, level }) => `${formatOptionLabel(name)} ${level}`);
 }
 
-export function diffBits(baseBits: number, targetBits: number): { setBits: number; clearBits: number } {
+export function diffBits(baseBits: number, targetBits: number, rules: BlitzMilitaryRules): { setBits: number; clearBits: number } {
   let setBits = 0;
   let clearBits = 0;
-  const maxBitCount = Math.max(PROJECT_OPTIONS.length, RESEARCH_OPTIONS.length * 5);
+  const maxBitCount = Math.max(PROJECT_OPTIONS.length, RESEARCH_OPTIONS.length * rules.bitsPerResearchSlot);
   for (let bitIndex = 0; bitIndex < maxBitCount; bitIndex += 1) {
     const wasSet = hasBit(baseBits, bitIndex);
     const isSet = hasBit(targetBits, bitIndex);
@@ -277,8 +217,8 @@ export function diffBits(baseBits: number, targetBits: number): { setBits: numbe
   return { setBits, clearBits };
 }
 
-export function mergeBitOverride(baseBits: number, setBits: number, clearBits: number): number {
-  const maxBitCount = Math.max(PROJECT_OPTIONS.length, RESEARCH_OPTIONS.length * 5);
+export function mergeBitOverride(baseBits: number, setBits: number, clearBits: number, rules: BlitzMilitaryRules): number {
+  const maxBitCount = Math.max(PROJECT_OPTIONS.length, RESEARCH_OPTIONS.length * rules.bitsPerResearchSlot);
   let merged = 0;
 
   for (let bitIndex = 0; bitIndex < maxBitCount; bitIndex += 1) {
@@ -291,53 +231,54 @@ export function mergeBitOverride(baseBits: number, setBits: number, clearBits: n
   return merged;
 }
 
-export function unitCapForMmr(cities: number, projectBits: number, researchBits: number, unitOrdinal: number, fallback = 0): number {
-  switch (unitOrdinal) {
-    case SOLDIER_UNIT_ORDINAL:
-    case TANK_UNIT_ORDINAL:
-    case AIRCRAFT_UNIT_ORDINAL:
-    case SHIP_UNIT_ORDINAL: {
-      const maxMmr = UNIT_MMR_MAX_BY_ORDINAL[unitOrdinal] ?? 0;
-      const unitCapPerBuilding = UNIT_CAPACITY_PER_BUILDING_BY_ORDINAL[unitOrdinal] ?? 0;
-      return (maxMmr * unitCapPerBuilding * cities) + unitCapacityResearchBonus(unitOrdinal, researchBits);
-    }
-    case SPY_UNIT_ORDINAL:
-      return hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(INTELLIGENCE_AGENCY)) ? 60 : 50;
-    default:
-      return fallback;
-  }
+function isMmrUnit(unitOrdinal: number, rules: BlitzMilitaryRules): boolean {
+  return rules.mmrUnitOrdinals.includes(unitOrdinal);
 }
 
-export function dailyBuyCapForMmr(cities: number, projectBits: number, researchBits: number, unitOrdinal: number): number {
-  switch (unitOrdinal) {
-    case SOLDIER_UNIT_ORDINAL:
-    case TANK_UNIT_ORDINAL:
-    case AIRCRAFT_UNIT_ORDINAL:
-    case SHIP_UNIT_ORDINAL: {
-      const maxMmr = UNIT_MMR_MAX_BY_ORDINAL[unitOrdinal] ?? 0;
-      const dailyBuyPerBuilding = DAILY_BUY_PER_BUILDING_BY_ORDINAL[unitOrdinal] ?? 0;
-      let cap = maxMmr * dailyBuyPerBuilding * cities;
-      if (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(PROPAGANDA_BUREAU))) {
-        cap = Math.round(cap * 1.1);
-      }
-      cap += dailyBuyResearchBonus(unitOrdinal, researchBits);
-      return cap;
-    }
-    case MISSILE_UNIT_ORDINAL:
-      if (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(SPACE_PROGRAM))) {
-        return 3;
-      }
-      return hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(MISSILE_LAUNCH_PAD)) ? 2 : 0;
-    case NUKE_UNIT_ORDINAL:
-      return (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(NUCLEAR_RESEARCH_FACILITY)) ? 1 : 0)
-        + (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(NUCLEAR_LAUNCH_FACILITY)) ? 1 : 0);
-    case SPY_UNIT_ORDINAL:
-      return 2
-        + (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(INTELLIGENCE_AGENCY)) ? 1 : 0)
-        + (hasBit(projectBits, PROJECT_INDEX_BY_NAME.get(SPY_SATELLITE)) ? 1 : 0);
-    default:
-      return 0;
+export function unitCapForMmr(
+  cities: number,
+  projectBits: number,
+  researchBits: number,
+  unitOrdinal: number,
+  rules: BlitzMilitaryRules,
+  fallback = 0,
+): number {
+  if (isMmrUnit(unitOrdinal, rules)) {
+    const maxMmr = rules.mmrMaxByUnitOrdinal[unitOrdinal] ?? 0;
+    const capPerBuilding = rules.capacityPerBuildingByUnitOrdinal[unitOrdinal] ?? 0;
+    return (maxMmr * capPerBuilding * cities) + unitCapacityResearchBonus(unitOrdinal, researchBits, rules);
   }
+  return fallback;
+}
+
+export function dailyBuyCapForMmr(
+  cities: number,
+  projectBits: number,
+  researchBits: number,
+  unitOrdinal: number,
+  rules: BlitzMilitaryRules,
+): number {
+  if (isMmrUnit(unitOrdinal, rules)) {
+    const maxMmr = rules.mmrMaxByUnitOrdinal[unitOrdinal] ?? 0;
+    const buyPerBuilding = rules.dailyBuyPerBuildingByUnitOrdinal[unitOrdinal] ?? 0;
+    let cap = maxMmr * buyPerBuilding * cities;
+    if (rules.propagandaAffectsDailyBuyByUnitOrdinal[unitOrdinal] && hasBit(projectBits, rules.propagandaProjectOrdinal)) {
+      cap = Math.round(cap * rules.propagandaDailyBuyMultiplier);
+    }
+    cap += dailyBuyResearchBonus(unitOrdinal, researchBits, rules);
+    return cap;
+  }
+  if (unitOrdinal === MISSILE_UNIT_ORDINAL) {
+    if (hasBit(projectBits, rules.spaceProgramProjectOrdinal)) {
+      return rules.spaceProgramDailyBuy;
+    }
+    return hasBit(projectBits, rules.missileLaunchPadProjectOrdinal) ? rules.missileLaunchPadDailyBuy : 0;
+  }
+  if (unitOrdinal === NUKE_UNIT_ORDINAL) {
+    return (hasBit(projectBits, rules.nuclearResearchProjectOrdinal) ? rules.nuclearResearchDailyBuy : 0)
+      + (hasBit(projectBits, rules.nuclearLaunchProjectOrdinal) ? rules.nuclearLaunchDailyBuy : 0);
+  }
+  return 0;
 }
 
 export function deriveUnitsBoughtTodayFromRemainingBuys(options: {
@@ -345,12 +286,14 @@ export function deriveUnitsBoughtTodayFromRemainingBuys(options: {
   projectBits: number;
   researchBits: number;
   remainingBuysByMilitaryUnitOrdinal: readonly number[];
+  rules: BlitzMilitaryRules;
 }): number[] {
-  const next = Array.from({ length: TOTAL_UNIT_ORDINAL_COUNT }, () => 0);
-  const relevantOrdinals = [SOLDIER_UNIT_ORDINAL, TANK_UNIT_ORDINAL, AIRCRAFT_UNIT_ORDINAL, SHIP_UNIT_ORDINAL, SPY_UNIT_ORDINAL, MISSILE_UNIT_ORDINAL, NUKE_UNIT_ORDINAL];
-  relevantOrdinals.forEach((unitOrdinal) => {
-    const remaining = options.remainingBuysByMilitaryUnitOrdinal[unitOrdinal] ?? 0;
-    next[unitOrdinal] = Math.max(0, dailyBuyCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal) - remaining);
+  const totalUnits = MILITARY_UNIT_OPTIONS.length || options.remainingBuysByMilitaryUnitOrdinal.length;
+  const next = Array.from({ length: totalUnits }, () => 0);
+  options.remainingBuysByMilitaryUnitOrdinal.forEach((remaining, unitOrdinal) => {
+    const cap = dailyBuyCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal, options.rules);
+    if (cap <= 0) return;
+    next[unitOrdinal] = Math.max(0, cap - remaining);
   });
   return next;
 }
@@ -362,20 +305,23 @@ export function mmrOverridesForNation(options: {
   researchBits: number;
   mmrValue: string;
   currentOverrides?: Partial<Record<number, string>>;
+  rules: BlitzMilitaryRules;
 }): Partial<Record<number, string>> {
   const next = { ...(options.currentOverrides ?? {}) };
-  const mmrParts = normalizeMmrParts(options.mmrValue);
+  const slots = options.rules.mmrUnitOrdinals;
+  const perSlotMax = slots.map((ordinal) => options.rules.mmrMaxByUnitOrdinal[ordinal] ?? 0);
+  const mmrParts = normalizeMmrParts(options.mmrValue, slots.length, perSlotMax);
 
-  MMR_UNIT_ORDINALS.forEach((unitOrdinal, index) => {
+  slots.forEach((unitOrdinal, index) => {
     if (!mmrParts) {
       delete next[unitOrdinal];
       return;
     }
 
     const cap = options.bucket === "unitCounts"
-      ? unitCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal)
-      : dailyBuyCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal);
-    const maxMmr = UNIT_MMR_MAX_BY_ORDINAL[unitOrdinal] ?? 1;
+      ? unitCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal, options.rules)
+      : dailyBuyCapForMmr(options.cities, options.projectBits, options.researchBits, unitOrdinal, options.rules);
+    const maxMmr = perSlotMax[index] || 1;
     next[unitOrdinal] = String(Math.round(cap * (mmrParts[index] / maxMmr)));
   });
 
@@ -384,32 +330,27 @@ export function mmrOverridesForNation(options: {
 
 export function applyBlitzNationEdit(
   nation: BlitzNationRowMathView,
-  edit?: BlitzNationEditMathView,
+  edit: BlitzNationEditMathView | undefined,
+  rules: BlitzMilitaryRules,
 ): BlitzEffectiveNationMathView {
   const projectBits = edit
-    ? mergeBitOverride(nation.projectBits, edit.projectBitsSet, edit.projectBitsClear)
+    ? mergeBitOverride(nation.projectBits, edit.projectBitsSet, edit.projectBitsClear, rules)
     : nation.projectBits;
   const researchBits = edit
-    ? mergeBitOverride(nation.researchBits, edit.researchBitsSet, edit.researchBitsClear)
+    ? mergeBitOverride(nation.researchBits, edit.researchBitsSet, edit.researchBitsClear, rules)
     : nation.researchBits;
   const unitCapsByMilitaryUnitOrdinal = [...nation.unitCapsByMilitaryUnitOrdinal];
 
-  MMR_UNIT_ORDINALS.forEach((unitOrdinal) => {
+  rules.mmrUnitOrdinals.forEach((unitOrdinal) => {
     unitCapsByMilitaryUnitOrdinal[unitOrdinal] = unitCapForMmr(
       nation.cities,
       projectBits,
       researchBits,
       unitOrdinal,
+      rules,
       unitCapsByMilitaryUnitOrdinal[unitOrdinal] ?? 0,
     );
   });
-  unitCapsByMilitaryUnitOrdinal[SPY_UNIT_ORDINAL] = unitCapForMmr(
-    nation.cities,
-    projectBits,
-    researchBits,
-    SPY_UNIT_ORDINAL,
-    unitCapsByMilitaryUnitOrdinal[SPY_UNIT_ORDINAL] ?? 0,
-  );
 
   return {
     unitsByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsByMilitaryUnitOrdinal, edit?.unitCounts),

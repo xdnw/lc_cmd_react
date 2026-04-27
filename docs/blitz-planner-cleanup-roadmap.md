@@ -1,0 +1,509 @@
+# Blitz Planner Cleanup Roadmap
+
+Live workstream for `/war/blitz` (frontend at `lc_cmd_react`, backend at
+`H:\Github\locutus3`). Companion to `docs/ACTIVE_FRONTIER.md` and
+`H:/Github/locutus3/docs/BLITZ_PLANNER_REPLAY_PLAN.md`. The page is reachable
+at e.g.
+`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Rose%2C%23ismember&includeExistingWars=false`.
+
+This roadmap intentionally retains specifics. Do not collapse items into vague
+direction; each item names the seam, constant, component, or contract it
+touches.
+
+## 0. Working Principles (non-negotiable)
+
+- [ ] No bespoke blitz reimplementation of types, labels, constants,
+  endpoints, or generic UI components. The blitz page must use existing
+  frontend primitives (e.g. `ArgInput`, `RenderResponse`, shared table stack
+  under `src/pages/custom_table`, `src/components/cmd/*`,
+  `src/lib/placeholders.ts`, `src/lib/endpoints.ts`, `src/lib/utils.ts`,
+  `src/lib/commands.ts`) or extend them in shared code, not in the blitz
+  folder.
+- [ ] No frontend reimplementation of game mechanics or P&W constants
+  (war range, unit caps, daily buy caps, MMR ordinals, project bits,
+  research bits, slot caps, color/beige semantics). Generated constants
+  alongside `apitypes.d.ts` / `commands.ts`, or pre-computed `BlitzNationRow`
+  fields, are the source of truth.
+- [ ] No silent backend round-trip per keystroke. Tradeoff favors
+  pre-computed snapshot fields and generated constants over latency-adding
+  edit roundtrips.
+- [ ] DTOs MUST NOT use strings for project names or research keys;
+  ordinals only. `@Command` signatures stay strongly typed
+  (`Set<Project>`, `Map<Research, Integer>`, `WarPolicy`, `MMRDouble`, etc.).
+- [ ] Placeholder access stays typed via `src/lib/placeholders.ts`. Bare
+  label strings like `"score"`, `"inactive"`, `"login_chance"`,
+  `"weekly_activity"` MUST NOT round-trip as data.
+- [ ] If the backend genuinely does not support something needed for an
+  item below, the agent must surface that as a backend gap rather than
+  hallucinate UI for a missing capability.
+
+## 1. Critical Correctness / Strategy
+
+### 1.1 VM enforcement
+
+- [ ] Declares involving a VM nation (either side) must be illegal,
+  regardless of `includeExistingWars`. Today VM nations are still
+  assignable.
+- [ ] Plumb `vmTurns` through `DBNationSnapshot` / `SimNationArrayStore` /
+  `SimNation` (currently absent).
+- [ ] Filter VM declarers and VM targets in
+  `SimEndpoints.buildLegalEdges(...)`.
+- [ ] Add `BlitzWarningCode` coverage so manual declares against VM nations
+  reject with the existing `ATTACKER_VM` / `DEFENDER_VM` codes (validator
+  already defines them — wire them through `legalEdges[]`).
+- [ ] Pin in `BlitzValidatorTest` and a planner-level VM-direction test.
+
+### 1.2 12-turn / active-war lockout
+
+- [ ] Manual decls must reject any nation that had a war in the past 12
+  turns or has any active war involving the proposed pair.
+- [ ] Reuse the existing same-opponent active/recent lockout that already
+  runs independently of `includeExistingWars`; do not invent a parallel
+  client-side check.
+
+### 1.3 Beige enforcement and toggle
+
+- [ ] Beige defenders remain illegal targets (already enforced in
+  `SimWorld`); confirm the reject path surfaces `BEIGE_DEFENDER` in
+  `legalEdges[]` and in manual-declare error modals.
+- [ ] Add a per-nation Beige toggle (clear beige) in the bulk-override
+  band. `DBNationSnapshot` already has `Builder.beigeTurns(int)` —
+  `BlitzDraftEdit.clearBeige` flips it to `0` inside
+  `SimEndpoints.draftSnapshots`.
+- [ ] Color choice when forcing "not beige" is out of scope for the sim;
+  pick whichever (alliance color / prior color / gray) is simplest.
+
+### 1.4 VM toggle override
+
+- [ ] Add a per-nation VM toggle (clear VM) in the bulk-override band.
+  Exact remaining VM turn count is irrelevant; only "in VM" vs "not in VM"
+  matters.
+- [ ] Requires the VM plumbing from §1.1 plus a `clearVacationMode` field
+  on `BlitzDraftEdit` honored in `buildLegalEdges` and snapshot
+  construction.
+
+### 1.5 War-goal selection (objective)
+
+- [ ] Add a war-goal chooser to the run controls with options: damage,
+  net damage, minimum damage received, control, balanced.
+- [ ] Backend gap: `TeamScoreObjective` only has `DamageObjective` today
+  (`SimEndpoints` hard-codes it at lines ~525, ~624, ~1026). Each new
+  goal needs `scoreOpening(metrics, teamId)` /
+  `scoreTerminal(view, teamId)` plus matching
+  `CandidateEdgeComponentPolicy` / admission policy.
+- [ ] "Control" requires a new metric (GC/AS owners) which
+  `OpeningMetricVector` does not currently carry.
+- [ ] "Balanced" likely composes existing score deltas; spec the weight
+  vector explicitly, not as a profile name.
+- [ ] Wire as `int objectiveOrdinal` (or `BlitzObjectiveWeights`) on
+  `BlitzPlanRequest`; do not ship a UI chooser without real
+  implementations.
+
+### 1.6 Strategic sanity for control objective
+
+- [ ] Investigate reported behavior where the planner assigns weak
+  down-declares and leaves strong opponents untouched under control-style
+  goals. Audit candidate-edge scoring and admission policies for the new
+  goals before exposing them.
+- [ ] Add at least one assertion-level test that, for a population where
+  the strongest defender is in war range, the strongest defender is not
+  systematically excluded.
+
+### 1.7 Defender-side post-blitz declarations
+
+- [ ] The sim must let the defender side declare counter-wars after the
+  initial blitz (when not disabled), and those declarations must appear in
+  the trace.
+- [ ] Today `PlannerLocalConflict.applyReplayTurn` only plays back the
+  planner-fixed assignment and never autonomously emits defender
+  counter-declarations. New autonomous defender-counter actor required.
+- [ ] `Attackers Only` means defenders cannot declare in the initial
+  blitz turn but CAN counter on later turns. Adjust solver / replay so
+  this distinction is real.
+
+### 1.8 Turn-1 counter toggle
+
+- [ ] Add a UI toggle "let opponents we did not declare on counter on
+  turn 1" exposed as a `BlitzPlanRequest` field.
+- [ ] Backend: `Turn1DeclarePolicy` enum exists at
+  `src/main/java/link/locutus/discord/sim/Turn1DeclarePolicy.java` and
+  `SimTuning.turn1DeclarePolicy()` reserves a slot, but no production code
+  reads it (only `SlotReleaseBetweenPassesTest`,
+  `M1EndToEndSnapshotTest`). Wire the autonomous defender-counter actor
+  from §1.7 to honor the policy or the toggle is cosmetic.
+
+### 1.9 Non-participant existing wars
+
+- [ ] Wars that don't have BOTH sides among the selected populations
+  must be visible in the planner and dismissable, but MUST NOT be
+  simulated.
+- [ ] MVP heuristic: assume the slot frees up after `N` turns derived
+  from current MAP and resistance. Picking a winner / beige time is out
+  of scope.
+- [ ] Implementation seam: attach to slot accounting in
+  `buildLegalEdges` / `PlannerLocalConflict` and skip the war's
+  resolution loop while still decrementing the slot for `turnsLeft` (or
+  the heuristic estimate). New code path "slot-only war" — does not
+  exist today.
+- [ ] Decoupled so the heuristic can be improved later without rewriting
+  callers.
+
+## 2. UI / UX (Stage 1, Layout, Inputs)
+
+### 2.1 Stage 1 contract (already enforced — keep regression-proof)
+
+- [x] Stage 1 only resolves selectors via the structured
+  `/blitzplan?runAssignment=false` call and never re-uses
+  `/pnw/table` cell scrapes or `/warsInvolving` for bootstrap.
+- [x] Stage 1 collapses after `Build tables`.
+- [ ] Stage 1 must not contain controls that belong to the post-build
+  surface (no duplication of overrides, declarations, run settings).
+- [ ] `Build tables` must reject overlapping nations between sides
+  before tables populate (overlap rejection lives backend-side).
+
+### 2.2 Post-build control surface organization
+
+- [ ] Replace uniform card layout with grouped operator bands of distinct
+  visual priority. Buttons must look like buttons.
+- [ ] Group titles must be intent-named, not category-named: e.g.
+  `Select rows`, `Plan run settings`, `Override selected rows`,
+  `Execute declarations` (or better wording). Each band is one job.
+- [ ] No side-by-side cards stacked into a card sea. Use spacing,
+  dividers, or band background separation instead of nested padding /
+  rounding.
+- [ ] Consolidate `Apply` to a single button that commits all pending
+  override fields, visually distinct from non-commit controls.
+- [ ] Remove redundant controls; do not duplicate the same toggle in
+  Stage 1 and the post-build band.
+
+### 2.3 Compact nation tables
+
+Visible columns only (use emoji where listed, alt text on hover for full
+name):
+
+- [ ] Nation (web URL link)
+- [ ] 🏙 Cities
+- [ ] Color (existing `Color` renderer — do NOT reimplement; render via
+  `{getcolor}` placeholder ordinal so beige turns surface in the swatch)
+- [ ] 🏗 Avg infra
+- [ ] 💂 Soldier %
+- [ ] 🛡 Tank %
+- [ ] ✈ Aircraft %
+- [ ] 🚢 Ship %
+- [ ] 🚀 Missiles | ☢ Nukes
+- [ ] ⚔ Off | 🛡 Def
+
+Styling rules:
+
+- [ ] Flat row background (no weird cell dividers).
+- [ ] Row background acts as a militarization progress bar: smooth
+  blue-free red→yellow→green scale (red = weak / 0%, green = strong /
+  100%), bar width = ground+air militarization %. 0% must NOT render as
+  blue.
+- [ ] Cell unit % chips are colored badges using the same red→green
+  scale. Text uses the same hue but different contrast for readability.
+- [ ] If a nation is modified, mark the nation name with `*` and put the
+  original value in the alt text. Same for MMR / missile / nuke /
+  avg_infra cells when modified.
+- [ ] Off|Def column: `slotsUsed/maxSlots` semantics. 5/5 means 5 used
+  out of 5; 0/5 means 0 used.
+- [ ] When the nation is in VM, show `VM:N` in the off|def cell instead
+  of the slot fraction.
+- [ ] Assigning wars must update the off|def column immediately, before
+  any planner re-run.
+- [ ] When `Include existing wars` is unchecked: off|def column must
+  read `0/N` style (slots free), and the row expander must list zero
+  existing wars.
+- [ ] When `Include existing wars` is checked: off|def matches existing
+  wars; all existing wars (including those with non-participant
+  opponents) appear in the row expander, dismissable. Row must NOT say
+  "Wars: None" when there are existing wars.
+
+### 2.4 Row hover behavior
+
+For the hovered row, mark related rows with distinct left-border
+treatments. Matched rows stay opaque; unrelated rows dim:
+
+- [ ] Solid border — nations fighting offensively against the hovered
+  nation.
+- [ ] Solid border (different style) — nations fighting defensively
+  against the hovered nation.
+- [ ] Both-fighting style — nations fighting both offensively and
+  defensively.
+- [ ] Solid border — nations in BOTH offensive and defensive war range.
+- [ ] Solid border — nations only in offensive war range.
+- [ ] Solid border — nations only in defensive war range.
+- [ ] Dashed border — in war range but not currently fighting.
+- [ ] One compact legend documents the meanings.
+- [ ] Hover detection must clear cleanly on row leave / unmount /
+  section escape; no stale hover state.
+
+### 2.5 Row expander (no controls inside)
+
+- [ ] No cards inside the expander.
+- [ ] No re-mention of nation name or info already in the row.
+- [ ] One compact `info` line for activity, war policy, avg infra,
+  reset hour, projects, research. Use distinct styling per item so they
+  remain differentiable; only infra needs the emoji to be self-explanatory.
+- [ ] Projects: only military-relevant projects, shown as acronyms with
+  full-name alt text. Non-military projects must NOT be displayed in the
+  expander.
+- [ ] Combine units and buys into one `Buy|Units` row using emoji per
+  unit. Each chip is split: one half buy/buy-cap, other half
+  units/unit-cap. Each side color-coded with the same red→green % scale.
+- [ ] Missile and nuke chips MUST omit the unit cap (no "2147483647").
+- [ ] Active wars / planner assignments / manual drafts go directly into
+  the expander as compact entries (NOT card sections). Use distinct styles
+  per source. Each is removable via an `x` button while the trace is at
+  Turn 0.
+- [ ] Existing wars are listed inline with the same compact treatment,
+  not as their own section.
+- [ ] No controls (toggles, inputs, dropdowns) in the expander other than
+  the per-war remove `x`.
+
+### 2.6 Inputs — reuse, do not reinvent
+
+- [ ] Use existing `ArgInput` for every typed input. The blitz page must
+  NOT carry bespoke number / select / multi-select widgets.
+- [ ] `Set<Project>` input — existing.
+- [ ] `Map<Research, Integer>` input — existing.
+- [ ] MMR input — prefer the double MMR input; do NOT use raw int.
+- [ ] War policy input — must be clearable (this is a root-level fix in
+  the shared War Policy input, not a blitz-only patch).
+- [ ] Avg infra input — double input, NOT cents at the UI layer.
+  Snapshot translation already converts to cents server-side.
+- [ ] Per-unit unit-count and buys-used inputs — existing typed inputs.
+- [ ] Missile and nuke counts must have explicit inputs since they are
+  not part of MMR.
+- [ ] Max-units input must NOT apply to missiles or nukes (no cap on
+  those). Setting them to `Integer.MAX_VALUE` is not a valid placeholder.
+
+### 2.7 Manual declaration UX
+
+- [ ] Replace the dropdown+button pair with a single dropdown-button
+  whose default action is Declare (offensive / defensive submenu).
+  Reuse the existing dropdown-button component; do not invent a new one.
+- [ ] Same pattern for the activity action (single dropdown-button, not
+  dropdown + button).
+- [ ] Selection: checkboxes on attacker and defender rows. Allow
+  selecting one nation on one side and many on the other.
+- [ ] Pre-flight validation: if invalid, raise an error modal listing
+  ALL invalid pairs with the exact reason per pair. Do NOT stop at the
+  first invalid one.
+- [ ] Reasons must be precise (name the nation missing the slot, the
+  exact war range bound missed, etc.). Avoid wordy vague phrasing like
+  "Invalid Declaration".
+- [ ] Reject reasons MUST cover: outside war range
+  (`0.75`–`2.5`), updeclare, no free off / def slot for the named side,
+  active or recent (12-turn) war on the same opponent pair, VM, beige,
+  duplicate or reciprocal manual draft, planner-blocked edges from the
+  legal-edge graph.
+- [ ] Per-side `Clear all offensive wars` and `Clear all defensive
+  wars` buttons must be enabled in the initial planning state and clear
+  the corresponding manual + assigned drafts. Today they appear always
+  disabled and unusable.
+
+### 2.8 Drop "Use planner assignment as draft"
+
+- [ ] Remove the `Use planner assignments as draft` button entirely.
+  Editing assignments must be allowed at all times.
+- [ ] Trace gating: only a progressed trace (frame past Turn 0) locks
+  draft mutation. Returning the slider to Turn 0 re-enables editing.
+- [ ] Trace must start at Turn 0 (initial planning state) and only lock
+  draft controls when the user advances past it.
+
+### 2.9 Trace summary
+
+- [ ] Single concise one-line summary per frame, not the multi-line
+  block.
+- [ ] Remove the `Absolute N` field entirely (preserve absolute turn as
+  internal metadata only if needed).
+- [ ] Remove the trailing `Initial state. Active wars X.` and
+  `Declared none | Concluded none` lines that duplicate counts already in
+  the header.
+- [ ] Declared / concluded counts must be CUMULATIVE, not per-turn-only.
+- [ ] Header line shape: `Turn N · active W · declared D · concluded C`
+  (or equivalent), consistent at every frame.
+- [ ] Trace navigation MUST be fast — no full-table re-render per frame
+  step. Profile and ensure frame stepping is sub-frame.
+
+## 3. Performance
+
+- [ ] Hover, expand/collapse, frame navigation, override apply, and
+  manual-declare validation must all feel sub-100ms in real interaction.
+  Virtualization alone is not sufficient — visual lag still leaves the
+  UX unusable.
+- [ ] Profile under React DevTools / browser performance tab and record
+  baseline + post-fix numbers in `docs/ACTIVE_FRONTIER.md`.
+- [ ] Confirm blitz table sections continue to receive only the
+  nation-edit slice (not the whole planner state). Unrelated control
+  edits must not invalidate table rendering.
+- [ ] Confirm shared table keeps virtualized viewport queries when row
+  details are enabled, gives Virtuoso a dynamic-row default height when
+  details are expanded, and loads expanded details only for rows
+  currently in the viewport.
+- [ ] Defer hover style updates with rAF / scheduling so pointer move
+  does not trigger sync re-render of the whole row set.
+- [ ] Memoize per-row derivations (war fact index lookup, militarization
+  bar width, edited-marker decoration) so row rerenders stay cheap.
+- [ ] Avoid re-computing the directed war-fact index on unrelated state
+  changes; key the memo by existing-wars + assignments + manual-drafts
+  identity.
+- [ ] Ensure trace frame application reuses a stable row-key model and
+  patches changed rows only — no full table reset.
+
+## 4. Backend / Contract Cleanup
+
+### 4.1 Generated constants instead of frontend math
+
+- [ ] Delete `src/pages/war/blitz/blitzNationMath.ts` once the backend
+  emits the constants/tables it depends on.
+- [ ] Generate, alongside `apitypes.d.ts`, the following so the
+  frontend reads values instead of hard-coding them:
+  - [ ] Unit caps per city tier.
+  - [ ] Daily rebuy-cap formula coefficients (per-unit).
+  - [ ] MMR ordinal layout.
+  - [ ] Project bit ordinals.
+  - [ ] Research bit ordinals.
+  - [ ] War range constants (`WAR_RANGE_MIN = 0.75`,
+    `WAR_RANGE_MAX = 2.5`).
+- [ ] Replace every callsite in
+  `applyBlitzNationEdit`, `dailyBuyCapForMmr`, `decodeProjectBits`,
+  `formatResearchBits`, `parseProjectBitsInput`, `parseResearchBitsInput`,
+  `MILITARY_PROJECT_NAMES`, `BlitzEffectiveNationMathView`,
+  `BlitzNationEditMathView`, `BlitzNationRowMathView`, `diffBits`,
+  `mmrOverridesForNation` with thin wrappers over the generated
+  constants.
+- [ ] No per-keystroke `/blitzplan` round-trip. Latency regression is
+  unacceptable.
+
+### 4.2 Generated enum labels
+
+- [ ] Register the following backend enums in `build.gradle` so
+  `apitypes.d.ts` / `commands.ts` regenerate with their option metadata
+  and the frontend reads `COMMANDS.options[...]` directly:
+  - [ ] `BlitzSideMode`
+  - [ ] `BlitzRebuyMode`
+  - [ ] `BlitzAssignedWarSource`
+  - [ ] `Turn1DeclarePolicy`
+  - [ ] (`PlannerDiagnostic.Reason` if practical)
+- [ ] Then delete the page-local `BLITZ_SIDE_MODE_LABELS`,
+  `BLITZ_REBUY_MODE_LABELS`, `BLITZ_ASSIGNED_SOURCE_LABELS`,
+  `ACTIVE_OVERRIDE_OPTION_LABELS`, and
+  `EDITABLE_MILITARY_UNIT_ORDINALS` constants in `blitzApi.ts`.
+- [ ] If a given enum cannot be generated, leave a small frontend
+  constant with a comment naming the backend reason. (`@AutoRegister`
+  is irrelevant — these are generated classes.)
+
+### 4.3 DTO typing
+
+- [ ] DTOs MUST NOT carry strings for project names or research keys.
+  Use ordinals.
+- [ ] `@Command` signatures MUST use real types: `Set<Project>`,
+  `Map<Research, Integer>`, `WarPolicy`, `MMRDouble`, etc. — not raw
+  strings or untyped maps.
+- [ ] Wire shape can stay numeric (msgpack) for transport; the typing
+  contract is at the `@Command` boundary, not at the JSON.
+- [ ] Optional: backend may parse numeric strings for project/research
+  inputs. Not required.
+
+### 4.4 Snapshot-provided buy/cap state
+
+- [ ] `BlitzNationRow` must continue to expose unit counts, unit caps,
+  units bought today, and effective rebuy cap so the frontend never
+  recomputes those.
+- [ ] Confirm that buy capacity correctly accounts for cities, projects
+  (e.g. propaganda bureau), research, and `assume5553Buildings=true` —
+  do NOT invent these numbers in the frontend.
+- [ ] Where the frontend still needs responsiveness for one-off edits,
+  prefer adding the precomputed field on the row over a roundtrip.
+
+### 4.5 Placeholders typed end-to-end
+
+- [ ] All placeholder column lists go through
+  `src/lib/placeholders.ts` typed builders (`dbn` / `dbwar`). No raw
+  `"{getX}"` strings.
+- [ ] Audit shared lookup / table layers to fix the broader
+  "placeholder text rendered as literal text" issue. Bare label strings
+  must not round-trip as user-visible cell contents.
+
+### 4.6 Query string handling
+
+- [ ] Stage 1 query-string persistence MUST use the shared search-params
+  helpers (`src/lib/searchParams.ts` or equivalent). No bespoke
+  blitz-only query-string serialization.
+- [ ] Persisted keys: `attackers`, `defenders`, `includeExistingWars`.
+  Persist only at explicit commit points (selector blur, Build tables,
+  bootstrap-toggle change).
+
+### 4.7 Spies out of scope
+
+- [x] Removed every spy field, input, column, chip, and TSV cell from the
+  blitz UI in this codebase. Specifically: `BLITZ_SHEET_HEADER` no longer
+  carries the `spies` column and `buildBlitzSheetTsv` no longer emits the
+  spy unit cell; `blitzNationMath.ts` no longer indexes the spy ordinal,
+  no longer branches on it in `unitCapForMmr` / `dailyBuyCapForMmr`, and
+  no longer enriches `unitCapsByMilitaryUnitOrdinal[SPY]` inside
+  `applyBlitzNationEdit`. Detail chips already filtered to
+  soldier/tank/aircraft/ship/missile/nuke (`DETAIL_UNIT_ORDINALS`) so the
+  expander never showed a spy chip. The
+  `BlitzWarningCode.DEFENDER_SPY_SLOTTED` ordinal label remains in
+  `BLITZ_BLOCKED_REASON_LABELS` only because the array is positionally
+  aligned with the backend enum; blitz wars do not emit it. The
+  `BlitzMilitaryRules.spy*` fields and the `unitsByMilitaryUnitOrdinal[7]`
+  slot are still present on the wire because the rules record and the
+  unit array are general-purpose backend types.
+
+## 5. Item-by-item tracking against `BLITZ_PLANNER_REPLAY_PLAN.md`
+
+Items below need correction in the existing spec because they were
+either marked done prematurely, regressed, or were design decisions the
+user explicitly rejected.
+
+- [ ] §1.1 "MVP does not expose an objective chooser because only one
+  implemented objective exists" — supersede with §1.5 above. War-goal
+  is required; backend objective expansion is the prerequisite.
+- [ ] §1.1 "MVP objective is `DamageObjective` only" — supersede with
+  §1.5 above for end state.
+- [ ] §9.5 "Show alliance, VM state, beige state, and reset hour via
+  row styling or compact badges" — must specifically:
+  - [ ] Render VM state as `VM:N` in the off|def cell.
+  - [ ] Render beige state via the `Color` renderer's swatch (already
+    surfaces beige turns).
+  - [ ] Reset hour stays in the expander info line, not the table.
+- [ ] §9.5 expander details — supersede card-styled assignment /
+  existing-war sections with the inline compact entries described in
+  §2.5.
+- [ ] §9.6 `Use planner assignments as draft` — remove (see §2.8).
+- [ ] §11 / §1.5 — `BlitzObjectiveWeights` becomes MVP scope, not
+  post-MVP, once at least two `TeamScoreObjective` impls exist.
+
+## 6. Acceptance / Stop Conditions
+
+- [ ] Manual declares between VM nations are rejected with precise
+  per-pair reasons and never appear in `assignments[]`.
+- [ ] Per-side `Clear off wars` and `Clear def wars` buttons are
+  enabled in the initial state and actually clear drafts.
+- [ ] Trace summary is one concise line, no `Absolute`, no
+  `Declared none | Concluded none`, cumulative counts.
+- [ ] War-goal chooser renders only when at least two
+  `TeamScoreObjective` impls exist, and all rendered options have real
+  solver coverage.
+- [ ] Defender post-blitz declarations appear in the trace under
+  Attackers Only when configured, sourced from a real autonomous actor,
+  not from manual edges.
+- [ ] Non-participant existing wars appear in the planner, are
+  dismissable, and are NOT simulated; their slot is held for `N`
+  heuristic turns then released.
+- [ ] No file under `src/pages/war/blitz/` reimplements P&W constants,
+  game-rule math, generic UI primitives, query-string parsing, or
+  placeholder column strings.
+- [ ] Compact tables show exactly the columns listed in §2.3 with the
+  styling rules above.
+- [ ] Hover, expand, frame-step interaction lag is sub-frame in
+  recorded profiles.
+- [ ] Browser smoke check at the example URL above shows: no
+  cell-divider styling, no card sea in the post-build band, no nation
+  re-mention in expanders, no spy fields anywhere, no bespoke War
+  Policy input without clear, no `Use planner assignment as draft`
+  button.

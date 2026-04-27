@@ -26,6 +26,7 @@ import {
   percentOfCap,
   titleCaseFromIdentifier,
 } from "@/lib/utils";
+import type { BlitzMilitaryRules } from "@/lib/apitypes";
 import { COMMANDS } from "@/lib/commands";
 import type { ConfigColumns, TableRowSelection } from "@/pages/custom_table/DataTable";
 import type { TableRowId } from "@/pages/custom_table/grid/types";
@@ -62,12 +63,6 @@ import {
   type PlannerDiagnostic,
 } from "./blitzApi";
 import {
-  DEFENSIVE_SLOT_CAP,
-  MILITARY_PROJECT_NAMES,
-  WAR_RANGE_MAX,
-  WAR_RANGE_MIN,
-} from "./blitzNationMath";
-import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
   buildBlitzSheetTsv,
@@ -96,8 +91,26 @@ const UNIT_EMOJI_BY_ORDINAL: Record<number, string> = {
   5: "🚀",
   6: "☢️",
 };
-const MILITARY_PROJECT_NAME_SET = MILITARY_PROJECT_NAMES;
 const BLITZ_FULL_TABLE_ROW_THRESHOLD = 240;
+
+function passthroughEffectiveNation(row: BlitzNationRow): BlitzEffectiveNationMathView {
+  return {
+    unitsByMilitaryUnitOrdinal: [...row.unitsByMilitaryUnitOrdinal],
+    unitCapsByMilitaryUnitOrdinal: [...row.unitCapsByMilitaryUnitOrdinal],
+    unitsBoughtTodayByMilitaryUnitOrdinal: [...row.unitsBoughtTodayByMilitaryUnitOrdinal],
+    avgInfraCents: row.avgInfraCents,
+    policyOrdinal: row.policyOrdinal,
+    projectBits: row.projectBits,
+    researchBits: row.researchBits,
+    activeOrdinal: row.activeOrdinal,
+  };
+}
+
+const BlitzRulesContext = React.createContext<BlitzMilitaryRules | null>(null);
+
+function useBlitzRulesOrNull(): BlitzMilitaryRules | null {
+  return React.useContext(BlitzRulesContext);
+}
 
 type DirectedWarFactSource = "existing" | "assignment" | "manual" | "trace";
 
@@ -134,6 +147,9 @@ const BLITZ_BLOCKED_REASON_LABELS = [
   "above score range",
   "target too strong",
   "target has no defensive slot",
+  // BlitzWarningCode.DEFENDER_SPY_SLOTTED — kept as an ordinal placeholder so
+  // subsequent labels stay aligned with the backend enum. Blitz wars never
+  // emit this code (spies are not part of the blitz workflow).
   "target has no spy slot",
   "attacker inactive",
   "attacker in VM",
@@ -418,17 +434,17 @@ function addDirectedRangeEdge(lookups: { offensive: Map<number, Set<number>>; de
   lookups.defensive.set(targetNationId, defensiveBucket);
 }
 
-function buildScoreRangeLookups(attackerRows: readonly BlitzNationRow[], defenderRows: readonly BlitzNationRow[]): {
+function buildScoreRangeLookups(attackerRows: readonly BlitzNationRow[], defenderRows: readonly BlitzNationRow[], rules: BlitzMilitaryRules): {
   offensive: Map<number, Set<number>>;
   defensive: Map<number, Set<number>>;
 } {
   const lookups = { offensive: new Map<number, Set<number>>(), defensive: new Map<number, Set<number>>() };
   attackerRows.forEach((attacker) => {
     defenderRows.forEach((defender) => {
-      if (isInWarRange(attacker, defender)) {
+      if (isInWarRange(attacker, defender, rules)) {
         addDirectedRangeEdge(lookups, attacker.nationId, defender.nationId);
       }
-      if (isInWarRange(defender, attacker)) {
+      if (isInWarRange(defender, attacker, rules)) {
         addDirectedRangeEdge(lookups, defender.nationId, attacker.nationId);
       }
     });
@@ -477,10 +493,12 @@ function createNationTableData(options: {
   warFacts: readonly DirectedWarFact[];
   legalOpponentIdsByNationId: Map<number, number[]>;
   traceByNationId: Map<number, BlitzNationReplayState>;
+  rules: BlitzMilitaryRules;
 }): JSONValue[][] {
+  const defensiveSlotCap = options.rules.defensiveSlotCap;
   return options.rows.map((nation) => {
     const trace = options.traceByNationId.get(nation.nationId);
-    const effectiveNation = options.effectiveNationById.get(nation.nationId) ?? applyBlitzNationEdit(nation, options.nationEditsById[nation.nationId]);
+    const effectiveNation = options.effectiveNationById.get(nation.nationId) ?? applyBlitzNationEdit(nation, options.nationEditsById[nation.nationId], options.rules);
     const units = trace?.unitsByMilitaryUnitOrdinal ?? effectiveNation.unitsByMilitaryUnitOrdinal;
     const edit = options.nationEditsById[nation.nationId];
     const infra = trace?.cityInfra.length
@@ -492,11 +510,11 @@ function createNationTableData(options: {
     const legalOpponentIds = options.legalOpponentIdsByNationId.get(nation.nationId) ?? [];
     const draftSlotUse = countDraftSlotUse(options.warFacts, nation.nationId);
     const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
-    const usedDefensiveSlots = Math.max(0, Math.min(DEFENSIVE_SLOT_CAP, (DEFENSIVE_SLOT_CAP - nation.freeDefensiveSlots) + draftSlotUse.defensive));
+    const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, (defensiveSlotCap - nation.freeDefensiveSlots) + draftSlotUse.defensive));
     const effectiveVmTurns = Math.max(0, nation.vmTurns ?? 0);
     const offDefLabel = effectiveVmTurns > 0
       ? `VM:${effectiveVmTurns}`
-      : `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${DEFENSIVE_SLOT_CAP}`;
+      : `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${defensiveSlotCap}`;
     const opponentLabel = [
       opponentIds.length > 0 ? `Fighting: ${toNationIdListLabel(opponentIds, options.lookupByNationId)}` : "",
       legalOpponentIds.length > 0 ? `In range: ${toNationIdListLabel(legalOpponentIds, options.lookupByNationId)}` : "",
@@ -690,9 +708,18 @@ function NationReadOnlyDetails({
   onRemoveAssignment: (declarerNationId: number, targetNationId: number) => void;
   canRemoveWarFacts: boolean;
 }) {
+  const rules = useBlitzRulesOrNull();
+  const militaryProjectOrdinals = rules?.militaryProjectOrdinals ?? [];
+  const projectIndexByName = useMemo(() => {
+    const options = COMMANDS.options.Project?.options ?? [];
+    return new Map(options.map((name, index) => [name, index] as const));
+  }, []);
   const rowWarFacts = warFactsByNationId.get(nation.nationId) ?? [];
-  const projects = decodeProjectBits(effectiveNation.projectBits).filter((project) => MILITARY_PROJECT_NAME_SET.has(project));
-  const research = formatResearchBits(effectiveNation.researchBits);
+  const projects = decodeProjectBits(effectiveNation.projectBits).filter((project) => {
+    const ordinal = projectIndexByName.get(project);
+    return ordinal != null && militaryProjectOrdinals.includes(ordinal);
+  });
+  const research = rules ? formatResearchBits(effectiveNation.researchBits, rules) : [];
   const activityOverrideLabel = formatActivityOverrideLabel(edit, nation.activityBp);
   const handleRemoveManualWarClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     const { manualWarId } = event.currentTarget.dataset;
@@ -756,7 +783,7 @@ function NationReadOnlyDetails({
         <div className="flex flex-wrap gap-1">
           {DETAIL_UNIT_ORDINALS.map((ordinal) => {
             const unitCap = effectiveNation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0;
-            const buyCap = dailyBuyCapForMmr(nation.cities, effectiveNation.projectBits, effectiveNation.researchBits, ordinal);
+            const buyCap = rules ? dailyBuyCapForMmr(nation.cities, effectiveNation.projectBits, effectiveNation.researchBits, ordinal, rules) : 0;
             const buyUsed = effectiveNation.unitsBoughtTodayByMilitaryUnitOrdinal[ordinal] ?? 0;
             const units = effectiveNation.unitsByMilitaryUnitOrdinal[ordinal] ?? 0;
             const buyPercent = percentOfCap(buyUsed, buyCap);
@@ -866,8 +893,9 @@ const NationTableSection = React.memo(function NationTableSection({
   expandedRowIds: readonly TableRowId[];
   onExpandedRowIdsChange: (ids: TableRowId[]) => void;
 }) {
-  const effectiveNationById = useMemo(() => new Map(rows.map((row) => [row.nationId, applyBlitzNationEdit(row, nationEditsById[row.nationId])])), [nationEditsById, rows]);
-  const tableData = useMemo(() => createNationTableData({
+  const rules = useBlitzRulesOrNull();
+  const effectiveNationById = useMemo(() => new Map(rows.map((row) => [row.nationId, rules ? applyBlitzNationEdit(row, nationEditsById[row.nationId], rules) : passthroughEffectiveNation(row)])), [nationEditsById, rows, rules]);
+  const tableData = useMemo(() => rules ? createNationTableData({
     rows,
     nationEditsById,
     effectiveNationById,
@@ -876,7 +904,8 @@ const NationTableSection = React.memo(function NationTableSection({
     warFacts,
     legalOpponentIdsByNationId,
     traceByNationId,
-  }), [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentIdsByNationId, lookupByNationId, nationEditsById, rows, traceByNationId, warFacts]);
+    rules,
+  }) : [], [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentIdsByNationId, lookupByNationId, nationEditsById, rows, rules, traceByNationId, warFacts]);
   const rowByNationId = useMemo(() => new Map(rows.map((row) => [row.nationId, row])), [rows]);
   const rowSelection = useMemo<TableRowSelection>(() => ({
     selectedIds: selectedNationIds,
@@ -938,7 +967,7 @@ const NationTableSection = React.memo(function NationTableSection({
     return (
       <NationReadOnlyDetails
         nation={nation}
-        effectiveNation={effectiveNationById.get(nationId) ?? applyBlitzNationEdit(nation, nationEditsById[nationId])}
+        effectiveNation={effectiveNationById.get(nationId) ?? (rules ? applyBlitzNationEdit(nation, nationEditsById[nationId], rules) : passthroughEffectiveNation(nation))}
         edit={nationEditsById[nationId]}
         warFactsByNationId={warFactsByNationId}
         lookupByNationId={lookupByNationId}
@@ -948,7 +977,7 @@ const NationTableSection = React.memo(function NationTableSection({
         canRemoveWarFacts={canRemoveWarFacts}
       />
     );
-  }, [canRemoveWarFacts, effectiveNationById, lookupByNationId, nationEditsById, onRemoveAssignment, onRemoveExistingWar, onRemoveManualWar, rowByNationId, warFactsByNationId]);
+  }, [canRemoveWarFacts, effectiveNationById, lookupByNationId, nationEditsById, onRemoveAssignment, onRemoveExistingWar, onRemoveManualWar, rowByNationId, rules, warFactsByNationId]);
 
   return (
     <section className="min-w-0 space-y-2" onPointerLeave={handleSectionPointerLeave} onPointerCancel={handleSectionPointerCancel}>
@@ -1083,12 +1112,12 @@ function selectedSideIds(selectedNationIds: ReadonlySet<number>, rows: readonly 
   return rows.map((row) => row.nationId).filter((nationId) => selectedNationIds.has(nationId));
 }
 
-function isInWarRange(declarer: BlitzNationRow | undefined, target: BlitzNationRow | undefined): boolean {
+function isInWarRange(declarer: BlitzNationRow | undefined, target: BlitzNationRow | undefined, rules: BlitzMilitaryRules): boolean {
   if (!declarer || !target || declarer.score <= 0 || target.score <= 0) {
     return false;
   }
 
-  return target.score >= declarer.score * WAR_RANGE_MIN && target.score <= declarer.score * WAR_RANGE_MAX;
+  return target.score >= declarer.score * rules.warRangeMin && target.score <= declarer.score * rules.warRangeMax;
 }
 
 function availableSlotsAfterDrafts(nation: BlitzNationRow | undefined, warFacts: readonly DirectedWarFact[]): { offensive: number; defensive: number } {
@@ -1172,6 +1201,7 @@ export default function BlitzPlannerPage() {
   const mmrDoubleBreakdown = useMemo(() => getTypeBreakdown(CM, "MMRDouble"), []);
   const warPolicyBreakdown = useMemo(() => getTypeBreakdown(CM, "WarPolicy"), []);
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
+  const rules = activeResponse?.rules ?? null;
   useEffect(() => {
     setHoveredNationId(null);
   }, [activeResponse]);
@@ -1415,8 +1445,8 @@ export default function BlitzPlannerPage() {
     if (bulkProjects.trim()) {
       dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "projectBits", value: parseProjectBitsInput(bulkProjects) });
     }
-    if (bulkResearch.trim()) {
-      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "researchBits", value: parseResearchBitsInput(bulkResearch) });
+    if (bulkResearch.trim() && rules) {
+      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "researchBits", value: parseResearchBitsInput(bulkResearch, rules) });
     }
     if (bulkUnitMmr.trim()) {
       dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitCounts", value: bulkUnitMmr });
@@ -1424,7 +1454,7 @@ export default function BlitzPlannerPage() {
     if (bulkInitialBuyMmr.trim()) {
       dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", value: bulkInitialBuyMmr });
     }
-  }, [bulkAvgInfra, bulkInitialBuyMmr, bulkProjects, bulkResearch, bulkResetHour, bulkUnitMmr, bulkWarPolicy, selectedNationIdList]);
+  }, [bulkAvgInfra, bulkInitialBuyMmr, bulkProjects, bulkResearch, bulkResetHour, bulkUnitMmr, bulkWarPolicy, rules, selectedNationIdList]);
   const clearSelectedOverrides = useCallback(() => {
     dispatch({ type: "clear-nation-edits", nationIds: selectedNationIdList });
   }, [selectedNationIdList]);
@@ -1510,8 +1540,11 @@ export default function BlitzPlannerPage() {
       return buildDirectedLegalOpponentLookups(activeResponse);
     }
 
-    return buildScoreRangeLookups(attackerRows, defenderRows);
-  }, [activeResponse, attackerRows, defenderRows]);
+    if (!rules) {
+      return { offensive: new Map<number, Set<number>>(), defensive: new Map<number, Set<number>>() };
+    }
+    return buildScoreRangeLookups(attackerRows, defenderRows, rules);
+  }, [activeResponse, attackerRows, defenderRows, rules]);
   const legalEdgeByKey = useMemo(() => new Map((activeResponse?.legalEdges ?? [])
     .map((edge) => [directedWarKey(edge.declarerNationId, edge.targetNationId), edge])), [activeResponse?.legalEdges]);
   const hoveredOffensiveFightingIds = useMemo(() => {
@@ -1657,9 +1690,9 @@ export default function BlitzPlannerPage() {
           } else if (!edge.legal) {
             reasons.push(...formatBlockedReasonOrdinals(edge.blockedReasonOrdinals));
           }
-        } else if (!isInWarRange(declarer, target)) {
+        } else if (rules && !isInWarRange(declarer, target, rules)) {
           if (declarer && target && declarer.score > 0 && target.score > 0) {
-            reasons.push(`outside score range (${formatDecimal(target.score)} not ${formatDecimal(declarer.score * WAR_RANGE_MIN)}-${formatDecimal(declarer.score * WAR_RANGE_MAX)})`);
+            reasons.push(`outside score range (${formatDecimal(target.score)} not ${formatDecimal(declarer.score * rules.warRangeMin)}-${formatDecimal(declarer.score * rules.warRangeMax)})`);
           } else {
             reasons.push("missing score for war range check");
           }
@@ -1695,13 +1728,14 @@ export default function BlitzPlannerPage() {
     }
 
     addManualWars(drafts);
-  }, [activePairConflictWars, addManualWars, editLockedByTrace, legalEdgeByKey, lookupByNationId, nationRows, selectedAttackers, selectedDefenders, showDialog, warFacts]);
+  }, [activePairConflictWars, addManualWars, editLockedByTrace, legalEdgeByKey, lookupByNationId, nationRows, rules, selectedAttackers, selectedDefenders, showDialog, warFacts]);
   const handleDeclareMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const direction = event.currentTarget.dataset.direction === "defensive" ? "defensive" : "offensive";
     declareSelectedManualWars(direction);
   }, [declareSelectedManualWars]);
 
   return (
+    <BlitzRulesContext.Provider value={rules}>
     <div className="mx-auto flex w-full max-w-384 flex-col gap-3 px-3 pb-6 pt-3 sm:px-4">
       <details
         className="rounded-sm border border-border/70 bg-background p-2.5"
@@ -1936,5 +1970,6 @@ export default function BlitzPlannerPage() {
 
       {warningCount > 0 ? <WarningDisclosure warnings={activeResponse?.warnings ?? []} diagnostics={activeResponse?.diagnostics ?? []} lookupByNationId={lookupByNationId} /> : null}
     </div>
+    </BlitzRulesContext.Provider>
   );
 }

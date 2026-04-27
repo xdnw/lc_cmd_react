@@ -3,6 +3,7 @@
 ## Workstream
 
 - Blitz planner frontend workflow cleanup.
+Use note: stop using this file as a changelog/history dump.
 
 ## Current State
 
@@ -209,12 +210,62 @@
 
 ## Last Verified Commands
 
-- `npx tsc -p tsconfig.json --noEmit` (2026-04-27, post-alias-dedup)
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27, 26 pass, post-alias-dedup)
+- `npx tsc -p tsconfig.json --noEmit` (2026-04-28, post-shadow-type-dedup, exit 0)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28, 26 pass, post-shadow-type-dedup)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28, BUILD SUCCESSFUL after BlitzNationRow gained `score` and `colorOrdinal`)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-28, BUILD SUCCESSFUL)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
-- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
 
 ## Recent Structural Dedup
+
+- Backend `BlitzNationRow` record gained `double score` and `int colorOrdinal`
+  populated from `DBNation.getScore()` / `getColor().ordinal()` in the only
+  construction site (`SimEndpoints.nationRow()`). Frontend planner-response
+  rows now carry score/color directly, so future Stage 1 rewrites (replacing
+  the `parseBlitzInitialNationTable` cell-parsing with a structured endpoint)
+  no longer need a parallel ordinal lookup.
+- 13 page-local shadow API interfaces in `blitzApi.ts` (`BlitzNationRow`,
+  `BlitzExistingWar`, `BlitzPlanRequest`, `BlitzPlanResponse`,
+  `BlitzAssignedWar`, `BlitzObjectiveSummary`, `BlitzReplay*`, etc.) were
+  deleted in favor of `import type * as ApiTypes from "@/lib/apitypes"` plus
+  a re-export block. The three records whose Java fields are boxed nullable
+  (`BlitzDraftEdit` / `BlitzPlanRequest` / `BlitzPlanResponse`) use
+  `Omit<...> & {...}` to restore null-ability the TS generator collapsed.
+- `WAR_TYPE_LABELS`, `WAR_POLICY_LABELS`, `WAR_STATUS_LABELS`,
+  `MILITARY_UNIT_LABELS`, and `NATION_COLOR_LABELS` are now derived from
+  `COMMANDS.options[<EnumName>].options` (with title-casing for the human
+  ones). Renaming or adding an enum value backend-side automatically flows
+  through. The TSV defender-row test was updated to expect the canonical
+  enum name (`Att` from `WarType.ATT`) since the backend display name
+  (`getName()` → "attrition") is not currently exposed via `COMMANDS.options`.
+- `BLITZPLAN` is now imported from `src/lib/endpoints.ts` directly instead of
+  re-exported through `blitzApi.ts`.
+- Generic helpers `formatWholeNumber`, `percentOfCap`,
+  `acronymFromIdentifier`, `titleCaseFromIdentifier` moved from page-local
+  definitions into `src/lib/utils.ts`. `index.tsx` no longer keeps inline
+  `formatProjectName` / `projectAcronym` and uses the shared functions.
+- Frontend-local label arrays remain only for backend enums whose
+  `Binding`-registered options do not appear in `COMMANDS.options`:
+  `BlitzSideMode`, `BlitzRebuyMode`, `BlitzAssignedWarSource`, plus the
+  UI-only `ACTIVE_OVERRIDE_OPTION_LABELS`. Each is comment-flagged so a
+  later backend `Binding` registration can cut them.
+
+### Remaining Phase B dedup candidates
+
+- `parseBlitzInitialNationTable` still hand-builds `BlitzNationRow` from
+  `/pnw/table` cells (score, color, projects, research, slot counts, reset
+  hour). Real fix is a structured `/blitz/initial` endpoint that returns
+  `BlitzPlanResponse`-shape data so the frontend stops mirroring backend
+  placeholder column ordering and the per-cell ordinal lookups disappear.
+- Backend should expose `BlitzSideMode` / `BlitzRebuyMode` /
+  `BlitzAssignedWarSource` / `Turn1DeclarePolicy` through the standard
+  binding registry so `COMMANDS.options` lists them.
+- `mmrOverridesForNation` and the daily-buy-cap math in
+  `blitzNationMath.ts` are still client-side. They were intentionally
+  preserved this turn for UI responsiveness, but the same math runs
+  server-side in `SimEndpoints.draftSnapshots`. Either keep the client
+  copy with a clear comment or replace with a small `/blitz/preview-edit`
+  request that returns the new caps for the affected nations.
 
 - Local shadow wrappers around `parsePositiveInt`/`parseNonNegativeInt`
   (`toPositiveInt`, `toNonNegativeInt`, `toClampedPositiveInt`,

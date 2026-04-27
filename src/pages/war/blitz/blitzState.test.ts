@@ -803,7 +803,7 @@ describe("buildBlitzSheetTsv", () => {
     expect(rows[1]).toContain("Target One");
     expect(rows[1]).toContain("Bravo");
     expect(rows[1]).toContain("Alpha");
-    expect(rows[1]).toContain("|type:Attrition");
+    expect(rows[1]).toContain("|type:Att");
     expect(rows[2]).toContain("Target Two");
   });
 

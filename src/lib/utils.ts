@@ -218,6 +218,33 @@ export function labelFromOrdinal(
   return labels[ordinal] ?? fallback;
 }
 
+/** Format a finite integer/number with locale separators; "0" otherwise. */
+export function formatWholeNumber(value: number): string {
+  return Number.isFinite(value) ? value.toLocaleString() : "0";
+}
+
+/** `value/cap` clamped to [0,100], rounded to int; `null` when cap is non-positive/non-finite. */
+export function percentOfCap(value: number, cap: number): number | null {
+  if (!Number.isFinite(value) || !Number.isFinite(cap) || cap <= 0) return null;
+  return clamp(Math.round((value / cap) * 100), 0, 100);
+}
+
+/** Underscore-separated identifier → first letter of each word: "MISSILE_LAUNCH_PAD" → "MLP". */
+export function acronymFromIdentifier(name: string): string {
+  const compact = name.split("_").filter(Boolean).map((part) => part.charAt(0)).join("");
+  return compact || name;
+}
+
+/** Underscore-separated identifier → title case: "MISSILE_LAUNCH_PAD" → "Missile Launch Pad". */
+export function titleCaseFromIdentifier(name: string): string {
+  return name
+    .toLowerCase()
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 /**
  * Look up an enum ordinal from a webtable cell. Accepts integer ordinals or
  * label text (case-insensitive, `_` treated as space) drawn from `labels`.

@@ -12,15 +12,19 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Color from "@/components/renderer/Color";
-import { TABLE, WARSINVOLVING } from "@/lib/endpoints";
+import { BLITZPLAN, TABLE, WARSINVOLVING } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
 import {
+  acronymFromIdentifier,
   clamp,
   cn,
   formatActivityBp,
   formatDecimal,
   formatInactiveMinutes,
+  formatWholeNumber,
+  percentOfCap,
+  titleCaseFromIdentifier,
 } from "@/lib/utils";
 import { COMMANDS } from "@/lib/commands";
 import type { ConfigColumns, TableRowSelection } from "@/pages/custom_table/DataTable";
@@ -41,7 +45,6 @@ import {
 } from "./blitzNationMath";
 
 import {
-  BLITZPLAN,
   BLITZ_REBUY_MODE_LABELS,
   BLITZ_SIDE_MODE_LABELS,
   MILITARY_UNIT_LABELS,
@@ -201,28 +204,6 @@ function toNationIdListLabel(ids: readonly number[], lookupByNationId: Map<numbe
   return ids.map((id) => formatNationLabel(id, lookupByNationId)).join(", ");
 }
 
-function formatWholeNumber(value: number): string {
-  return Number.isFinite(value) ? value.toLocaleString() : "0";
-}
-
-function projectAcronym(name: string): string {
-  const compact = name
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0))
-    .join("");
-  return compact || name;
-}
-
-function formatProjectName(name: string): string {
-  return name
-    .toLowerCase()
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 function formatActivityOverrideLabel(edit: BlitzNationEditMathView | undefined, baseActivityBp: number): string | null {
   if (!edit || edit.forceActive === "AUTO") {
     return null;
@@ -264,14 +245,6 @@ function unitPercentStyle(percent: number): React.CSSProperties {
     backgroundColor: `hsla(${hue}, 72%, 46%, 0.12)`,
     color: `hsl(${hue}, 72%, 30%)`,
   };
-}
-
-function percentOfCap(value: number, cap: number): number | null {
-  if (!Number.isFinite(value) || !Number.isFinite(cap) || cap <= 0) {
-    return null;
-  }
-
-  return clamp(Math.round((value / cap) * 100), 0, 100);
 }
 
 function isCappedUnit(ordinal: number, cap: number): boolean {
@@ -770,9 +743,9 @@ function NationReadOnlyDetails({
           Reset {formatResetLabel(nation, edit)}
         </Badge>
         {projects.map((project) => (
-          <span key={project} title={formatProjectName(project)}>
+          <span key={project} title={titleCaseFromIdentifier(project)}>
             <Badge variant="outline" className="rounded-sm border-rose-300/60 bg-rose-500/5 px-1.5 py-0 text-[11px]">
-              {projectAcronym(project)}
+              {acronymFromIdentifier(project)}
             </Badge>
           </span>
         ))}

@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-27 14:25:10.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-27 15:10:51.
 
 export interface WebError {
     error: string;
@@ -396,6 +396,7 @@ export interface BlitzLegalEdge {
 export interface BlitzNationRow {
     nationId: number;
     allianceId: number;
+    score: number;
     cities: number;
     unitsByMilitaryUnitOrdinal: number[];
     unitCapsByMilitaryUnitOrdinal: number[];
@@ -414,6 +415,7 @@ export interface BlitzNationRow {
     activeOrdinal: number;
     resetHourUtc: number;
     resetHourUtcFallback: boolean;
+    colorOrdinal: number;
 }
 
 export interface BlitzObjectiveSummary {

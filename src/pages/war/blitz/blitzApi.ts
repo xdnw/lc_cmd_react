@@ -1,5 +1,6 @@
+import type * as ApiTypes from "@/lib/apitypes";
 import type { WebTable } from "@/lib/apitypes";
-import { ApiEndpoint, type CommonEndpoint } from "@/lib/BulkQuery";
+import { COMMANDS } from "@/lib/commands";
 import type { PlaceholderCommandArgs, PlaceholderCommandName } from "@/lib/layouts/types";
 import { placeholder } from "@/lib/placeholders";
 import {
@@ -13,6 +14,7 @@ import {
   parseFiniteNumber,
   parseInt32,
   parsePositiveInt,
+  titleCaseFromIdentifier,
 } from "@/lib/utils";
 
 import { DEFENSIVE_SLOT_CAP, deriveUnitsBoughtTodayFromRemainingBuys } from "./blitzNationMath";
@@ -23,220 +25,56 @@ export const formatDecimal = sharedFormatDecimal;
 export const labelFromOrdinal = sharedLabelFromOrdinal;
 export { formatActivityBp, formatInactiveMinutes };
 
-export interface BlitzDraftEdit {
-  nationId: number;
+// ---------------------------------------------------------------------------
+// API request/response types: re-exports of the generated apitypes.d.ts
+// records produced by the backend `typescript-generator` task. The generator
+// collapses Java boxed wrappers (`Boolean` / `Integer`) and nullable record
+// fields to non-nullable primitives, so the few nullable-in-JSON fields are
+// re-typed here through `Omit` + intersection. Do NOT redefine these shapes.
+// ---------------------------------------------------------------------------
+
+export type BlitzDraftEdit = Omit<
+  ApiTypes.BlitzDraftEdit,
+  | "forceActive"
+  | "policyOrdinal"
+  | "avgInfraCents"
+  | "resetHour"
+  | "unitCountsByMilitaryUnitOrdinal"
+  | "unitsBoughtTodayByMilitaryUnitOrdinal"
+> & {
   forceActive: boolean | null;
   policyOrdinal: number | null;
   avgInfraCents: number | null;
+  resetHour: number | null;
   unitCountsByMilitaryUnitOrdinal: number[] | null;
   unitsBoughtTodayByMilitaryUnitOrdinal: number[] | null;
-  projectBitsSet: number;
-  projectBitsClear: number;
-  researchBitsSet: number;
-  researchBitsClear: number;
-  resetHour: number | null;
-}
+};
 
-export interface BlitzPlannedWar {
-  declarerNationId: number;
-  targetNationId: number;
-  warTypeOrdinal: number;
-  userPinned: boolean;
-}
-
-export interface BlitzPlanRequest {
-  attackers: string;
-  defenders: string;
-  edits: BlitzDraftEdit[];
-  plannedWars: BlitzPlannedWar[];
-  sideModeOrdinal: number;
-  rebuyModeOrdinal: number;
-  horizonTurns: number;
-  includeExistingWars: boolean;
-  assume5553Buildings: boolean;
-  stochasticSeed: number;
+export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverride" | "edits"> & {
   currentTurnOverride: number | null;
-  excludedWarIds: number[];
-  runAssignment: boolean;
-  captureTrace: boolean;
-}
-
-export interface BlitzNationRow {
-  nationId: number;
-  allianceId: number;
-  score: number;
-  cities: number;
-  unitsByMilitaryUnitOrdinal: number[];
-  unitCapsByMilitaryUnitOrdinal: number[];
-  unitsBoughtTodayByMilitaryUnitOrdinal: number[];
-  avgInfraCents: number;
-  beigeTurns: number;
-  vmTurns: number;
-  inactiveMinutes: number;
-  activityBp: number;
-  freeOffensiveSlots: number;
-  freeDefensiveSlots: number;
-  maxOffensiveSlots: number;
-  policyOrdinal: number;
-  projectBits: number;
-  researchBits: number;
-  activeOrdinal: number;
-  resetHourUtc: number;
-  resetHourUtcFallback: boolean;
-  colorOrdinal: number;
-}
-
-export interface BlitzExistingWar {
-  warId: number;
-  attackerNationId: number;
-  defenderNationId: number;
-  warTypeOrdinal: number;
-  warStatusOrdinal: number;
-  attackerMap: number;
-  defenderMap: number;
-  attackerResistance: number;
-  defenderResistance: number;
-  turnsLeft: number;
-}
-
-export interface BlitzLegalEdge {
-  declarerNationId: number;
-  targetNationId: number;
-  legal: boolean;
-  blockedReasonOrdinals: number[];
-}
-
-export interface BlitzAssignedWar {
-  declarerNationId: number;
-  targetNationId: number;
-  warTypeOrdinal: number;
-  sourceOrdinal: number;
-}
-
-export interface BlitzWarning {
-  code: string;
-  attackerNationId: number;
-  defenderNationId: number;
-  warId: number;
-  detail: string;
-}
-
-export interface PlannerDiagnostic {
-  code: string;
-  severity: string;
-  nationRole: string;
-  nationId: number;
-}
-
-export interface BlitzObjectiveSummary {
-  scoreMean: number;
-  scoreP10: number;
-  scoreP50: number;
-  scoreP90: number;
-  sampleCount: number;
-}
-
-export interface BlitzNationReplayState {
-  nationId: number;
-  unitsByMilitaryUnitOrdinal: number[];
-  cityInfra: number[];
-  score: number;
-  beigeTurns: number;
-  resources: number[];
-}
-
-export interface BlitzWarReplayState {
-  declarerNationId: number;
-  targetNationId: number;
-  warTypeOrdinal: number;
-  startTurn: number;
-  statusOrdinal: number;
-  attackerMaps: number;
-  defenderMaps: number;
-  attackerResistance: number;
-  defenderResistance: number;
-  groundControlOwnerOrdinal: number;
-  airSuperiorityOwnerOrdinal: number;
-  blockadeOwnerOrdinal: number;
-  attackerFortified: boolean;
-  defenderFortified: boolean;
-}
-
-export interface BlitzReplayDeclaredWar {
-  declarerNationId: number;
-  targetNationId: number;
-  warTypeOrdinal: number;
-  startTurn: number;
-}
-
-export interface BlitzReplayConcludedWar {
-  declarerNationId: number;
-  targetNationId: number;
-  endStatusOrdinal: number;
-}
-
-export interface BlitzReplayFrame {
-  currentTurn: number;
-  nations: BlitzNationReplayState[];
-  wars: BlitzWarReplayState[];
-}
-
-export interface BlitzReplayDelta {
-  turn: number;
-  nations: BlitzNationReplayState[];
-  wars: BlitzWarReplayState[];
-  declaredWars: BlitzReplayDeclaredWar[];
-  concludedWars: BlitzReplayConcludedWar[];
-}
-
-export interface BlitzReplayTrace {
-  initialFrame: BlitzReplayFrame;
-  deltas: BlitzReplayDelta[];
-  warnings: BlitzWarning[];
-}
-
-export interface BlitzPlanResponse {
-  currentTurn: number;
-  horizonTurns: number;
-  attackerNationIds: number[];
-  defenderNationIds: number[];
-  nations: BlitzNationRow[];
-  existingWars: BlitzExistingWar[];
-  legalEdges: BlitzLegalEdge[];
-  assignments: BlitzAssignedWar[];
-  warnings: BlitzWarning[];
-  diagnostics: PlannerDiagnostic[];
-  objective: BlitzObjectiveSummary | null;
-  trace: BlitzReplayTrace | null;
-}
-
-export type BlitzPlanEndpointArgs = {
-  request?: string;
+  edits: BlitzDraftEdit[];
 };
 
-export const BLITZPLAN: CommonEndpoint<BlitzPlanResponse, BlitzPlanEndpointArgs, BlitzPlanEndpointArgs> = {
-  endpoint: new ApiEndpoint<BlitzPlanResponse>(
-    "blitzplan",
-    "blitzPlan",
-    {
-      request: {
-        name: "request",
-        type: "BlitzPlanRequest",
-      },
-    },
-    (data: unknown) => data as BlitzPlanResponse,
-    30,
-    "SessionStorage",
-    "BlitzPlanResponse",
-    "Plan, validate, or run blitz assignment",
-    false,
-  ),
+export type BlitzPlanResponse = Omit<ApiTypes.BlitzPlanResponse, "objective" | "trace"> & {
+  objective: ApiTypes.BlitzObjectiveSummary | null;
+  trace: ApiTypes.BlitzReplayTrace | null;
 };
 
-// `warsbetween` / `warsinvolving` and `table` endpoints are exported from
-// src/lib/endpoints.ts (WARSBETWEEN / WARSINVOLVING / TABLE). The blitz page
-// imports those directly; this module no longer redeclares them.
-export type BlitzWarsInvolvingEndpointArgs = { nations?: string; columns?: string[] | string };
+export type BlitzPlannedWar = ApiTypes.BlitzPlannedWar;
+export type BlitzNationRow = ApiTypes.BlitzNationRow;
+export type BlitzExistingWar = ApiTypes.BlitzExistingWar;
+export type BlitzLegalEdge = ApiTypes.BlitzLegalEdge;
+export type BlitzAssignedWar = ApiTypes.BlitzAssignedWar;
+export type BlitzWarning = ApiTypes.BlitzWarning;
+export type PlannerDiagnostic = ApiTypes.PlannerDiagnostic;
+export type BlitzObjectiveSummary = ApiTypes.BlitzObjectiveSummary;
+export type BlitzNationReplayState = ApiTypes.BlitzNationReplayState;
+export type BlitzWarReplayState = ApiTypes.BlitzWarReplayState;
+export type BlitzReplayDeclaredWar = ApiTypes.BlitzReplayDeclaredWar;
+export type BlitzReplayConcludedWar = ApiTypes.BlitzReplayConcludedWar;
+export type BlitzReplayFrame = ApiTypes.BlitzReplayFrame;
+export type BlitzReplayDelta = ApiTypes.BlitzReplayDelta;
+export type BlitzReplayTrace = ApiTypes.BlitzReplayTrace;
 
 export type BlitzNationLookupRow = {
   nationId: number;
@@ -330,19 +168,34 @@ export const BLITZ_EXISTING_WAR_COLUMNS = [
   dbwar("getturnsleft"),
 ] as const;
 
+// ---------------------------------------------------------------------------
+// Display labels for backend enums. Source of truth is `COMMANDS.options`,
+// which is regenerated from the Java enums; we only do title-casing here to
+// keep "AIRCRAFT" / "DEFENDER_VICTORY" out of UI copy. Adding/renaming an
+// enum value on the backend automatically propagates here.
+// ---------------------------------------------------------------------------
+const enumNames = (key: string): readonly string[] => {
+  const options = COMMANDS.options as Record<string, { options?: readonly string[] } | undefined>;
+  return options[key]?.options ?? [];
+};
+const titleCaseEnum = (key: string): readonly string[] => enumNames(key).map(titleCaseFromIdentifier);
+
+export const WAR_TYPE_LABELS = titleCaseEnum("WarType");
+export const WAR_POLICY_LABELS = titleCaseEnum("WarPolicy");
+export const WAR_STATUS_LABELS = titleCaseEnum("WarStatus");
+export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");
+// Color renderer keys off the enum NAME (uppercase), so do not title-case.
+export const NATION_COLOR_LABELS = enumNames("NationColor");
+
+// `BlitzSideMode` / `BlitzRebuyMode` / `BlitzAssignedWarSource` Java enums are
+// not yet exposed via COMMANDS.options (they aren't reachable from any
+// placeholder/argument binding). Until the backend registers them, these
+// short lists stay frontend-local — extend the binder rather than growing
+// these arrays.
 export const BLITZ_SIDE_MODE_LABELS = ["Attackers Only", "Defenders Only", "Both Sides"] as const;
 export const BLITZ_REBUY_MODE_LABELS = ["Current Buys", "Full Rebuys", "No Rebuy"] as const;
 export const BLITZ_ASSIGNED_SOURCE_LABELS = ["User Pinned", "Planner"] as const;
-export const WAR_TYPE_LABELS = ["Raid", "Ordinary", "Attrition", "Nuclear"] as const;
-export const WAR_POLICY_LABELS = ["Attrition", "Turtle", "Blitzkrieg", "Fortress", "Moneybags", "Pirate", "Tactician", "Guardian", "Covert", "Arcane"] as const;
-export const WAR_STATUS_LABELS = ["Active", "Defender Victory", "Attacker Victory", "Peace", "Defender Offered Peace", "Attacker Offered Peace", "Expired"] as const;
 export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", "Auto"] as const;
-export const MILITARY_UNIT_LABELS = ["Soldiers", "Tanks", "Planes", "Ships", "Money", "Missiles", "Nukes", "Spies", "Infra"] as const;
-export const NATION_COLOR_LABELS = [
-  "AQUA", "BEIGE", "BLACK", "BLUE", "BROWN", "GRAY", "GREEN", "LIME",
-  "MAROON", "OLIVE", "ORANGE", "PINK", "PURPLE", "RED", "WHITE", "YELLOW",
-  "MINT", "LAVENDER", "TURQUOISE", "GOLD",
-] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
 
 export function createBlitzNationLookupArgs(nationIds: readonly number[] | null | undefined): {
@@ -388,7 +241,7 @@ function wrapNationSelector(selector: string): string {
   return trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed : `(${trimmed})`;
 }
 
-export function createBlitzExistingWarsInvolvingArgs(attackers: string, defenders: string): BlitzWarsInvolvingEndpointArgs {
+export function createBlitzExistingWarsInvolvingArgs(attackers: string, defenders: string): { nations: string; columns: string[] } {
   return {
     nations: `${wrapNationSelector(attackers)},${wrapNationSelector(defenders)}`,
     columns: [...BLITZ_EXISTING_WAR_COLUMNS],

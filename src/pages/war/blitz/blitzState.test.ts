@@ -11,8 +11,6 @@ import {
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
   getMatchingBlitzNationIds,
-  getLegalManualWarDeclarerIds,
-  getLegalManualWarTargetIds,
   parseBlitzPlannerSearchParamState,
   writeBlitzPlannerSearchParamState,
 } from "./blitzState";
@@ -645,24 +643,6 @@ describe("blitzPlannerReducer", () => {
     expect(withBuys.nationEditsById[101]?.unitCounts[3]).toBe("240");
     expect(withBuys.nationEditsById[101]?.unitsBoughtToday[0]).toBe("16000");
     expect(withBuys.nationEditsById[101]?.unitsBoughtToday[2]).toBe("48");
-  });
-});
-
-describe("legal manual war helpers", () => {
-  it("derives declarers and targets from legal preview edges only", () => {
-    const response = createResponse();
-    response.legalEdges = [
-      { declarerNationId: 101, targetNationId: 201, legal: true, blockedReasonOrdinals: [] },
-      { declarerNationId: 101, targetNationId: 202, legal: true, blockedReasonOrdinals: [] },
-      { declarerNationId: 102, targetNationId: 201, legal: false, blockedReasonOrdinals: [1] },
-      { declarerNationId: 102, targetNationId: 202, legal: true, blockedReasonOrdinals: [] },
-      { declarerNationId: 101, targetNationId: 201, legal: true, blockedReasonOrdinals: [] },
-    ];
-
-    expect(getLegalManualWarDeclarerIds(response.legalEdges)).toEqual([101, 102]);
-    expect(getLegalManualWarTargetIds(response.legalEdges, "101")).toEqual([201, 202]);
-    expect(getLegalManualWarTargetIds(response.legalEdges, 102)).toEqual([202]);
-    expect(getLegalManualWarTargetIds(response.legalEdges, "")).toEqual([]);
   });
 });
 

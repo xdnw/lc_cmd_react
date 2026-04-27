@@ -11,7 +11,6 @@ import {
   WAR_TYPE_LABELS,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
-  type BlitzLegalEdge,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
   type BlitzNationReplayState,
@@ -812,25 +811,6 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
   });
 
   return [BLITZ_SHEET_HEADER.join("\t"), ...rows].join("\n");
-}
-
-export function getLegalManualWarDeclarerIds(legalEdges: readonly BlitzLegalEdge[]): number[] {
-  return Array.from(new Set(legalEdges
-    .filter((edge) => edge.legal)
-    .map((edge) => edge.declarerNationId)))
-    .sort((left, right) => left - right);
-}
-
-export function getLegalManualWarTargetIds(legalEdges: readonly BlitzLegalEdge[], declarerNationId: string | number | null | undefined): number[] {
-  const declarerId = parsePositiveInt(declarerNationId);
-  if (declarerId == null) {
-    return [];
-  }
-
-  return Array.from(new Set(legalEdges
-    .filter((edge) => edge.legal && edge.declarerNationId === declarerId)
-    .map((edge) => edge.targetNationId)))
-    .sort((left, right) => left - right);
 }
 
 export function getMatchingBlitzNationIds(

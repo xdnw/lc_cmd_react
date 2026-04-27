@@ -142,6 +142,28 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Recent (2026-04-28)
 
+- Decomposition: lifted `NationTableSection`, `NationReadOnlyDetails`,
+  `NATION_COLUMNS`, the war-fact builders, the effective-color helper, and
+  `BlitzRulesContext` into `src/pages/war/blitz/BlitzNationTable.tsx`
+  (~782 lines). Lifted `WarningDisclosure` into
+  `src/pages/war/blitz/BlitzWarningDisclosure.tsx`. `index.tsx` is down
+  from 1813 → 1047 lines. Each module is testable in isolation.
+- Per-nation effective-view cache: editing one override no longer rebuilds
+  every other nation's `applyBlitzNationEdit` view. The `effectiveCacheRef`
+  in `index.tsx` reuses cached views when (row, edit, rules) refs are
+  unchanged. The reducer already keeps unchanged edit refs stable
+  (`{ ...state.nationEditsById }`), so per-keystroke cost drops from
+  O(N) full edit applications to O(1) for the touched nation.
+- Dead `legalEdges` consumers removed: `getLegalManualWarDeclarerIds` and
+  `getLegalManualWarTargetIds` in `blitzState.ts` and the corresponding test
+  block were the last frontend code reading
+  `BlitzPlanResponse.legalEdges`. Hover and manual-declare validation
+  already migrated to `computeLocalLegalEdges`. The `BlitzLegalEdge[]`
+  field on the DTO is now end-to-end unread by the frontend; backend
+  emission is the next thing to drop.
+
+## Recent (2026-04-28 earlier)
+
 - Local legality: hover overlay and manual-declare validation now run
   through `computeLocalLegalEdges` in
   `src/pages/war/blitz/blitzLegality.ts`. Backend `legalEdges` is no longer
@@ -179,15 +201,40 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Remaining Acceptance Gaps
 
+- Backend `BlitzPlanResponse.legalEdges` is now unread by the frontend but
+  still emitted, and `buildLegalEdgesOneWay` still pushes every edge's
+  validator warnings (and the per-edge `ACTIVE_PAIR_CONFLICT` warnings) into
+  the global `warnings[]`. For 200×200 populations this produces tens of
+  thousands of "Warnings (N)" entries even though no user input was invalid
+  (user-reported `Warnings (46899)`). Backend fix: emit warnings only for
+  user-supplied actions (manual `BlitzPlannedWar` rejections, planner
+  diagnostics, fixed-edge violations). Per-edge legality information already
+  rides on `BlitzLegalEdge.blockedReasonOrdinals`. Once warnings are
+  trimmed, drop `legalEdges` and the legal-edge slice of
+  `BlitzPlanResponse`/`apitypes.d.ts` because the frontend no longer reads
+  it. Companion change: `BlitzWarning` should drop the `detail` string when
+  the same payload is reconstructable from primitives.
 - Effective score is not recomputed when overrides change projects /
   research / military / infra. `BlitzNationRow.score` is the raw populated
   score, and `isInWarRange` (in `blitzLegality.ts`) reads it directly, so
   war-range filtering against an edited nation uses stale numbers.
-  Backend gap: `BlitzMilitaryRules` does not expose the P&W score formula
-  coefficients (per-unit weights, per-city, per-infra, project bonuses).
-  Add the coefficients to the rules record and have `applyBlitzNationEdit`
-  produce an `effectiveScore` field on `BlitzEffectiveNationMathView`,
-  then switch `isInWarRange` / `computeLocalLegalEdges` to read it.
+  Backend gap (verified against `PW.computeNonInfraScoreBase` /
+  `PW.scoreBreakdown`): the formula is
+  `10 + Σ(Research.getScore()*level) + numProjects * Projects.getScore() +
+  (cities-1)*100 + totalInfra/40 + Σ unit.getScore(amt)`, where
+  `unit.getScore(amt)` is `unit.score * min(50 per-city, amt)` for soldiers
+  and tanks (capped per city) and the linear `unit.score * amt` for the
+  others. Per the user note, the right shape is to drop
+  `BlitzNationRow.score` from the DTO entirely and have the frontend
+  recompute from the same base inputs the backend already ships
+  (`cities`, `projectBits`, `researchBits`,
+  `unitsByMilitaryUnitOrdinal`, `avgInfraCents`) plus a small
+  per-research-level / per-project / per-unit coefficient table on
+  `BlitzMilitaryRules`. `applyBlitzNationEdit` then attaches an
+  `effectiveScore` field on `BlitzEffectiveNationMathView` and
+  `isInWarRange` / `computeLocalLegalEdges` switch to it. Avoid making
+  the frontend a second source of truth for the formula by keeping the
+  coefficients on the rules record and exposing exactly one helper.
 - ~~Frontend still owns a redundant nation-name/alliance-name lookup loop~~
   Resolved: `BlitzNationRow` now also carries `loginDayChangeBp` and
   `weeklyActivityBp`, and `BlitzPlanResponse.outsiderNations` carries

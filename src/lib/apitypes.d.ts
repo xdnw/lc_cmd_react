@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-27 15:31:24.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-27 17:49:34.
 
 export interface WebError {
     error: string;
@@ -408,6 +408,8 @@ export interface BlitzNationRow {
     vmTurns: number;
     inactiveMinutes: number;
     activityBp: number;
+    loginDayChangeBp: number;
+    weeklyActivityBp: number;
     freeOffensiveSlots: number;
     freeDefensiveSlots: number;
     maxOffensiveSlots: number;
@@ -451,6 +453,7 @@ export interface BlitzPlanResponse {
     attackerNationIds: number[];
     defenderNationIds: number[];
     nations: BlitzNationRow[];
+    outsiderNations: BlitzOutsiderNation[];
     existingWars: BlitzExistingWar[];
     legalEdges: BlitzLegalEdge[];
     assignments: BlitzAssignedWar[];
@@ -946,6 +949,13 @@ export interface PlannerDiagnostic {
 export interface AdHocPlanMetadata {
     exactValidationDefault: boolean;
     runtimePreviewApplied: boolean;
+}
+
+export interface BlitzOutsiderNation {
+    nationId: number;
+    nationName: string;
+    allianceId: number;
+    allianceName: string;
 }
 
 export interface DBNationSnapshot {

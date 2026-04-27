@@ -126,38 +126,41 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Remaining Acceptance Gaps
 
-- Frontend still owns a redundant nation-name/alliance-name lookup loop
-  (`lookupByNationId` `useEffect` in `src/pages/war/blitz/index.tsx` plus
-  `parseBlitzNationLookupTable`, `createBlitzNationLookupArgs`, the
-  `BlitzNationLookupRow` type, and `BLITZ_NATION_LOOKUP_COLUMNS` in
-  `blitzApi.ts`). Now that `BlitzNationRow` carries `nationName` and
-  `allianceName` (and already had `score` / `inactiveMinutes` / `activityBp`),
-  this side channel is pure duplication. Acceptance: delete the loop and the
-  five exports, and source all four labels from the planner response.
+- ~~Frontend still owns a redundant nation-name/alliance-name lookup loop~~
+  Resolved: `BlitzNationRow` now also carries `loginDayChangeBp` and
+  `weeklyActivityBp`, and `BlitzPlanResponse.outsiderNations` carries
+  nation/alliance labels for non-population participants in `existingWars`.
+  The `lookupByNationId` `useEffect` plus `parseBlitzNationLookupTable`,
+  `createBlitzNationLookupArgs`, the `BlitzNationLookupRow` type, and
+  `BLITZ_NATION_LOOKUP_COLUMNS` have been deleted. `lookupByNationId` is now
+  derived synchronously from `activeResponse.nations` plus
+  `activeResponse.outsiderNations`.
 - `src/pages/war/blitz/blitzNationMath.ts` is a frontend reimplementation of
   P&W cap math, daily-buy math, MMR-to-explicit-counts conversion, and
-  project/research bit decoding/encoding. Acceptance: delete the file,
-  replacing every callsite (`applyBlitzNationEdit`, `dailyBuyCapForMmr`,
-  `decodeProjectBits`, `formatResearchBits`, `parseProjectBitsInput`,
-  `parseResearchBitsInput`, `MILITARY_PROJECT_NAMES`, `WAR_RANGE_MIN`,
-  `WAR_RANGE_MAX`, `BlitzEffectiveNationMathView`, `BlitzNationEditMathView`,
-  `BlitzNationRowMathView`, `diffBits`, `mmrOverridesForNation`) with an
-  on-edit `/blitzplan` round-trip whose response carries the post-edit
-  effective values. The latency tradeoff was accepted by the user. This will
-  also retire the `applyBlitzNationEdit` reducer-time recompute in
-  `blitzState.ts`.
+  project/research bit decoding/encoding. Acceptance: delete the file by
+  having the backend emit the constants/tables it depends on
+  (military-rules constants generated alongside `apitypes.d.ts`, e.g. unit
+  caps per city tier, rebuy cap formula coefficients, MMR ordinal layout,
+  and Project/Research bit ordinals) so the remaining frontend math reads
+  generated values instead of hard-coded ones. Per-edit `/blitzplan`
+  round-trip is not acceptable (latency regression). Replace every callsite
+  (`applyBlitzNationEdit`, `dailyBuyCapForMmr`, `decodeProjectBits`,
+  `formatResearchBits`, `parseProjectBitsInput`, `parseResearchBitsInput`,
+  `MILITARY_PROJECT_NAMES`, `WAR_RANGE_MIN`, `WAR_RANGE_MAX`,
+  `BlitzEffectiveNationMathView`, `BlitzNationEditMathView`,
+  `BlitzNationRowMathView`, `diffBits`, `mmrOverridesForNation`) with thin
+  wrappers over the generated constants.
 - The frontend still hand-builds enum label arrays from
   `COMMANDS.options[...]` for `BlitzSideMode`, `BlitzRebuyMode`,
   `BlitzAssignedWarSource`, `Turn1DeclarePolicy`, and
   `PlannerDiagnostic.Reason` (see `BLITZ_SIDE_MODE_LABELS`,
   `BLITZ_REBUY_MODE_LABELS`, `BLITZ_ASSIGNED_SOURCE_LABELS`,
   `ACTIVE_OVERRIDE_OPTION_LABELS`, `EDITABLE_MILITARY_UNIT_ORDINALS` in
-  `blitzApi.ts`). These work today only because each enum is reachable
-  through some placeholder/argument binding. Acceptance: backend
-  `@AutoRegister` (or equivalent) those enums so the registry surfaces them
-  unconditionally, then delete the per-page label arrays and read from
-  `COMMANDS.options` directly at the call sites. (No game-mechanics work; a
-  pure binding-discovery fix.)
+  `blitzApi.ts`). Acceptance: register these enums in `build.gradle` so
+  `apitypes.d.ts`/`commands.ts` regenerate with the labels and read from
+  `COMMANDS.options` directly. If a given enum cannot be generated, keeping
+  a small frontend constant for it is acceptable. (`@AutoRegister` is
+  irrelevant — these are generated classes.) Low priority.
 - VM/Beige toggle override (set a nation to / from VM and to / from beige in
   the bulk-override band) is not yet exposed; the off|def column now displays
   `VM:N` for VM nations but no UI lets the user clear the VM/beige flag, and
@@ -244,6 +247,8 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (lookup-loop deletion, 20 pass)
+- `npx tsc --noEmit -p tsconfig.json` (lookup-loop deletion, exit 0)
 - `npx tsc -p tsconfig.json --noEmit` (2026-04-29, post-Stage1-blitzplan-cut, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-29, 20 pass, post-Stage1-blitzplan-cut)
 - `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29, BUILD SUCCESSFUL after BlitzNationRow gained `nationName` and `allianceName`)

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  BLITZ_NATION_LOOKUP_COLUMNS,
   type BlitzPlanResponse,
 } from "./blitzApi";
 import {
@@ -40,6 +39,8 @@ function createResponse(): BlitzPlanResponse {
         vmTurns: 0,
         inactiveMinutes: 90,
         activityBp: 6100,
+        loginDayChangeBp: 6100,
+        weeklyActivityBp: 7200,
         freeOffensiveSlots: 2,
         freeDefensiveSlots: 3,
         maxOffensiveSlots: 5,
@@ -66,6 +67,8 @@ function createResponse(): BlitzPlanResponse {
         vmTurns: 0,
         inactiveMinutes: 120,
         activityBp: 5800,
+        loginDayChangeBp: 5800,
+        weeklyActivityBp: 6900,
         freeOffensiveSlots: 2,
         freeDefensiveSlots: 3,
         maxOffensiveSlots: 5,
@@ -79,9 +82,9 @@ function createResponse(): BlitzPlanResponse {
       },
       {
         nationId: 201,
-        nationName: "Charlie",
+        nationName: "Target One",
         allianceId: 2,
-        allianceName: "A2",
+        allianceName: "Enemy A",
         score: 2100,
         cities: 18,
         unitsByMilitaryUnitOrdinal: [11000, 1200, 220, 22, 0, 2, 1, 12, 0],
@@ -92,6 +95,8 @@ function createResponse(): BlitzPlanResponse {
         vmTurns: 0,
         inactiveMinutes: 45,
         activityBp: 6500,
+        loginDayChangeBp: 6500,
+        weeklyActivityBp: 7400,
         freeOffensiveSlots: 1,
         freeDefensiveSlots: 2,
         maxOffensiveSlots: 5,
@@ -105,9 +110,9 @@ function createResponse(): BlitzPlanResponse {
       },
       {
         nationId: 202,
-        nationName: "Delta",
+        nationName: "Target Two",
         allianceId: 3,
-        allianceName: "A3",
+        allianceName: "Enemy B",
         score: 1500,
         cities: 12,
         unitsByMilitaryUnitOrdinal: [9000, 850, 180, 17, 0, 1, 0, 7, 0],
@@ -118,6 +123,8 @@ function createResponse(): BlitzPlanResponse {
         vmTurns: 0,
         inactiveMinutes: 240,
         activityBp: 4700,
+        loginDayChangeBp: 4700,
+        weeklyActivityBp: 5100,
         freeOffensiveSlots: 1,
         freeDefensiveSlots: 1,
         maxOffensiveSlots: 5,
@@ -131,6 +138,7 @@ function createResponse(): BlitzPlanResponse {
       },
     ],
     existingWars: [],
+    outsiderNations: [],
     legalEdges: [],
     assignments: [
       { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
@@ -603,28 +611,18 @@ describe("legal manual war helpers", () => {
 describe("getMatchingBlitzNationIds", () => {
   it("matches current rows by id, nation label, alliance label, and wildcard", () => {
     const response = createResponse();
-    const lookup = new Map([
-      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "", inactiveText: "", loginChanceText: "", weeklyActivityText: "" }],
-      [201, { nationId: 201, nationName: "Target One", allianceId: 2, allianceName: "Enemy A", scoreText: "", inactiveText: "", loginChanceText: "", weeklyActivityText: "" }],
-    ]);
 
-    expect(getMatchingBlitzNationIds("alpha, Enemy A", response.nations, lookup)).toEqual([101, 201]);
-    expect(getMatchingBlitzNationIds("202", response.nations, lookup)).toEqual([202]);
-    expect(getMatchingBlitzNationIds("*", response.nations, lookup)).toEqual([101, 102, 201, 202]);
+    expect(getMatchingBlitzNationIds("alpha, Enemy A", response.nations)).toEqual([101, 201]);
+    expect(getMatchingBlitzNationIds("202", response.nations)).toEqual([202]);
+    expect(getMatchingBlitzNationIds("*", response.nations)).toEqual([101, 102, 201, 202]);
   });
 });
 
 describe("buildBlitzSheetTsv", () => {
   it("emits defender-row output with sorted defenders and attacker cells", () => {
     const response = createResponse();
-    const lookup = new Map([
-      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "1800", inactiveText: "1h", loginChanceText: "0.61", weeklyActivityText: "0.72" }],
-      [102, { nationId: 102, nationName: "Bravo", allianceId: 1, allianceName: "A1", scoreText: "1700", inactiveText: "2h", loginChanceText: "0.58", weeklyActivityText: "0.69" }],
-      [201, { nationId: 201, nationName: "Target One", allianceId: 2, allianceName: "Enemy A", scoreText: "1900", inactiveText: "45m", loginChanceText: "0.65", weeklyActivityText: "0.74" }],
-      [202, { nationId: 202, nationName: "Target Two", allianceId: 3, allianceName: "Enemy B", scoreText: "1500", inactiveText: "4h", loginChanceText: "0.47", weeklyActivityText: "0.51" }],
-    ]);
 
-    const tsv = buildBlitzSheetTsv(response, lookup);
+    const tsv = buildBlitzSheetTsv(response);
     const rows = tsv.split("\n");
 
     expect(rows[0]).toBe("alliance\tnation\tcities\tinfra\tsoldiers\ttanks\tplanes\tships\tspies\tscore\tbeige\tinactive\tlogin_chance\tweekly_activity\tatt1\tatt2\tatt3");
@@ -637,14 +635,19 @@ describe("buildBlitzSheetTsv", () => {
 
   it("escapes formulas, preserves empty attacker cells, and caps each defender at three attackers", () => {
     const response = createResponse();
+    const target201 = response.nations.find((row) => row.nationId === 201)!;
+    target201.nationName = "Target \"One\"";
+    target201.allianceName = "Enemy \"A\"";
     response.nations.push({
       ...response.nations[0]!,
       nationId: 103,
+      nationName: "Quote \"Name\"",
       cities: 15,
     });
     response.nations.push({
       ...response.nations[0]!,
       nationId: 104,
+      nationName: "Fourth",
       cities: 13,
     });
     response.assignments = [
@@ -654,16 +657,8 @@ describe("buildBlitzSheetTsv", () => {
       { declarerNationId: 104, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
       { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1 },
     ];
-    const lookup = new Map([
-      [101, { nationId: 101, nationName: "Alpha", allianceId: 1, allianceName: "A1", scoreText: "1800", inactiveText: "1h", loginChanceText: "0.61", weeklyActivityText: "0.72" }],
-      [102, { nationId: 102, nationName: "Bravo", allianceId: 1, allianceName: "A1", scoreText: "1700", inactiveText: "2h", loginChanceText: "0.58", weeklyActivityText: "0.69" }],
-      [103, { nationId: 103, nationName: "Quote \"Name\"", allianceId: 1, allianceName: "A1", scoreText: "1650", inactiveText: "3h", loginChanceText: "0.57", weeklyActivityText: "0.68" }],
-      [104, { nationId: 104, nationName: "Fourth", allianceId: 1, allianceName: "A1", scoreText: "1600", inactiveText: "4h", loginChanceText: "0.56", weeklyActivityText: "0.67" }],
-      [201, { nationId: 201, nationName: "Target \"One\"", allianceId: 2, allianceName: "Enemy \"A\"", scoreText: "1900", inactiveText: "45m", loginChanceText: "0.65", weeklyActivityText: "0.74" }],
-      [202, { nationId: 202, nationName: "Target Two", allianceId: 3, allianceName: "Enemy B", scoreText: "1500", inactiveText: "4h", loginChanceText: "0.47", weeklyActivityText: "0.51" }],
-    ]);
 
-    const rows = buildBlitzSheetTsv(response, lookup).split("\n");
+    const rows = buildBlitzSheetTsv(response).split("\n");
     const firstDefenderCells = rows[1]!.split("\t");
     const secondDefenderCells = rows[2]!.split("\t");
 

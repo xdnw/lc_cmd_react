@@ -13,7 +13,6 @@ import {
   type BlitzAssignedWar,
   type BlitzDraftEdit,
   type BlitzLegalEdge,
-  type BlitzNationLookupRow,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
   type BlitzNationReplayState,
@@ -717,9 +716,9 @@ function hyperlinkFormula(url: string, label: string): string {
 // formatDecimal / formatInactiveMinutes / formatActivityBp now come from
 // @/lib/utils so the duplicates in this file have been removed.
 
-function renderAssignmentCell(assignment: BlitzAssignedWar, lookupByNationId: Map<number, BlitzNationLookupRow>): string {
-  const lookup = lookupByNationId.get(assignment.declarerNationId);
-  const label = lookup?.nationName ?? `Nation ${assignment.declarerNationId}`;
+function renderAssignmentCell(assignment: BlitzAssignedWar, nationById: Map<number, BlitzNationRow>): string {
+  const declarer = nationById.get(assignment.declarerNationId);
+  const label = declarer?.nationName || `Nation ${assignment.declarerNationId}`;
   const base = hyperlinkFormula(nationUrl(assignment.declarerNationId), label);
   const warTypeSuffix = assignment.warTypeOrdinal === 1
     ? ""
@@ -727,7 +726,7 @@ function renderAssignmentCell(assignment: BlitzAssignedWar, lookupByNationId: Ma
   return `${base}${warTypeSuffix}`;
 }
 
-export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, lookupByNationId: Map<number, BlitzNationLookupRow>): string {
+export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
   if (!response || response.assignments.length === 0) {
     return BLITZ_SHEET_HEADER.join("\t");
   }
@@ -747,13 +746,12 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, lookupByN
     .sort(compareNationRows);
 
   const rows = defenders.map((defender) => {
-    const lookup = lookupByNationId.get(defender.nationId);
-    const allianceLabel = lookup?.allianceName ?? (defender.allianceId > 0 ? `Alliance ${defender.allianceId}` : "No Alliance");
-    const nationLabel = lookup?.nationName ?? `Nation ${defender.nationId}`;
+    const allianceLabel = defender.allianceName || (defender.allianceId > 0 ? `Alliance ${defender.allianceId}` : "No Alliance");
+    const nationLabel = defender.nationName || `Nation ${defender.nationId}`;
     const assignmentCells = [...(assignmentsByDefender.get(defender.nationId) ?? [])]
       .sort((left, right) => compareAssignments(left, right, nationById))
       .slice(0, 3)
-      .map((assignment) => renderAssignmentCell(assignment, lookupByNationId));
+      .map((assignment) => renderAssignmentCell(assignment, nationById));
 
     while (assignmentCells.length < 3) {
       assignmentCells.push("");
@@ -769,11 +767,11 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, lookupByN
       String(defender.unitsByMilitaryUnitOrdinal[2] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[3] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[7] ?? 0),
-      lookup?.scoreText ?? "",
+      formatDecimal(defender.score),
       String(defender.beigeTurns),
-      lookup?.inactiveText || formatInactiveMinutes(defender.inactiveMinutes),
-      lookup?.loginChanceText || formatActivityBp(defender.activityBp),
-      lookup?.weeklyActivityText || formatActivityBp(defender.activityBp),
+      formatInactiveMinutes(defender.inactiveMinutes),
+      formatActivityBp(defender.loginDayChangeBp),
+      formatActivityBp(defender.weeklyActivityBp),
       ...assignmentCells,
     ].join("\t");
   });
@@ -803,7 +801,6 @@ export function getLegalManualWarTargetIds(legalEdges: readonly BlitzLegalEdge[]
 export function getMatchingBlitzNationIds(
   query: string,
   nations: readonly BlitzNationRow[],
-  lookupByNationId: Map<number, BlitzNationLookupRow>,
 ): number[] {
   const tokens = query
     .split(/[,\n]/)
@@ -816,12 +813,11 @@ export function getMatchingBlitzNationIds(
 
   return nations
     .filter((nation) => {
-      const lookup = lookupByNationId.get(nation.nationId);
       const searchable = [
         String(nation.nationId),
-        lookup?.nationName ?? "",
+        nation.nationName,
         String(nation.allianceId),
-        lookup?.allianceName ?? "",
+        nation.allianceName,
       ].map((value) => value.toLowerCase());
 
       return tokens.some((token) => token === "*" || searchable.some((value) => value.includes(token)));

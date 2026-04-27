@@ -1,15 +1,10 @@
 import type * as ApiTypes from "@/lib/apitypes";
-import type { WebTable } from "@/lib/apitypes";
 import { COMMANDS } from "@/lib/commands";
-import type { PlaceholderCommandArgs, PlaceholderCommandName } from "@/lib/layouts/types";
-import { placeholder } from "@/lib/placeholders";
 import {
   formatActivityBp,
   formatDecimal as sharedFormatDecimal,
   formatInactiveMinutes,
   labelFromOrdinal as sharedLabelFromOrdinal,
-  parseCellText,
-  parsePositiveInt,
   titleCaseFromIdentifier,
 } from "@/lib/utils";
 
@@ -69,35 +64,7 @@ export type BlitzReplayConcludedWar = ApiTypes.BlitzReplayConcludedWar;
 export type BlitzReplayFrame = ApiTypes.BlitzReplayFrame;
 export type BlitzReplayDelta = ApiTypes.BlitzReplayDelta;
 export type BlitzReplayTrace = ApiTypes.BlitzReplayTrace;
-
-export type BlitzNationLookupRow = {
-  nationId: number;
-  nationName: string;
-  allianceId: number;
-  allianceName: string;
-  scoreText: string;
-  inactiveText: string;
-  loginChanceText: string;
-  weeklyActivityText: string;
-};
-
-// Build placeholder column arrays through a typed helper so command names are
-// checked against COMMANDS.placeholders.DBNation at compile time.
-const dbn = <C extends PlaceholderCommandName<"DBNation">>(
-  cmd: C,
-  args?: PlaceholderCommandArgs<"DBNation", C>,
-): string => placeholder("DBNation", cmd, args);
-
-export const BLITZ_NATION_LOOKUP_COLUMNS = [
-  dbn("getid"),
-  dbn("getname"),
-  dbn("getalliance_id"),
-  dbn("getalliancename"),
-  dbn("getscore"),
-  dbn("getactive_m"),
-  dbn("login_daychange"),
-  dbn("avg_daily_login_week"),
-] as const;
+export type BlitzOutsiderNation = ApiTypes.BlitzOutsiderNation;
 
 // ---------------------------------------------------------------------------
 // Display labels for backend enums. Source of truth is `COMMANDS.options`,
@@ -128,55 +95,3 @@ export const BLITZ_REBUY_MODE_LABELS = ["Current Buys", "Full Rebuys", "No Rebuy
 export const BLITZ_ASSIGNED_SOURCE_LABELS = ["User Pinned", "Planner"] as const;
 export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", "Auto"] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
-
-export function createBlitzNationLookupArgs(nationIds: readonly number[] | null | undefined): {
-  type: "DBNation";
-  selection_str: string;
-  columns: string[];
-} | null {
-  const uniqueIds = Array.from(new Set((nationIds ?? [])
-    .map((id) => Number(id))
-    .filter((id) => Number.isFinite(id) && id > 0)
-    .map((id) => Math.trunc(id))));
-
-  if (uniqueIds.length === 0) {
-    return null;
-  }
-
-  uniqueIds.sort((left, right) => left - right);
-  return {
-    type: "DBNation",
-    selection_str: uniqueIds.join(","),
-    columns: [...BLITZ_NATION_LOOKUP_COLUMNS],
-  };
-}
-
-export function parseBlitzNationLookupTable(table?: WebTable | null): Map<number, BlitzNationLookupRow> {
-  const rows = Array.isArray(table?.cells) ? table.cells.slice(1) : [];
-  const lookup = new Map<number, BlitzNationLookupRow>();
-
-  rows.forEach((row) => {
-    if (!Array.isArray(row)) {
-      return;
-    }
-
-    const nationId = parsePositiveInt(row[0]);
-    const allianceId = parsePositiveInt(row[2]) ?? 0;
-    if (!nationId) {
-      return;
-    }
-
-    lookup.set(nationId, {
-      nationId,
-      nationName: parseCellText(row[1]) || `Nation ${nationId}`,
-      allianceId,
-      allianceName: parseCellText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
-      scoreText: parseCellText(row[4]),
-      inactiveText: parseCellText(row[5]),
-      loginChanceText: parseCellText(row[6]),
-      weeklyActivityText: parseCellText(row[7]),
-    });
-  });
-
-  return lookup;
-}

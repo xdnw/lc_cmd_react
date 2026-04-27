@@ -32,7 +32,10 @@ Use note: stop using this file as a changelog/history dump.
   `normalizeBlitzResponseExistingWarMode` pass-through is gone).
   Changing that bootstrap toggle after tables have been built still
   invalidates the built planner state and reopens Stage 1.
-- `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
+- `Build tables` and `Run planner` both call `blitzplan`, but they do so with
+  different contracts: Stage 1 uses `runAssignment=false` to resolve the
+  structured populations/bootstrap state, while `Run planner` uses the full
+  draft request with `runAssignment=true`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
 - Planner assignments, existing-war counts, selected-row manual declarations,
@@ -57,9 +60,17 @@ Use note: stop using this file as a changelog/history dump.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
   `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
-  and reset controls. One visually distinct apply action commits filled
-  override fields. MMR is UI-only convenience that expands into exact unit and
-  buy arrays in reducer state before requests are built.
+  bulk `Clear beige` / `Clear VM` toggles, and reset controls. One visually
+  distinct apply action commits filled override fields. MMR is UI-only
+  convenience that expands into exact unit and buy arrays in reducer state
+  before requests are built.
+- Backend draft snapshots and legality now honor the same edit contract the UI
+  sends. `BlitzDraftEdit.clearBeige` / `clearVacationMode` flow through
+  `SimEndpoints.draftSnapshots`, preview row rendering, snapshot-backed
+  `buildLegalEdges`, and the planner sim. `vmTurns` is now carried through
+  `DBNationSnapshot`, `SimNationArrayStore`, and `SimNation`, and planner
+  candidate admission/execution now reject VM declarers, VM targets, and beige
+  defenders before assignment.
 - Manual declarations are checkbox-driven from selected attacker/defender rows.
   The Declare action is a dropdown button with offensive/defensive directions,
   batches accepted drafts through one reducer action, and rejects all invalid
@@ -67,11 +78,14 @@ Use note: stop using this file as a changelog/history dump.
   side selection, self/active-war pairs, duplicate or reciprocal draft pairs,
   the exact nation missing an offensive/defensive slot, planner-blocked edges
   when a legal-edge graph exists, score-range misses using the backend war
-  range constants (`0.75` to `2.5`), and either side being in vacation mode
-  (`VM:N`) or on beige. Backend legal edges now keep same-opponent
-  active/recent lockout separate from existing-war slot/display mode, so
-  `includeExistingWars=false` does not make impossible same-pair declarations
-  legal during planner runs.
+  range constants (`0.75` to `2.5`), forced-inactive overrides, either side
+  being in vacation mode (`VM:N`), and beige targets. Local manual validation
+  reconciles edit-sensitive blocked reasons from stale preview `legalEdges`
+  against the effective edited draft state, so `Force active`, `Clear beige`,
+  and `Clear VM` take effect before a planner rerun. Backend legal edges still
+  keep same-opponent active/recent lockout separate from existing-war
+  slot/display mode, so `includeExistingWars=false` does not make impossible
+  same-pair declarations legal during planner runs.
 - Compact nation tables expose only nation, cities, color (rendered with the
   shared `Color` renderer using the `{getcolor}` placeholder ordinal so beige
   turns are surfaced inside the swatch), average infra, soldier %, tank %,
@@ -83,12 +97,14 @@ Use note: stop using this file as a changelog/history dump.
   The off|def column now subtracts visible planner/manual draft slot usage from
   the mode-normalized free-slot values, and rows where the underlying nation is
   in vacation mode now display `VM:N` (where N is the remaining VM turns)
-  instead of the slot fraction. Unit percentage cells are badge-styled, edited
-  values show asterisks, missile/nuke detail chips omit uncapped unit
-  caps, and the row background renders as a full-row militarization progress bar
-  whose color smoothly interpolates red (0%, weak) through yellow to green
-  (100%, strong); the per-cell unit-% badges and the expander buy/unit chips
-  use the same red→green scale.
+  instead of the slot fraction. The off|def cell and color swatch both read the
+  effective edited nation state, so clearing VM/beige updates those visuals
+  immediately without a planner roundtrip. Unit percentage cells are
+  badge-styled, edited values show asterisks, missile/nuke detail chips omit
+  uncapped unit caps, and the row background renders as a full-row
+  militarization progress bar whose color smoothly interpolates red (0%, weak)
+  through yellow to green (100%, strong); the per-cell unit-% badges and the
+  expander buy/unit chips use the same red→green scale.
   Hovering a row dims unrelated rows and uses
   distinct left-border treatments for offensive fighting, defensive fighting,
   both fighting, both-range, offensive-range, and defensive-range rows while
@@ -157,23 +173,15 @@ Use note: stop using this file as a changelog/history dump.
   `COMMANDS.options` directly. If a given enum cannot be generated, keeping
   a small frontend constant for it is acceptable. (`@AutoRegister` is
   irrelevant — these are generated classes.) Low priority.
-- VM/Beige toggle override (set a nation to / from VM and to / from beige in
-  the bulk-override band) is not yet exposed; the off|def column now displays
-  `VM:N` for VM nations but no UI lets the user clear the VM/beige flag, and
-  the planner request has no field for it. Needs reducer-state field, planner
-  request payload, and backend wiring. Discovery (2026-04-27): `DBNationSnapshot`
-  already carries `beigeTurns` and `Builder.beigeTurns(int)` (see
-  `src/main/java/link/locutus/discord/sim/planners/DBNationSnapshot.java:431`),
-  and `SimWorld.java:680` blocks declares on beige defenders, so a `clearBeige`
-  field on `BlitzDraftEdit` only needs to call `builder.beigeTurns(0)` inside
-  `SimEndpoints.draftSnapshots`. VM however is not tracked in the snapshot at
-  all and no planner code currently reads `vm_turns` (legality-edge construction
-  in `buildLegalEdges` does not filter on it; user reports declares between VM
-  nations are still legal). Adding a working VM toggle requires: (a) plumb
-  `vmTurns` through `DBNationSnapshot`/`SimNationArrayStore`/`SimNation`,
-  (b) filter VM declarers/targets in `buildLegalEdges`, (c) honor the
-  `clearVacationMode` override there. Step (a) ripples through
-  `PlannerLocalConflict`, `PlannerReplayProjector`, and existing snapshot tests.
+- ~~VM/Beige toggle override (set a nation to / from VM and to / from beige in
+  the bulk-override band) is not yet exposed~~ Resolved: `BlitzDraftEdit`
+  now carries `clearBeige` / `clearVacationMode`, the bulk-override band
+  exposes both toggles, `vmTurns` is plumbed through
+  `DBNationSnapshot`/`SimNationArrayStore`/`SimNation`, snapshot-backed
+  `buildLegalEdges` emits the shared `ATTACKER_VM` / `DEFENDER_VM` /
+  `BEIGE_DEFENDER` blockers from effective edited state, and planner
+  candidate admission/execution also rejects those edges so VM nations never
+  re-enter assignments through a later planner path.
 - Frontend has no "let opponents counter on turn 1" toggle; `BlitzPlanRequest`
   has no corresponding flag. Needs a request field and a backend solver path
   that lets non-declared-on opponents counter when the side mode is Attackers
@@ -243,8 +251,9 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-29 + 2026-04-30 spy cleanup, 20 pass)
-- `npx tsc --noEmit -p tsconfig.json` (lookup-loop deletion, exit 0)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27 VM/beige toggle + draft-request pass, 20 pass)
+- `npx tsc --noEmit -p tsconfig.json` (2026-04-27 VM/beige toggle pass, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest --tests link.locutus.discord.sim.BlitzPlannerTest.vmNationsAreExcludedFromPlannerAssignments --tests link.locutus.discord.util.battle.BlitzValidatorTest.attackerVmUsesSharedVmCode` (2026-04-27, BUILD SUCCESSFUL)
 - `npx tsc -p tsconfig.json --noEmit` (2026-04-29, post-Stage1-blitzplan-cut, exit 0)
 - `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29, BUILD SUCCESSFUL after BlitzNationRow gained `nationName` and `allianceName`)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-29, BUILD SUCCESSFUL)

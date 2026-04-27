@@ -260,6 +260,8 @@ describe("buildBlitzPlanRequest", () => {
       policyOrdinal: "4",
       avgInfraCents: "290000",
       resetHour: "11",
+      clearBeige: true,
+      clearVacationMode: true,
       projectBitsSet: 0,
       projectBitsClear: 0,
       researchBitsSet: 0,
@@ -286,6 +288,8 @@ describe("buildBlitzPlanRequest", () => {
         policyOrdinal: 4,
         avgInfraCents: 290000,
         resetHour: 11,
+        clearBeige: true,
+        clearVacationMode: true,
       }),
     ]);
     expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[0]).toBe(12345);
@@ -496,6 +500,8 @@ describe("blitzPlannerReducer", () => {
           policyOrdinal: "",
           avgInfraCents: "",
           resetHour: "",
+          clearBeige: false,
+          clearVacationMode: false,
           projectBitsSet: 0,
           projectBitsClear: 0,
           researchBitsSet: 0,
@@ -543,7 +549,19 @@ describe("blitzPlannerReducer", () => {
       field: "avgInfraCents",
       value: "250000",
     });
-    const withCaps = blitzPlannerReducer(withInfra, {
+    const withBeigeClear = blitzPlannerReducer(withInfra, {
+      type: "set-nation-toggle-field-bulk",
+      nationIds: [101, 201],
+      field: "clearBeige",
+      value: true,
+    });
+    const withVmClear = blitzPlannerReducer(withBeigeClear, {
+      type: "set-nation-toggle-field-bulk",
+      nationIds: [101, 201],
+      field: "clearVacationMode",
+      value: true,
+    });
+    const withCaps = blitzPlannerReducer(withVmClear, {
       type: "set-selected-unit-counts-to-caps",
       nationIds: [101],
     });
@@ -562,6 +580,8 @@ describe("blitzPlannerReducer", () => {
     expect(cleared.nationEditsById[101]?.forceActive).toBe("FALSE");
     expect(withPolicy.nationEditsById[101]?.policyOrdinal).toBe("3");
     expect(cleared.nationEditsById[101]?.avgInfraCents).toBe("250000");
+    expect(withVmClear.nationEditsById[101]?.clearBeige).toBe(true);
+    expect(withVmClear.nationEditsById[201]?.clearVacationMode).toBe(true);
     expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("240000");
     expect(withInitialBuy.nationEditsById[201]?.unitsBoughtToday[2]).toBe("17");
     expect(cleared.nationEditsById[201]).toBeUndefined();

@@ -10,6 +10,11 @@ This roadmap intentionally retains specifics. Do not collapse items into vague
 direction; each item names the seam, constant, component, or contract it
 touches.
 
+User noted issues (these are where you have violated instructions):
+- [ ] nations in beige can declare, they just cant be declared on.
+- [ ] clearing beige (and possibly VM) still seems to have those be excluded from war range (at least on hover) (also clear beige just removes the turns, they still are visibly beige, instead of made e.g. grey) (note: there might be other legality issues)
+- [ ] The page is excruciatingly laggy and unuseable.
+
 ## 0. Working Principles (non-negotiable)
 
 - [ ] No bespoke blitz reimplementation of types, labels, constants,
@@ -41,17 +46,17 @@ touches.
 
 ### 1.1 VM enforcement
 
-- [ ] Declares involving a VM nation (either side) must be illegal,
+- [x] Declares involving a VM nation (either side) must be illegal,
   regardless of `includeExistingWars`. Today VM nations are still
   assignable.
-- [ ] Plumb `vmTurns` through `DBNationSnapshot` / `SimNationArrayStore` /
+- [x] Plumb `vmTurns` through `DBNationSnapshot` / `SimNationArrayStore` /
   `SimNation` (currently absent).
-- [ ] Filter VM declarers and VM targets in
+- [x] Filter VM declarers and VM targets in
   `SimEndpoints.buildLegalEdges(...)`.
-- [ ] Add `BlitzWarningCode` coverage so manual declares against VM nations
+- [x] Add `BlitzWarningCode` coverage so manual declares against VM nations
   reject with the existing `ATTACKER_VM` / `DEFENDER_VM` codes (validator
   already defines them — wire them through `legalEdges[]`).
-- [ ] Pin in `BlitzValidatorTest` and a planner-level VM-direction test.
+- [x] Pin in `BlitzValidatorTest` and a planner-level VM-direction test.
 
 ### 1.2 12-turn / active-war lockout
 
@@ -63,22 +68,22 @@ touches.
 
 ### 1.3 Beige enforcement and toggle
 
-- [ ] Beige defenders remain illegal targets (already enforced in
+- [x] Beige defenders remain illegal targets (already enforced in
   `SimWorld`); confirm the reject path surfaces `BEIGE_DEFENDER` in
   `legalEdges[]` and in manual-declare error modals.
-- [ ] Add a per-nation Beige toggle (clear beige) in the bulk-override
+- [x] Add a per-nation Beige toggle (clear beige) in the bulk-override
   band. `DBNationSnapshot` already has `Builder.beigeTurns(int)` —
   `BlitzDraftEdit.clearBeige` flips it to `0` inside
   `SimEndpoints.draftSnapshots`.
-- [ ] Color choice when forcing "not beige" is out of scope for the sim;
+- [x] Color choice when forcing "not beige" is out of scope for the sim;
   pick whichever (alliance color / prior color / gray) is simplest.
 
 ### 1.4 VM toggle override
 
-- [ ] Add a per-nation VM toggle (clear VM) in the bulk-override band.
+- [x] Add a per-nation VM toggle (clear VM) in the bulk-override band.
   Exact remaining VM turn count is irrelevant; only "in VM" vs "not in VM"
   matters.
-- [ ] Requires the VM plumbing from §1.1 plus a `clearVacationMode` field
+- [x] Requires the VM plumbing from §1.1 plus a `clearVacationMode` field
   on `BlitzDraftEdit` honored in `buildLegalEdges` and snapshot
   construction.
 
@@ -207,7 +212,7 @@ Styling rules:
   avg_infra cells when modified.
 - [ ] Off|Def column: `slotsUsed/maxSlots` semantics. 5/5 means 5 used
   out of 5; 0/5 means 0 used.
-- [ ] When the nation is in VM, show `VM:N` in the off|def cell instead
+- [x] When the nation is in VM, show `VM:N` in the off|def cell instead
   of the slot fraction.
 - [ ] Assigning wars must update the off|def column immediately, before
   any planner re-run.
@@ -480,7 +485,7 @@ user explicitly rejected.
 
 ## 6. Acceptance / Stop Conditions
 
-- [ ] Manual declares between VM nations are rejected with precise
+- [x] Manual declares between VM nations are rejected with precise
   per-pair reasons and never appear in `assignments[]`.
 - [ ] Per-side `Clear off wars` and `Clear def wars` buttons are
   enabled in the initial state and actually clear drafts.

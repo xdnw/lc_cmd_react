@@ -99,6 +99,8 @@ function passthroughEffectiveNation(row: BlitzNationRow): BlitzEffectiveNationMa
     unitCapsByMilitaryUnitOrdinal: [...row.unitCapsByMilitaryUnitOrdinal],
     unitsBoughtTodayByMilitaryUnitOrdinal: [...row.unitsBoughtTodayByMilitaryUnitOrdinal],
     avgInfraCents: row.avgInfraCents,
+    beigeTurns: row.beigeTurns,
+    vmTurns: row.vmTurns,
     policyOrdinal: row.policyOrdinal,
     projectBits: row.projectBits,
     researchBits: row.researchBits,
@@ -170,6 +172,12 @@ const BLITZ_BLOCKED_REASON_LABELS = [
   "duplicate sheet column",
 ] as const;
 
+const ATTACKER_INACTIVE_REASON_ORDINAL = BLITZ_BLOCKED_REASON_LABELS.indexOf("attacker inactive");
+const ATTACKER_VM_REASON_ORDINAL = BLITZ_BLOCKED_REASON_LABELS.indexOf("attacker in VM");
+const TARGET_INACTIVE_REASON_ORDINAL = BLITZ_BLOCKED_REASON_LABELS.indexOf("target inactive");
+const TARGET_VM_REASON_ORDINAL = BLITZ_BLOCKED_REASON_LABELS.indexOf("target in VM");
+const BEIGE_DEFENDER_REASON_ORDINAL = BLITZ_BLOCKED_REASON_LABELS.indexOf("target is beige");
+
 function hasNationEdit(nationEditsById: BlitzPlannerState["nationEditsById"], nationId: number): boolean {
   const edit = nationEditsById[nationId];
   if (!edit) {
@@ -180,12 +188,41 @@ function hasNationEdit(nationEditsById: BlitzPlannerState["nationEditsById"], na
     || edit.policyOrdinal.trim() !== ""
     || edit.avgInfraCents.trim() !== ""
     || edit.resetHour.trim() !== ""
+    || edit.clearBeige
+    || edit.clearVacationMode
     || edit.projectBitsSet !== 0
     || edit.projectBitsClear !== 0
     || edit.researchBitsSet !== 0
     || edit.researchBitsClear !== 0
     || Object.values(edit.unitCounts).some((value) => value?.trim())
     || Object.values(edit.unitsBoughtToday).some((value) => value?.trim());
+}
+
+function filterEditSensitiveBlockedReasonOrdinals(
+  ordinals: readonly number[],
+  declarerEdit: BlitzNationEditMathView | undefined,
+  targetEdit: BlitzNationEditMathView | undefined,
+  effectiveDeclarer: BlitzEffectiveNationMathView | undefined,
+  effectiveTarget: BlitzEffectiveNationMathView | undefined,
+): number[] {
+  return ordinals.filter((ordinal) => {
+    if (ordinal === ATTACKER_INACTIVE_REASON_ORDINAL) {
+      return declarerEdit?.forceActive !== "TRUE";
+    }
+    if (ordinal === TARGET_INACTIVE_REASON_ORDINAL) {
+      return targetEdit?.forceActive !== "TRUE";
+    }
+    if (ordinal === ATTACKER_VM_REASON_ORDINAL) {
+      return (effectiveDeclarer?.vmTurns ?? 0) > 0;
+    }
+    if (ordinal === TARGET_VM_REASON_ORDINAL) {
+      return (effectiveTarget?.vmTurns ?? 0) > 0;
+    }
+    if (ordinal === BEIGE_DEFENDER_REASON_ORDINAL) {
+      return (effectiveTarget?.beigeTurns ?? 0) > 0;
+    }
+    return true;
+  });
 }
 
 function formatActivityPercent(value: number): string {
@@ -511,7 +548,7 @@ function createNationTableData(options: {
     const draftSlotUse = countDraftSlotUse(options.warFacts, nation.nationId);
     const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
     const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, (defensiveSlotCap - nation.freeDefensiveSlots) + draftSlotUse.defensive));
-    const effectiveVmTurns = Math.max(0, nation.vmTurns ?? 0);
+    const effectiveVmTurns = Math.max(0, effectiveNation.vmTurns ?? 0);
     const offDefLabel = effectiveVmTurns > 0
       ? `VM:${effectiveVmTurns}`
       : `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${defensiveSlotCap}`;
@@ -539,7 +576,7 @@ function createNationTableData(options: {
       Boolean(edit && (edit.projectBitsSet || edit.projectBitsClear || edit.researchBitsSet || edit.researchBitsClear)),
       opponentLabel,
       nation.colorOrdinal,
-      Math.max(0, nation.beigeTurns ?? 0),
+      Math.max(0, effectiveNation.beigeTurns ?? 0),
     ];
   });
 }
@@ -1179,6 +1216,8 @@ export default function BlitzPlannerPage() {
   const [bulkResearch, setBulkResearch] = useState("");
   const [bulkUnitMmr, setBulkUnitMmr] = useState("");
   const [bulkInitialBuyMmr, setBulkInitialBuyMmr] = useState("");
+  const [bulkClearBeige, setBulkClearBeige] = useState(false);
+  const [bulkClearVacationMode, setBulkClearVacationMode] = useState(false);
   const [expandedNationIds, setExpandedNationIds] = useState<TableRowId[]>([]);
   const [knownActiveWars, setKnownActiveWars] = useState<BlitzExistingWar[]>([]);
   const [removedExistingWarIds, setRemovedExistingWarIds] = useState<Set<number>>(new Set());
@@ -1378,6 +1417,10 @@ export default function BlitzPlannerPage() {
   const attackerRows = useMemo(() => getSideRows(activeResponse, "attackers"), [activeResponse]);
   const defenderRows = useMemo(() => getSideRows(activeResponse, "defenders"), [activeResponse]);
   const nationRows = activeResponse?.nations ?? EMPTY_NATION_ROWS;
+  const effectiveNationById = useMemo(
+    () => new Map(nationRows.map((row) => [row.nationId, rules ? applyBlitzNationEdit(row, state.nationEditsById[row.nationId], rules) : passthroughEffectiveNation(row)])),
+    [nationRows, rules, state.nationEditsById],
+  );
   const hasTables = attackerRows.length > 0 || defenderRows.length > 0;
   const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
@@ -1454,7 +1497,13 @@ export default function BlitzPlannerPage() {
     if (bulkInitialBuyMmr.trim()) {
       dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", value: bulkInitialBuyMmr });
     }
-  }, [bulkAvgInfra, bulkInitialBuyMmr, bulkProjects, bulkResearch, bulkResetHour, bulkUnitMmr, bulkWarPolicy, rules, selectedNationIdList]);
+    if (bulkClearBeige) {
+      dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearBeige", value: true });
+    }
+    if (bulkClearVacationMode) {
+      dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearVacationMode", value: true });
+    }
+  }, [bulkAvgInfra, bulkClearBeige, bulkClearVacationMode, bulkInitialBuyMmr, bulkProjects, bulkResearch, bulkResetHour, bulkUnitMmr, bulkWarPolicy, rules, selectedNationIdList]);
   const clearSelectedOverrides = useCallback(() => {
     dispatch({ type: "clear-nation-edits", nationIds: selectedNationIdList });
   }, [selectedNationIdList]);
@@ -1495,6 +1544,12 @@ export default function BlitzPlannerPage() {
   const handleCaptureTraceChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setBooleanField("captureTrace", event.target.checked);
   }, [setBooleanField]);
+  const handleBulkClearBeigeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    setBulkClearBeige(event.target.checked);
+  }, []);
+  const handleBulkClearVacationModeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    setBulkClearVacationMode(event.target.checked);
+  }, []);
   const handleTraceFrameIndexChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setTraceFrameIndex(Number(event.target.value));
   }, []);
@@ -1638,7 +1693,7 @@ export default function BlitzPlannerPage() {
     const targetIds = direction === "offensive" ? selectedDefenders : selectedAttackers;
     const drafts: Partial<Omit<BlitzManualWarDraft, "id">>[] = [];
     const invalidMessages: string[] = [];
-    const nationById = new Map(nationRows.map((nation) => [nation.nationId, nation]));
+    const rawNationById = new Map(nationRows.map((nation) => [nation.nationId, nation]));
     const existingDraftKeys = new Set(warFacts
       .filter((fact) => fact.source !== "existing")
       .map((fact) => fact.key));
@@ -1653,25 +1708,34 @@ export default function BlitzPlannerPage() {
     declarerIds.forEach((declarerNationId) => {
       targetIds.forEach((targetNationId) => {
         const key = `${declarerNationId}:${targetNationId}`;
-        const declarer = nationById.get(declarerNationId);
-        const target = nationById.get(targetNationId);
+        const declarer = rawNationById.get(declarerNationId);
+        const target = rawNationById.get(targetNationId);
+        const declarerEdit = state.nationEditsById[declarerNationId];
+        const targetEdit = state.nationEditsById[targetNationId];
+        const effectiveDeclarer = effectiveNationById.get(declarerNationId)
+          ?? (declarer ? (rules ? applyBlitzNationEdit(declarer, declarerEdit, rules) : passthroughEffectiveNation(declarer)) : undefined);
+        const effectiveTarget = effectiveNationById.get(targetNationId)
+          ?? (target ? (rules ? applyBlitzNationEdit(target, targetEdit, rules) : passthroughEffectiveNation(target)) : undefined);
         const pairLabel = formatPairLabel(declarerNationId, targetNationId, lookupByNationId);
         const reasons: string[] = [];
 
         if (declarerNationId === targetNationId) {
           reasons.push("same nation selected on both sides");
         }
-        if (declarer && (declarer.vmTurns ?? 0) > 0) {
-          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is in vacation mode (VM:${declarer.vmTurns})`);
+        if (declarerEdit?.forceActive === "FALSE") {
+          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is forced inactive`);
         }
-        if (target && (target.vmTurns ?? 0) > 0) {
-          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is in vacation mode (VM:${target.vmTurns})`);
+        if (targetEdit?.forceActive === "FALSE") {
+          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is forced inactive`);
         }
-        if (declarer && (declarer.beigeTurns ?? 0) > 0) {
-          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is on beige (${declarer.beigeTurns}t)`);
+        if ((effectiveDeclarer?.vmTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} is in vacation mode (VM:${effectiveDeclarer?.vmTurns ?? 0})`);
         }
-        if (target && (target.beigeTurns ?? 0) > 0) {
-          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is on beige (${target.beigeTurns}t)`);
+        if ((effectiveTarget?.vmTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is in vacation mode (VM:${effectiveTarget?.vmTurns ?? 0})`);
+        }
+        if ((effectiveTarget?.beigeTurns ?? 0) > 0) {
+          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} is on beige (${effectiveTarget?.beigeTurns ?? 0}t)`);
         }
         if (activeWarPairKeys.has(key)) {
           reasons.push("active war already exists");
@@ -1688,7 +1752,13 @@ export default function BlitzPlannerPage() {
           if (!edge) {
             reasons.push("not allowed by current side mode");
           } else if (!edge.legal) {
-            reasons.push(...formatBlockedReasonOrdinals(edge.blockedReasonOrdinals));
+            reasons.push(...formatBlockedReasonOrdinals(filterEditSensitiveBlockedReasonOrdinals(
+              edge.blockedReasonOrdinals,
+              declarerEdit,
+              targetEdit,
+              effectiveDeclarer,
+              effectiveTarget,
+            )));
           }
         } else if (rules && !isInWarRange(declarer, target, rules)) {
           if (declarer && target && declarer.score > 0 && target.score > 0) {
@@ -1728,7 +1798,7 @@ export default function BlitzPlannerPage() {
     }
 
     addManualWars(drafts);
-  }, [activePairConflictWars, addManualWars, editLockedByTrace, legalEdgeByKey, lookupByNationId, nationRows, rules, selectedAttackers, selectedDefenders, showDialog, warFacts]);
+  }, [activePairConflictWars, addManualWars, editLockedByTrace, effectiveNationById, legalEdgeByKey, lookupByNationId, nationRows, rules, selectedAttackers, selectedDefenders, showDialog, state.nationEditsById, warFacts]);
   const handleDeclareMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const direction = event.currentTarget.dataset.direction === "defensive" ? "defensive" : "offensive";
     declareSelectedManualWars(direction);
@@ -1832,6 +1902,19 @@ export default function BlitzPlannerPage() {
 
                   <FieldShell label="Set Buys Used MMR">
                     <ArgInput argName="buy-mmr" breakdown={mmrDoubleBreakdown} initialValue={bulkInitialBuyMmr} setOutputValue={setBulkInitialBuyMmrValue} displayMode="focus-pane" />
+                  </FieldShell>
+
+                  <FieldShell label="State">
+                    <div className="flex flex-wrap gap-2">
+                      <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
+                        <Input type="checkbox" checked={bulkClearBeige} onChange={handleBulkClearBeigeChange} />
+                        Clear beige
+                      </label>
+                      <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
+                        <Input type="checkbox" checked={bulkClearVacationMode} onChange={handleBulkClearVacationModeChange} />
+                        Clear VM
+                      </label>
+                    </div>
                   </FieldShell>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">

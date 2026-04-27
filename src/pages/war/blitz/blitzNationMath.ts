@@ -35,6 +35,8 @@ export type BlitzNationRowMathView = {
   unitCapsByMilitaryUnitOrdinal: readonly number[];
   unitsBoughtTodayByMilitaryUnitOrdinal: readonly number[];
   avgInfraCents: number;
+  beigeTurns: number;
+  vmTurns: number;
   policyOrdinal: number;
   projectBits: number;
   researchBits: number;
@@ -46,6 +48,8 @@ export type BlitzNationEditMathView = {
   policyOrdinal: string;
   avgInfraCents: string;
   resetHour: string;
+  clearBeige: boolean;
+  clearVacationMode: boolean;
   projectBitsSet: number;
   projectBitsClear: number;
   researchBitsSet: number;
@@ -59,6 +63,8 @@ export type BlitzEffectiveNationMathView = {
   unitCapsByMilitaryUnitOrdinal: number[];
   unitsBoughtTodayByMilitaryUnitOrdinal: number[];
   avgInfraCents: number;
+  beigeTurns: number;
+  vmTurns: number;
   policyOrdinal: number;
   projectBits: number;
   researchBits: number;
@@ -357,6 +363,8 @@ export function applyBlitzNationEdit(
     unitCapsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsBoughtTodayByMilitaryUnitOrdinal, edit?.unitsBoughtToday),
     avgInfraCents: parseNonNegativeInt(edit?.avgInfraCents) ?? nation.avgInfraCents,
+    beigeTurns: edit?.clearBeige ? 0 : nation.beigeTurns,
+    vmTurns: edit?.clearVacationMode ? 0 : nation.vmTurns,
     policyOrdinal: parseNonNegativeInt(edit?.policyOrdinal) ?? nation.policyOrdinal,
     projectBits,
     researchBits,

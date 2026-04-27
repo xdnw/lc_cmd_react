@@ -55,6 +55,8 @@ export type BlitzNationEditDraft = {
   policyOrdinal: string;
   avgInfraCents: string;
   resetHour: string;
+  clearBeige: boolean;
+  clearVacationMode: boolean;
   projectBitsSet: number;
   projectBitsClear: number;
   researchBitsSet: number;
@@ -109,6 +111,7 @@ export type BlitzPlannerAction =
   | { type: "clear-manual-wars-by-declarers"; nationIds: readonly number[] }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
+  | { type: "set-nation-toggle-field-bulk"; nationIds: readonly number[]; field: "clearBeige" | "clearVacationMode"; value: boolean }
   | { type: "replace-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBits" | "researchBits"; value: number }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-unit-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
@@ -150,6 +153,8 @@ function createEmptyNationEdit(nationId: number): BlitzNationEditDraft {
     policyOrdinal: "",
     avgInfraCents: "",
     resetHour: "",
+    clearBeige: false,
+    clearVacationMode: false,
     projectBitsSet: 0,
     projectBitsClear: 0,
     researchBitsSet: 0,
@@ -391,6 +396,20 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         nationEditsById: nextEdits,
       };
     }
+    case "set-nation-toggle-field-bulk": {
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        nextEdits[nationId] = {
+          ...(nextEdits[nationId] ?? createEmptyNationEdit(nationId)),
+          [action.field]: action.value,
+        };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
     case "replace-nation-bit-field-bulk": {
       if (action.nationIds.length === 0) {
         return state;
@@ -607,12 +626,16 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
   const forceActive = edit.forceActive === "AUTO"
     ? null
     : edit.forceActive === "TRUE";
+  const clearBeige = edit.clearBeige ? true : null;
+  const clearVacationMode = edit.clearVacationMode ? true : null;
   const unitCountsByMilitaryUnitOrdinal = baseRow ? mergeOrdinalArray(baseRow.unitsByMilitaryUnitOrdinal, edit.unitCounts) : null;
   const unitsBoughtTodayByMilitaryUnitOrdinal = baseRow ? mergeOrdinalArray(baseRow.unitsBoughtTodayByMilitaryUnitOrdinal, edit.unitsBoughtToday) : null;
   const hasMeaningfulChange = forceActive != null
     || policyOrdinal != null
     || avgInfraCents != null
     || resetHour != null
+    || clearBeige != null
+    || clearVacationMode != null
     || edit.projectBitsSet !== 0
     || edit.projectBitsClear !== 0
     || edit.researchBitsSet !== 0
@@ -631,6 +654,8 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
     avgInfraCents,
     unitCountsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal,
+    clearBeige,
+    clearVacationMode,
     projectBitsSet: edit.projectBitsSet,
     projectBitsClear: edit.projectBitsClear,
     researchBitsSet: edit.researchBitsSet,

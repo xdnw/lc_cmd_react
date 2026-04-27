@@ -28,6 +28,8 @@ export type BlitzDraftEdit = Omit<
   | "policyOrdinal"
   | "avgInfraCents"
   | "resetHour"
+  | "clearBeige"
+  | "clearVacationMode"
   | "unitCountsByMilitaryUnitOrdinal"
   | "unitsBoughtTodayByMilitaryUnitOrdinal"
 > & {
@@ -35,6 +37,8 @@ export type BlitzDraftEdit = Omit<
   policyOrdinal: number | null;
   avgInfraCents: number | null;
   resetHour: number | null;
+  clearBeige: boolean | null;
+  clearVacationMode: boolean | null;
   unitCountsByMilitaryUnitOrdinal: number[] | null;
   unitsBoughtTodayByMilitaryUnitOrdinal: number[] | null;
 };

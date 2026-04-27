@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-27 18:57:36.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-27 20:13:17.
 
 export interface WebError {
     error: string;
@@ -371,6 +371,8 @@ export interface BlitzDraftEdit {
     researchBitsSet: number;
     researchBitsClear: number;
     resetHour: number;
+    clearBeige: boolean;
+    clearVacationMode: boolean;
 }
 
 export interface BlitzExistingWar {

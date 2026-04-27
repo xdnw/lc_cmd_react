@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Color from "@/components/renderer/Color";
-import { BLITZPLAN, TABLE, WARSINVOLVING } from "@/lib/endpoints";
+import { BLITZPLAN, TABLE } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions } from "@/lib/queries";
 import {
@@ -49,19 +49,15 @@ import {
   BLITZ_SIDE_MODE_LABELS,
   MILITARY_UNIT_LABELS,
   WAR_POLICY_LABELS,
-  createBlitzExistingWarsInvolvingArgs,
-  createBlitzInitialNationTableArgs,
-  createBlitzInitialTableResponse,
   createBlitzNationLookupArgs,
   labelFromOrdinal,
-  parseBlitzExistingWarsTable,
-  parseBlitzInitialNationTable,
   parseBlitzNationLookupTable,
   type BlitzAssignedWar,
   type BlitzExistingWar,
   type BlitzNationLookupRow,
   type BlitzNationReplayState,
   type BlitzNationRow,
+  type BlitzPlanRequest,
   type BlitzPlanResponse,
   type BlitzWarReplayState,
   type BlitzWarning,
@@ -1076,33 +1072,6 @@ function parseNationIdTable(table: { cells?: unknown[][] } | null | undefined): 
   });
 }
 
-function mergeLookupMaps(...maps: readonly Map<number, BlitzNationLookupRow>[]): Map<number, BlitzNationLookupRow> {
-  const merged = new Map<number, BlitzNationLookupRow>();
-  maps.forEach((map) => {
-    map.forEach((value, key) => {
-      merged.set(key, value);
-    });
-  });
-  return merged;
-}
-
-function findNationOverlap(left: readonly BlitzNationRow[], right: readonly BlitzNationRow[]): number[] {
-  const rightIds = new Set(right.map((nation) => nation.nationId));
-  return Array.from(new Set(left
-    .map((nation) => nation.nationId)
-    .filter((nationId) => rightIds.has(nationId))))
-    .sort((a, b) => a - b);
-}
-
-function formatOverlapError(overlapIds: readonly number[], lookupByNationId: Map<number, BlitzNationLookupRow>): string {
-  const sample = overlapIds
-    .slice(0, 12)
-    .map((nationId) => formatNationLabel(nationId, lookupByNationId))
-    .join(", ");
-  const suffix = overlapIds.length > 12 ? ` and ${overlapIds.length - 12} more` : "";
-  return `Attacker and defender populations cannot overlap. Remove: ${sample}${suffix}`;
-}
-
 function parseHorizonTurns(value: string): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
@@ -1357,42 +1326,28 @@ export default function BlitzPlannerPage() {
     setRequestStatus("loading-tables");
     setRequestError(null);
     try {
-      const [attackerResult, defenderResult, warsResult] = await Promise.all([
-        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(attackersSelection), undefined, 30, 10)),
-        queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, createBlitzInitialNationTableArgs(defendersSelection), undefined, 30, 10)),
-        state.includeExistingWars
-          ? queryClient.fetchQuery(bulkQueryOptions(WARSINVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10))
-          : queryClient.fetchQuery(bulkQueryOptions(WARSINVOLVING.endpoint, createBlitzExistingWarsInvolvingArgs(attackersSelection, defendersSelection), undefined, 30, 10)).catch(() => null),
-      ]);
-      const attackers = parseBlitzInitialNationTable(attackerResult.data);
-      const defenders = parseBlitzInitialNationTable(defenderResult.data);
-      const lookup = mergeLookupMaps(attackers.lookupByNationId, defenders.lookupByNationId);
-      const overlapIds = findNationOverlap(attackers.rows, defenders.rows);
-
-      if (attackers.rows.length === 0) {
-        throw new Error("Attacker selection returned no nations.");
-      }
-      if (defenders.rows.length === 0) {
-        throw new Error("Defender selection returned no nations.");
-      }
-      if (overlapIds.length > 0) {
-        throw new Error(formatOverlapError(overlapIds, lookup));
-      }
-
-      const loadedActiveWars = parseBlitzExistingWarsTable(warsResult?.data);
-      const existingWars = state.includeExistingWars ? loadedActiveWars : [];
-      const response = createBlitzInitialTableResponse({
-        attackerRows: attackers.rows,
-        defenderRows: defenders.rows,
-        existingWars,
-        includeExistingWars: state.includeExistingWars,
+      const initialRequest: BlitzPlanRequest = {
+        attackers: attackersSelection.trim() || "*",
+        defenders: defendersSelection.trim() || "*",
+        edits: [],
+        plannedWars: [],
+        sideModeOrdinal: state.sideModeOrdinal,
+        rebuyModeOrdinal: state.rebuyModeOrdinal,
         horizonTurns: parseHorizonTurns(state.horizonTurns),
-      });
+        includeExistingWars: state.includeExistingWars,
+        assume5553Buildings: state.assume5553Buildings,
+        stochasticSeed: 1,
+        currentTurnOverride: null,
+        excludedWarIds: [],
+        runAssignment: false,
+        captureTrace: false,
+      };
+      const result = await queryClient.fetchQuery(bulkQueryOptions(BLITZPLAN.endpoint, { request: JSON.stringify(initialRequest) }, undefined, 30, 10));
+      if (!result.data) {
+        throw new Error("Initial planner response was empty");
+      }
 
-      setLookupByNationId(lookup);
-      setLookupStatus("ready");
-      setLookupError(null);
-      setKnownActiveWars(loadedActiveWars);
+      setKnownActiveWars(result.data.existingWars);
       setTraceFrameIndex(0);
       setExpandedNationIds([]);
       setRemovedExistingWarIds(new Set());
@@ -1401,14 +1356,14 @@ export default function BlitzPlannerPage() {
       dispatch({
         type: "apply-response",
         mode: "preview",
-        response,
+        response: result.data,
       });
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : String(error));
     } finally {
       setRequestStatus("idle");
     }
-  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, syncRouteSearchParams]);
+  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.rebuyModeOrdinal, state.sideModeOrdinal, syncRouteSearchParams]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);

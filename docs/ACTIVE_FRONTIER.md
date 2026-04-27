@@ -16,20 +16,22 @@ Use note: stop using this file as a changelog/history dump.
   such as selector blur, `Build tables`, and bootstrap-toggle changes, so query
   state stays after `/war/blitz` without effect-driven router churn during input.
   Building tables collapses that section, but it remains user-expandable.
-- `Build tables` now resolves attacker and defender populations through the
-  shared `table` endpoint and active-war context through the shared
-  `warsInvolving` webtable endpoint for all selected nations. It rejects
-  attacker/defender overlap before populating either table. Once tables exist,
+- `Build tables` now resolves attacker and defender populations and active-war
+  context through one structured `/blitzplan` call with `runAssignment=false`.
+  Stage 1 no longer hits `/pnw/table` (DBNation cell scrape) or `/warsInvolving`
+  during bootstrap. The frontend therefore no longer redecodes
+  `getprojectbitmask` / `getresearchbits` from cell positions, no longer maps
+  `WarPolicy` / `WarStatus` / `WarType` / `NationColor` cell text back to
+  ordinals, and no longer derives `unitsBoughtToday` from
+  `getunitcap - getremainingunitbuy`. `BlitzNationRow` now carries
+  `nationName` and `allianceName` populated server-side. Once tables exist,
   planner requests use those exact resolved attacker/defender nation ids rather
   than re-resolving the original selector expressions. When `Include existing
-  wars` is unchecked, every accepted response clears existing-war facts and
-  resets free slots to max offensive / 3 defensive instead of inheriting live war
-  usage from either the DBNation table or a planner run response; planner runs
-  also force free offensive and defensive slot overrides in the backend while
-  still using active/recent pair facts to reject same-opponent declarations.
-  Changing that bootstrap toggle after tables have been built now invalidates
-  the built planner state and reopens Stage 1 so the next table build cannot
-  silently keep rendering rows from the wrong existing-war mode.
+  wars` is unchecked, the backend planner already clears existing-war facts
+  and resets free slots to max offensive / 3 defensive (the client-side
+  `normalizeBlitzResponseExistingWarMode` pass-through is gone).
+  Changing that bootstrap toggle after tables have been built still
+  invalidates the built planner state and reopens Stage 1.
 - `blitzplan` is not called by Stage 1. It is only called by `Run planner`.
 - Attackers and Defenders are the only primary result surfaces and render
   side-by-side as `InMemoryDataTable` instances.
@@ -124,6 +126,38 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Remaining Acceptance Gaps
 
+- Frontend still owns a redundant nation-name/alliance-name lookup loop
+  (`lookupByNationId` `useEffect` in `src/pages/war/blitz/index.tsx` plus
+  `parseBlitzNationLookupTable`, `createBlitzNationLookupArgs`, the
+  `BlitzNationLookupRow` type, and `BLITZ_NATION_LOOKUP_COLUMNS` in
+  `blitzApi.ts`). Now that `BlitzNationRow` carries `nationName` and
+  `allianceName` (and already had `score` / `inactiveMinutes` / `activityBp`),
+  this side channel is pure duplication. Acceptance: delete the loop and the
+  five exports, and source all four labels from the planner response.
+- `src/pages/war/blitz/blitzNationMath.ts` is a frontend reimplementation of
+  P&W cap math, daily-buy math, MMR-to-explicit-counts conversion, and
+  project/research bit decoding/encoding. Acceptance: delete the file,
+  replacing every callsite (`applyBlitzNationEdit`, `dailyBuyCapForMmr`,
+  `decodeProjectBits`, `formatResearchBits`, `parseProjectBitsInput`,
+  `parseResearchBitsInput`, `MILITARY_PROJECT_NAMES`, `WAR_RANGE_MIN`,
+  `WAR_RANGE_MAX`, `BlitzEffectiveNationMathView`, `BlitzNationEditMathView`,
+  `BlitzNationRowMathView`, `diffBits`, `mmrOverridesForNation`) with an
+  on-edit `/blitzplan` round-trip whose response carries the post-edit
+  effective values. The latency tradeoff was accepted by the user. This will
+  also retire the `applyBlitzNationEdit` reducer-time recompute in
+  `blitzState.ts`.
+- The frontend still hand-builds enum label arrays from
+  `COMMANDS.options[...]` for `BlitzSideMode`, `BlitzRebuyMode`,
+  `BlitzAssignedWarSource`, `Turn1DeclarePolicy`, and
+  `PlannerDiagnostic.Reason` (see `BLITZ_SIDE_MODE_LABELS`,
+  `BLITZ_REBUY_MODE_LABELS`, `BLITZ_ASSIGNED_SOURCE_LABELS`,
+  `ACTIVE_OVERRIDE_OPTION_LABELS`, `EDITABLE_MILITARY_UNIT_ORDINALS` in
+  `blitzApi.ts`). These work today only because each enum is reachable
+  through some placeholder/argument binding. Acceptance: backend
+  `@AutoRegister` (or equivalent) those enums so the registry surfaces them
+  unconditionally, then delete the per-page label arrays and read from
+  `COMMANDS.options` directly at the call sites. (No game-mechanics work; a
+  pure binding-discovery fix.)
 - VM/Beige toggle override (set a nation to / from VM and to / from beige in
   the bulk-override band) is not yet exposed; the off|def column now displays
   `VM:N` for VM nations but no UI lets the user clear the VM/beige flag, and
@@ -210,14 +244,30 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
-- `npx tsc -p tsconfig.json --noEmit` (2026-04-28, post-shadow-type-dedup, exit 0)
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28, 26 pass, post-shadow-type-dedup)
-- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28, BUILD SUCCESSFUL after BlitzNationRow gained `score` and `colorOrdinal`)
-- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-28, BUILD SUCCESSFUL)
+- `npx tsc -p tsconfig.json --noEmit` (2026-04-29, post-Stage1-blitzplan-cut, exit 0)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-29, 20 pass, post-Stage1-blitzplan-cut)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29, BUILD SUCCESSFUL after BlitzNationRow gained `nationName` and `allianceName`)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-29, BUILD SUCCESSFUL)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
 
 ## Recent Structural Dedup
 
+- Stage 1 `Build tables` now bootstraps via a single `/blitzplan` call with
+  `runAssignment=false` / `captureTrace=false`. The backend planner runs the
+  populate/normalize prefix and returns a `BlitzPlanResponse` with empty
+  `assignments`/`legalEdges`/`diagnostics`. The two old webtable side
+  channels (`/pnw/table` DBNation cell scrape with 41-column ordinal
+  contract, and `/warsInvolving` 6-column war scrape) and their parsers
+  (`parseBlitzInitialNationTable`, `parseBlitzExistingWarsTable`,
+  `BLITZ_INITIAL_NATION_COLUMNS`, `BLITZ_EXISTING_WAR_COLUMNS`,
+  `createBlitzInitialTableResponse`, `createBlitzInitialNationTableArgs`,
+  `createBlitzExistingWarsInvolvingArgs`, plus `mergeLookupMaps` /
+  `findNationOverlap` / `formatOverlapError` and the
+  `normalizeBlitzResponseExistingWarMode` reducer-side normalization) are
+  deleted. Backend `BlitzNationRow` gained `nationName` and `allianceName`
+  so the structured response carries display strings without a parallel
+  lookup, and overlap rejection is now backend-only
+  (`IllegalArgumentException("Nations cannot be on both blitz sides ...")`).
 - Backend `BlitzNationRow` record gained `double score` and `int colorOrdinal`
   populated from `DBNation.getScore()` / `getColor().ordinal()` in the only
   construction site (`SimEndpoints.nationRow()`). Frontend planner-response

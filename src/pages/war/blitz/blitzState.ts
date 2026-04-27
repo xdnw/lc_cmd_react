@@ -10,7 +10,6 @@ import {
 import {
   EDITABLE_MILITARY_UNIT_ORDINALS,
   WAR_TYPE_LABELS,
-  normalizeBlitzResponseExistingWarMode,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
   type BlitzLegalEdge,
@@ -287,7 +286,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         activeResultMode: "preview",
       };
     case "apply-response": {
-      const normalizedResponse = normalizeBlitzResponseExistingWarMode(action.response, state.includeExistingWars);
+      const normalizedResponse = action.response;
       if (action.mode === "preview") {
         return {
           ...state,

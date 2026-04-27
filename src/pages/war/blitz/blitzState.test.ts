@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  BLITZ_INITIAL_NATION_COLUMNS,
   BLITZ_NATION_LOOKUP_COLUMNS,
-  createBlitzExistingWarsInvolvingArgs,
-  createBlitzInitialTableResponse,
-  parseBlitzExistingWarsTable,
-  parseBlitzInitialNationTable,
   type BlitzPlanResponse,
 } from "./blitzApi";
 import {
@@ -32,7 +27,9 @@ function createResponse(): BlitzPlanResponse {
     nations: [
       {
         nationId: 101,
+        nationName: "Alpha",
         allianceId: 1,
+        allianceName: "A1",
         score: 2000,
         cities: 16,
         unitsByMilitaryUnitOrdinal: [10000, 1000, 200, 20, 0, 3, 1, 10, 0],
@@ -56,7 +53,9 @@ function createResponse(): BlitzPlanResponse {
       },
       {
         nationId: 102,
+        nationName: "Bravo",
         allianceId: 1,
+        allianceName: "A1",
         score: 1900,
         cities: 14,
         unitsByMilitaryUnitOrdinal: [9500, 900, 190, 18, 0, 2, 1, 8, 0],
@@ -80,7 +79,9 @@ function createResponse(): BlitzPlanResponse {
       },
       {
         nationId: 201,
+        nationName: "Charlie",
         allianceId: 2,
+        allianceName: "A2",
         score: 2100,
         cities: 18,
         unitsByMilitaryUnitOrdinal: [11000, 1200, 220, 22, 0, 2, 1, 12, 0],
@@ -104,7 +105,9 @@ function createResponse(): BlitzPlanResponse {
       },
       {
         nationId: 202,
+        nationName: "Delta",
         allianceId: 3,
+        allianceName: "A3",
         score: 1500,
         cities: 12,
         unitsByMilitaryUnitOrdinal: [9000, 850, 180, 17, 0, 1, 0, 7, 0],
@@ -284,170 +287,6 @@ describe("buildBlitzPlanRequest", () => {
   });
 });
 
-describe("initial webtable parsing", () => {
-  it("requests real score and activity placeholders for Stage 1 and lookup rows", () => {
-    expect(BLITZ_NATION_LOOKUP_COLUMNS).toEqual([
-      "{getid}",
-      "{getname}",
-      "{getalliance_id}",
-      "{getalliancename}",
-      "{getscore}",
-      "{getactive_m}",
-      "{login_daychange}",
-      "{avg_daily_login_week}",
-    ]);
-
-    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(0, 7)).toEqual([
-      "{getid}",
-      "{getname}",
-      "{getalliance_id}",
-      "{getalliancename}",
-      "{getscore}",
-      "{getcities}",
-      "{getavg_infra}",
-    ]);
-    expect(BLITZ_INITIAL_NATION_COLUMNS.slice(-4)).toEqual([
-      "{getactive_m}",
-      "{login_daychange}",
-      "{avg_daily_login_week}",
-      "{getcolor}",
-    ]);
-  });
-
-  it("builds blitz nation rows and lookup labels from DBNation table output", () => {
-    const table = {
-      cells: [
-        ["id", "name"],
-        [
-          101, "Alpha", 1, "A1", { value: "Score: 1,800" }, 16, 2850,
-          10000, 1000, 200, 20, 3, 1, 10,
-          2, 0, 90, 5, 1, 5, 0, "Blitzkrieg", 7, 11,
-          12000, 1200, 250, 25, 60, 5, 2,
-          100, 10, 5, 1, 0, 0, 0,
-          "1h", "0.61", "0.72", "GREEN",
-        ],
-      ],
-    };
-
-    const parsed = parseBlitzInitialNationTable(table);
-
-    expect(parsed.lookupByNationId.get(101)?.nationName).toBe("Alpha");
-    expect(parsed.rows[0]).toEqual(expect.objectContaining({
-      nationId: 101,
-      allianceId: 1,
-      cities: 16,
-      avgInfraCents: 285000,
-      freeOffensiveSlots: 4,
-      freeDefensiveSlots: 3,
-      maxOffensiveSlots: 5,
-      policyOrdinal: 2,
-      projectBits: 7,
-      researchBits: 11,
-      score: 1800,
-      activityBp: 7200,
-      activeOrdinal: 2,
-      resetHourUtc: 10,
-      resetHourUtcFallback: false,
-      colorOrdinal: 6,
-    }));
-    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[2]).toBe(200);
-    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[5]).toBe(3);
-    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[6]).toBe(1);
-    expect(parsed.rows[0]?.unitsByMilitaryUnitOrdinal[7]).toBe(10);
-    expect(parsed.rows[0]?.unitCapsByMilitaryUnitOrdinal[7]).toBe(60);
-    expect(parsed.rows[0]?.unitsBoughtTodayByMilitaryUnitOrdinal[0]).toBe(101900);
-  });
-
-  it("builds existing wars from the active-wars table output", () => {
-    const table = {
-      cells: [
-        ["id", "att", "def"],
-        [501, 101, 201, "Ordinary", "Active", 54],
-      ],
-    };
-
-    expect(parseBlitzExistingWarsTable(table)).toEqual([{
-      warId: 501,
-      attackerNationId: 101,
-      defenderNationId: 201,
-      warTypeOrdinal: 1,
-      warStatusOrdinal: 0,
-      attackerMap: 0,
-      defenderMap: 0,
-      attackerResistance: 100,
-      defenderResistance: 100,
-      turnsLeft: 54,
-    }]);
-  });
-
-  it("creates the initial table response without planner preview fields", () => {
-    const base = createResponse();
-    const response = createBlitzInitialTableResponse({
-      attackerRows: [base.nations[0]!, base.nations[0]!, base.nations[1]!],
-      defenderRows: [base.nations[2]!],
-      existingWars: [{
-        warId: 501,
-        attackerNationId: 101,
-        defenderNationId: 201,
-        warTypeOrdinal: 1,
-        warStatusOrdinal: 0,
-        attackerMap: 0,
-        defenderMap: 0,
-        attackerResistance: 100,
-        defenderResistance: 100,
-        turnsLeft: 54,
-      }],
-      horizonTurns: 6,
-    });
-
-    expect(response.attackerNationIds).toEqual([101, 102]);
-    expect(response.defenderNationIds).toEqual([201]);
-    expect(response.nations.map((nation) => nation.nationId)).toEqual([101, 102, 201]);
-    expect(response.existingWars).toHaveLength(1);
-    expect(response.legalEdges).toEqual([]);
-    expect(response.assignments).toEqual([]);
-    expect(response.objective).toBeNull();
-  });
-
-  it("resets live slot usage when existing wars are excluded from the initial response", () => {
-    const base = createResponse();
-    const response = createBlitzInitialTableResponse({
-      attackerRows: [{ ...base.nations[0]!, freeOffensiveSlots: 1, freeDefensiveSlots: 0, maxOffensiveSlots: 6 }],
-      defenderRows: [{ ...base.nations[2]!, freeOffensiveSlots: 0, freeDefensiveSlots: 1, maxOffensiveSlots: 5 }],
-      existingWars: [{
-        warId: 501,
-        attackerNationId: 101,
-        defenderNationId: 999,
-        warTypeOrdinal: 1,
-        warStatusOrdinal: 0,
-        attackerMap: 0,
-        defenderMap: 0,
-        attackerResistance: 100,
-        defenderResistance: 100,
-        turnsLeft: 54,
-      }],
-      includeExistingWars: false,
-      horizonTurns: 6,
-    });
-
-    expect(response.existingWars).toEqual([]);
-    expect(response.nations.find((nation) => nation.nationId === 101)).toEqual(expect.objectContaining({
-      freeOffensiveSlots: 6,
-      freeDefensiveSlots: 3,
-    }));
-    expect(response.nations.find((nation) => nation.nationId === 201)).toEqual(expect.objectContaining({
-      freeOffensiveSlots: 5,
-      freeDefensiveSlots: 3,
-    }));
-  });
-
-  it("builds active-war lookup args for all selected nations, not only side-to-side wars", () => {
-    expect(createBlitzExistingWarsInvolvingArgs("aa:1,aa:2", "~enemies")).toEqual({
-      nations: "(aa:1,aa:2),(~enemies)",
-      columns: ["{getwarid}", "{getattacker_id}", "{getdefender_id}", "{getwartype}", "{getstatus}", "{getturnsleft}"],
-    });
-  });
-});
 
 describe("blitz planner search params", () => {
   it("uses shared string-record helpers for attackers and defenders", () => {
@@ -494,26 +333,15 @@ describe("blitzPlannerReducer", () => {
     expect(cleared.nationEditsById[101]).toBeUndefined();
   });
 
-  it("normalizes run response slots when existing wars are excluded", () => {
+  it("passes through run response slot data without re-normalizing — backend honors includeExistingWars", () => {
     const response = createResponse();
     response.nations[0] = {
       ...response.nations[0]!,
-      freeOffensiveSlots: 0,
-      freeDefensiveSlots: 0,
+      freeOffensiveSlots: 6,
+      freeDefensiveSlots: 3,
       maxOffensiveSlots: 6,
     };
-    response.existingWars = [{
-      warId: 501,
-      attackerNationId: 101,
-      defenderNationId: 999,
-      warTypeOrdinal: 1,
-      warStatusOrdinal: 0,
-      attackerMap: 0,
-      defenderMap: 0,
-      attackerResistance: 100,
-      defenderResistance: 100,
-      turnsLeft: 54,
-    }];
+    response.existingWars = [];
 
     const state = blitzPlannerReducer({
       ...createInitialBlitzPlannerState(),

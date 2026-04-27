@@ -1,10 +1,87 @@
-import { ReactNode, Suspense, useCallback, useMemo } from "react";
+import { ReactNode, Suspense, useCallback, useEffect, useId, useMemo } from "react";
 import { ApiEndpoint, CommonEndpoint, QueryResult } from "../../lib/BulkQuery";
 import { ErrorBoundary } from "react-error-boundary";
 import { useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import Loading from "../ui/loading";
 import { Button } from "../ui/button";
 import { suspenseQueryOptions, BackendError } from "@/lib/queries";
+
+
+type EndpointWrapperChildArgs<T> = {
+  data: NonNullable<QueryResult<T>["data"]>;
+  reload: () => void;
+  isRefetching: boolean;
+} & Omit<QueryResult<T>, "data">;
+
+type EndpointSuccessRegistryEntry = {
+  mounts: number;
+  lastToken: string | null;
+};
+
+// Keep the last delivered success token alive across StrictMode's mount-cleanup-mount cycle,
+// then drop it once the instance is actually gone.
+const endpointSuccessRegistry = new Map<string, EndpointSuccessRegistryEntry>();
+
+function getEndpointSuccessRegistryEntry(effectId: string): EndpointSuccessRegistryEntry {
+  const existingEntry = endpointSuccessRegistry.get(effectId);
+  if (existingEntry) {
+    return existingEntry;
+  }
+
+  const nextEntry: EndpointSuccessRegistryEntry = {
+    mounts: 0,
+    lastToken: null,
+  };
+  endpointSuccessRegistry.set(effectId, nextEntry);
+  return nextEntry;
+}
+
+function EndpointWrapperSuccessBoundary<T>({
+  childArgs,
+  children,
+  handle_success,
+  successToken,
+}: {
+  childArgs: EndpointWrapperChildArgs<T>;
+  children: (args: EndpointWrapperChildArgs<T>) => ReactNode;
+  handle_success?: (args: EndpointWrapperChildArgs<T>) => void;
+  successToken: string;
+}) {
+  const effectId = useId();
+
+  useEffect(() => {
+    const entry = getEndpointSuccessRegistryEntry(effectId);
+    entry.mounts += 1;
+
+    return () => {
+      const cleanupEntry = getEndpointSuccessRegistryEntry(effectId);
+      cleanupEntry.mounts -= 1;
+
+      queueMicrotask(() => {
+        const currentEntry = endpointSuccessRegistry.get(effectId);
+        if (currentEntry && currentEntry.mounts <= 0) {
+          endpointSuccessRegistry.delete(effectId);
+        }
+      });
+    };
+  }, [effectId]);
+
+  useEffect(() => {
+    if (!handle_success) {
+      return;
+    }
+
+    const entry = getEndpointSuccessRegistryEntry(effectId);
+    if (entry.lastToken === successToken) {
+      return;
+    }
+
+    entry.lastToken = successToken;
+    handle_success(childArgs);
+  }, [childArgs, effectId, handle_success, successToken]);
+
+  return <>{children(childArgs)}</>;
+}
 
 
 function stableSerialize(value: unknown): string {
@@ -51,6 +128,7 @@ export default function EndpointWrapper<T, A extends Record<string, string | str
   endpoint,
   args,
   handle_error,
+  handle_success,
   batch_wait_ms,
   isPostOverride,
   children,
@@ -58,13 +136,10 @@ export default function EndpointWrapper<T, A extends Record<string, string | str
   readonly endpoint: CommonEndpoint<T, A, B>;
   readonly args: A;
   readonly handle_error?: (error: Error) => void;
+  readonly handle_success?: (args: EndpointWrapperChildArgs<T>) => void;
   readonly batch_wait_ms?: number;
   readonly isPostOverride?: boolean;
-  readonly children: (args: {
-    data: NonNullable<QueryResult<T>["data"]>;
-    reload: () => void;
-    isRefetching: boolean;
-  } & Omit<QueryResult<T>, "data">) => ReactNode;
+  readonly children: (args: EndpointWrapperChildArgs<T>) => ReactNode;
 }) {
   const stableQuery: { [k: string]: string | string[] } = useDeepMemo(
     args
@@ -89,14 +164,25 @@ export default function EndpointWrapper<T, A extends Record<string, string | str
   );
 
   const renderChildren = useCallback(
-    ({ result, reload, isRefetching }: { result: QueryResult<T>; reload: () => void; isRefetching: boolean }) =>
-      children({
+    ({ result, reload, isRefetching, dataUpdatedAt }: { result: QueryResult<T>; reload: () => void; isRefetching: boolean; dataUpdatedAt: number }) => {
+      const childArgs: EndpointWrapperChildArgs<T> = {
         ...(result as Omit<QueryResult<T>, "data">),
         data: result.data!,
         reload,
         isRefetching,
-      }),
-    [children]
+      };
+
+      return (
+        <EndpointWrapperSuccessBoundary
+          childArgs={childArgs}
+          handle_success={handle_success}
+          successToken={`${resetKey}|${dataUpdatedAt}`}
+        >
+          {children}
+        </EndpointWrapperSuccessBoundary>
+      );
+    },
+    [children, handle_success, resetKey]
   );
 
   return (
@@ -167,9 +253,10 @@ export function BulkQueryWrapper<T>({
     result: QueryResult<T>;
     reload: () => void;
     isRefetching: boolean;
+    dataUpdatedAt: number;
   }) => ReactNode;
 }) {
-  const { data, refetch, isRefetching } = useSuspenseQuery<QueryResult<T>>(
+  const { data, refetch, isRefetching, dataUpdatedAt } = useSuspenseQuery<QueryResult<T>>(
     suspenseQueryOptions(endpoint, query, is_post, cache_duration, batch_wait_ms)
   );
 
@@ -183,5 +270,5 @@ export function BulkQueryWrapper<T>({
     return refetch(); // return the Promise so callers can await
   }, [refetch]);
 
-  return children({ result: data, reload, isRefetching });
+  return children({ result: data, reload, isRefetching, dataUpdatedAt });
 }

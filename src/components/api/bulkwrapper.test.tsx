@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiEndpoint, QueryResult, type CommonEndpoint } from "@/lib/BulkQuery";
@@ -36,7 +36,19 @@ const TEST_ENDPOINT: CommonEndpoint<TestData, TestArgs, TestArgs> = {
   ),
 };
 
-function renderSubject() {
+function renderSubject({
+  handleSuccess,
+  initialNations = "~enemies",
+  strictMode = false,
+}: {
+  handleSuccess?: (args: {
+    data: NonNullable<QueryResult<TestData>["data"]>;
+    reload: () => void;
+    isRefetching: boolean;
+  } & Omit<QueryResult<TestData>, "data">) => void;
+  initialNations?: string;
+  strictMode?: boolean;
+} = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -46,23 +58,25 @@ function renderSubject() {
   });
 
   function Harness() {
-    const [nations, setNations] = useState("~enemies");
+    const [nations, setNations] = useState(initialNations);
 
     return (
       <div>
         <button type="button" onClick={() => setNations("*")}>Set wildcard</button>
-        <EndpointWrapper endpoint={TEST_ENDPOINT} args={{ nations }}>
+        <EndpointWrapper endpoint={TEST_ENDPOINT} args={{ nations }} handle_success={handleSuccess}>
           {({ data }) => <div data-testid="query-result">{data.value}</div>}
         </EndpointWrapper>
       </div>
     );
   }
 
-  return render(
+  const subject = (
     <QueryClientProvider client={queryClient}>
       <Harness />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+
+  return render(strictMode ? <StrictMode>{subject}</StrictMode> : subject);
 }
 
 describe("EndpointWrapper", () => {
@@ -90,6 +104,7 @@ describe("EndpointWrapper", () => {
         data: result,
         refetch: vi.fn(),
         isRefetching: false,
+        dataUpdatedAt: (query.nations ?? "").split("").reduce((sum, part) => sum + part.charCodeAt(0), 0),
       } as never;
     });
   });
@@ -118,6 +133,30 @@ describe("EndpointWrapper", () => {
     }));
     expect(mockedUseSuspenseQuery).toHaveBeenCalledWith(expect.objectContaining({
       queryKey: ["raid", { nations: "*" }],
+    }));
+  });
+
+  it("fires handle_success once per successful result version in StrictMode", async () => {
+    const handleSuccess = vi.fn();
+
+    renderSubject({ initialNations: "alpha", handleSuccess, strictMode: true });
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    expect(handleSuccess).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      data: { value: "alpha" },
+    }));
+
+    fireEvent.click(screen.getByRole("button", { name: /set wildcard/i }));
+
+    await waitFor(() => {
+      expect(handleSuccess).toHaveBeenCalledTimes(2);
+    });
+
+    expect(handleSuccess).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      data: { value: "*" },
     }));
   });
 });

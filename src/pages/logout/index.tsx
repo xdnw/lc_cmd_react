@@ -1,6 +1,6 @@
 
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { Link } from "react-router-dom";
 import { LOGOUT } from "@/lib/endpoints";
@@ -10,26 +10,15 @@ import EndpointWrapper from "@/components/api/bulkwrapper";
 
 export function LogoutComponent() {
     const { showDialog } = useDialog();
-    const [shouldClearCookies, setShouldClearCookies] = useState(false);
-
-    // Effect to handle cookie clearing
-    useEffect(() => {
-        if (shouldClearCookies) {
-            document.cookie.split(";").forEach((c) => {
-                document.cookie = c
-                    .replace(/^ +/, "")
-                    .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
-            });
-            setShouldClearCookies(false);
-        }
-    }, [shouldClearCookies]);
 
     const logoutCallback = useCallback(() => {
         console.log("Logging out");
-        // Clear localStorage
         window.localStorage.clear();
-        // Trigger cookie clearing via effect
-        setShouldClearCookies(true);
+        document.cookie.split(";").forEach((cookieEntry) => {
+            document.cookie = cookieEntry
+                .replace(/^ +/, "")
+                .replace(/=.*/, `=;expires=${new Date(0).toUTCString()};path=/`);
+        });
     }, []);
 
     const handleError = useCallback((error: Error) => {
@@ -43,14 +32,13 @@ export function LogoutComponent() {
         </>, false);
     }, [logoutCallback, showDialog]);
 
-    return <EndpointWrapper endpoint={LOGOUT} args={{}} handle_error={handleError}>
-        {({ data }) => {
-            console.log("Logout successful");
-            logoutCallback();
-            return <>Logged out Successfully!<br />
-                <Button variant="outline" size="sm" className='border-slate-600' asChild>
-                    <Link to={`${process.env.BASE_PATH}home`}>Return Home</Link></Button></>
-        }}
+    return <EndpointWrapper endpoint={LOGOUT} args={{}} handle_error={handleError} handle_success={logoutCallback}>
+        {() => <>
+            Logged out Successfully!<br />
+            <Button variant="outline" size="sm" className='border-slate-600' asChild>
+                <Link to={`${process.env.BASE_PATH}home`}>Return Home</Link>
+            </Button>
+        </>}
     </EndpointWrapper>
 }
 

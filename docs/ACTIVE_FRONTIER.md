@@ -127,24 +127,63 @@
   the bulk-override band) is not yet exposed; the off|def column now displays
   `VM:N` for VM nations but no UI lets the user clear the VM/beige flag, and
   the planner request has no field for it. Needs reducer-state field, planner
-  request payload, and backend wiring.
+  request payload, and backend wiring. Discovery (2026-04-27): `DBNationSnapshot`
+  already carries `beigeTurns` and `Builder.beigeTurns(int)` (see
+  `src/main/java/link/locutus/discord/sim/planners/DBNationSnapshot.java:431`),
+  and `SimWorld.java:680` blocks declares on beige defenders, so a `clearBeige`
+  field on `BlitzDraftEdit` only needs to call `builder.beigeTurns(0)` inside
+  `SimEndpoints.draftSnapshots`. VM however is not tracked in the snapshot at
+  all and no planner code currently reads `vm_turns` (legality-edge construction
+  in `buildLegalEdges` does not filter on it; user reports declares between VM
+  nations are still legal). Adding a working VM toggle requires: (a) plumb
+  `vmTurns` through `DBNationSnapshot`/`SimNationArrayStore`/`SimNation`,
+  (b) filter VM declarers/targets in `buildLegalEdges`, (c) honor the
+  `clearVacationMode` override there. Step (a) ripples through
+  `PlannerLocalConflict`, `PlannerReplayProjector`, and existing snapshot tests.
 - Frontend has no "let opponents counter on turn 1" toggle; `BlitzPlanRequest`
   has no corresponding flag. Needs a request field and a backend solver path
   that lets non-declared-on opponents counter when the side mode is Attackers
-  Only.
+  Only. Discovery (2026-04-27): `Turn1DeclarePolicy` enum exists at
+  `src/main/java/link/locutus/discord/sim/Turn1DeclarePolicy.java` and a slot is
+  already reserved on `SimTuning.turn1DeclarePolicy()`, but **no production
+  code reads that field** — only tests reference it (`SlotReleaseBetweenPassesTest`,
+  `M1EndToEndSnapshotTest`). The replay path in
+  `PlannerLocalConflict.applyReplayTurn` only plays back the planner-fixed
+  assignment and never autonomously emits defender counter declarations.
+  Exposing a frontend toggle that just flips this enum would be cosmetic until
+  the solver gains an autonomous defender-counter actor that respects the policy.
 - The sim does not visibly include defender-side post-blitz declarations even
   with side modes that allow them; the trace renders whatever the backend
   emits but no end-to-end browser pass has confirmed those frames appear.
-  Requires backend verification, not a frontend change.
+  Discovery (2026-04-27): `applyReplayTurn` does not invoke any autonomous
+  declare logic — it only plays back the planner-assigned edges. So defender
+  declarations only appear when the planner itself includes them in
+  `BlitzSideMode.BOTH` mode, never in `ATTACKERS_ONLY`. Surfacing real
+  post-blitz counters requires the same backend actor as the Turn1 toggle.
 - Non-participant existing wars are still simulated by the backend planner.
   MVP plan: keep them visible in the planner and dismissable, but the backend
   should treat them as "slot held until N turns from now" via a simple
   MAP/resistance-based heuristic instead of simulating them. Pure backend
-  workstream.
+  workstream. Discovery (2026-04-27): existing wars currently flow into the
+  sim through `PlannerLocalConflict`'s war state; the heuristic path would
+  attach to slot accounting in `buildLegalEdges`/`PlannerLocalConflict` and
+  skip the war's resolution loop while still decrementing the slot for
+  `turnsLeft` (or a heuristic estimate). No code path exists today for
+  "slot-only war" so this is new code, not a flag flip.
 - War-goal selection remains absent because the backend request/solver contract
   still exposes only `DamageObjective`; adding user-selectable goals (damage,
   net damage, minimum damage received, control, balanced) requires a backend
-  objective expansion, not just a frontend control.
+  objective expansion, not just a frontend control. Discovery (2026-04-27):
+  `TeamScoreObjective` is the implemented surface
+  (`src/main/java/link/locutus/discord/sim/TeamScoreObjective.java`) and the
+  only concrete impl is `DamageObjective`. `SimEndpoints` hard-codes
+  `new DamageObjective()` at lines 525, 624, and 1026. New objectives need
+  `scoreOpening(metrics, teamId)` and `scoreTerminal(view, teamId)` for the
+  damage class and corresponding `CandidateEdgeComponentPolicy`/admission
+  policies; "balanced" likely combines existing score deltas, "control"
+  needs a new metric (GC/AS owners) which `OpeningMetricVector` does not
+  carry today. Exposing a chooser without real implementations would be
+  misleading; this is multi-class backend work.
 - Placeholder vs literal text confusion is reportedly broader than blitz; the
   blitz page already pivoted to real `{getscore}` / `{getactive_m}` /
   `{login_daychange}` / `{avg_daily_login_week}` placeholders, but the
@@ -170,13 +209,21 @@
 
 ## Last Verified Commands
 
-- `npx tsc -p tsconfig.json --noEmit` (2026-04-27, post-dedup)
-- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27, post-dedup)
+- `npx tsc -p tsconfig.json --noEmit` (2026-04-27, post-alias-dedup)
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27, 26 pass, post-alias-dedup)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest`
 
 ## Recent Structural Dedup
 
+- Local shadow wrappers around `parsePositiveInt`/`parseNonNegativeInt`
+  (`toPositiveInt`, `toNonNegativeInt`, `toClampedPositiveInt`,
+  `toTrimmedOrNull`) are gone from `blitzState.ts` and `blitzNationMath.ts`;
+  call sites use the shared utils directly. The 5-alias block at the top of
+  `blitzApi.ts` (`toPositiveInt`/`toNumber`/`toInt`/`toText`/`toBasisPoints`)
+  was removed and all its usages now reference the shared parsers by their
+  real names. Horizon clamping is now an inlined helper rather than a generic
+  numeric util pretending to live in the page.
 - Generic webtable cell parsers (`parseCellText`, `parseFiniteNumber`,
   `parseInt32`, `parsePositiveInt`, `parseNonNegativeInt`,
   `parseActivityBasisPoints`) plus display formatters (`formatDecimal`,

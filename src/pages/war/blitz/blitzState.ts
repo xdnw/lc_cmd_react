@@ -191,8 +191,8 @@ function createManualWarDraft(overrides?: Partial<Omit<BlitzManualWarDraft, "id"
 }
 
 function plannedWarKey(war: Pick<BlitzManualWarDraft, "declarerNationId" | "targetNationId">): string | null {
-  const declarerNationId = toPositiveInt(war.declarerNationId);
-  const targetNationId = toPositiveInt(war.targetNationId);
+  const declarerNationId = parsePositiveInt(war.declarerNationId);
+  const targetNationId = parsePositiveInt(war.targetNationId);
   if (declarerNationId == null || targetNationId == null || declarerNationId === targetNationId) {
     return null;
   }
@@ -559,26 +559,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
   }
 }
 
-function toPositiveInt(value: string | number | null | undefined): number | null {
-  return parsePositiveInt(value);
-}
-
-function toClampedPositiveInt(value: string | number | null | undefined, fallback: number, min: number, max: number): number {
-  const parsed = toPositiveInt(value);
-  if (parsed == null) {
-    return fallback;
-  }
-
-  return Math.min(max, Math.max(min, parsed));
-}
-
-function toNonNegativeInt(value: string | number | null | undefined): number | null {
-  return parseNonNegativeInt(value);
-}
-
-function toTrimmedOrNull(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed ? trimmed : null;
+function clampHorizonTurns(value: string | number | null | undefined): number {
+  const parsed = parsePositiveInt(value);
+  if (parsed == null) return 6;
+  return Math.min(12, Math.max(1, parsed));
 }
 
 function mergeOrdinalArray(base: readonly number[], overrides: Partial<Record<number, string>>): number[] | null {
@@ -595,7 +579,7 @@ function mergeOrdinalArray(base: readonly number[], overrides: Partial<Record<nu
       return;
     }
 
-    const parsed = toNonNegativeInt(rawValue);
+    const parsed = parseNonNegativeInt(rawValue);
     if (parsed == null || parsed === next[ordinal]) {
       return;
     }
@@ -608,9 +592,9 @@ function mergeOrdinalArray(base: readonly number[], overrides: Partial<Record<nu
 }
 
 function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undefined): BlitzDraftEdit | null {
-  const policyOrdinal = toNonNegativeInt(edit.policyOrdinal);
-  const avgInfraCents = toNonNegativeInt(edit.avgInfraCents);
-  const resetHour = toNonNegativeInt(edit.resetHour);
+  const policyOrdinal = parseNonNegativeInt(edit.policyOrdinal);
+  const avgInfraCents = parseNonNegativeInt(edit.avgInfraCents);
+  const resetHour = parseNonNegativeInt(edit.resetHour);
   const forceActive = edit.forceActive === "AUTO"
     ? null
     : edit.forceActive === "TRUE";
@@ -647,8 +631,8 @@ function toDraftEdit(edit: BlitzNationEditDraft, baseRow: BlitzNationRow | undef
 }
 
 function toPlannedWar(draft: BlitzManualWarDraft): BlitzPlannedWar | null {
-  const declarerNationId = toPositiveInt(draft.declarerNationId);
-  const targetNationId = toPositiveInt(draft.targetNationId);
+  const declarerNationId = parsePositiveInt(draft.declarerNationId);
+  const targetNationId = parsePositiveInt(draft.targetNationId);
   if (!declarerNationId || !targetNationId || declarerNationId === targetNationId) {
     return null;
   }
@@ -666,10 +650,10 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
   const nationById = new Map<number, BlitzNationRow>((referenceResponse?.nations ?? []).map((row) => [row.nationId, row]));
   const attackerSelector = referenceResponse?.attackerNationIds.length
     ? referenceResponse.attackerNationIds.join(",")
-    : (toTrimmedOrNull(state.attackers) ?? "*");
+    : (state.attackers.trim() || "*");
   const defenderSelector = referenceResponse?.defenderNationIds.length
     ? referenceResponse.defenderNationIds.join(",")
-    : (toTrimmedOrNull(state.defenders) ?? "*");
+    : (state.defenders.trim() || "*");
   const edits = Object.values(state.nationEditsById)
     .map((edit) => toDraftEdit(edit, nationById.get(edit.nationId)))
     .filter((edit): edit is BlitzDraftEdit => Boolean(edit));
@@ -684,7 +668,7 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
     plannedWars,
     sideModeOrdinal: state.sideModeOrdinal,
     rebuyModeOrdinal: state.rebuyModeOrdinal,
-    horizonTurns: toClampedPositiveInt(state.horizonTurns, 6, 1, 12),
+    horizonTurns: clampHorizonTurns(state.horizonTurns),
     includeExistingWars: state.includeExistingWars,
     assume5553Buildings: state.assume5553Buildings,
     stochasticSeed: 1,
@@ -806,7 +790,7 @@ export function getLegalManualWarDeclarerIds(legalEdges: readonly BlitzLegalEdge
 }
 
 export function getLegalManualWarTargetIds(legalEdges: readonly BlitzLegalEdge[], declarerNationId: string | number | null | undefined): number[] {
-  const declarerId = toPositiveInt(declarerNationId);
+  const declarerId = parsePositiveInt(declarerNationId);
   if (declarerId == null) {
     return [];
   }

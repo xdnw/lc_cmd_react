@@ -345,14 +345,6 @@ export const NATION_COLOR_LABELS = [
 ] as const;
 export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
 
-// Webtable cell parsing reuses the shared helpers in src/lib/utils.ts.
-// Local aliases keep call sites in this file readable.
-const toPositiveInt = parsePositiveInt;
-const toNumber = parseFiniteNumber;
-const toInt = parseInt32;
-const toText = parseCellText;
-const toBasisPoints = parseActivityBasisPoints;
-
 export function createBlitzNationLookupArgs(nationIds: readonly number[] | null | undefined): {
   type: "DBNation";
   selection_str: string;
@@ -472,21 +464,21 @@ export function parseBlitzNationLookupTable(table?: WebTable | null): Map<number
       return;
     }
 
-    const nationId = toPositiveInt(row[0]);
-    const allianceId = toPositiveInt(row[2]) ?? 0;
+    const nationId = parsePositiveInt(row[0]);
+    const allianceId = parsePositiveInt(row[2]) ?? 0;
     if (!nationId) {
       return;
     }
 
     lookup.set(nationId, {
       nationId,
-      nationName: toText(row[1]) || `Nation ${nationId}`,
+      nationName: parseCellText(row[1]) || `Nation ${nationId}`,
       allianceId,
-      allianceName: toText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
-      scoreText: toText(row[4]),
-      inactiveText: toText(row[5]),
-      loginChanceText: toText(row[6]),
-      weeklyActivityText: toText(row[7]),
+      allianceName: parseCellText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
+      scoreText: parseCellText(row[4]),
+      inactiveText: parseCellText(row[5]),
+      loginChanceText: parseCellText(row[6]),
+      weeklyActivityText: parseCellText(row[7]),
     });
   });
 
@@ -494,50 +486,50 @@ export function parseBlitzNationLookupTable(table?: WebTable | null): Map<number
 }
 
 function createLookupFromInitialRow(row: unknown[]): BlitzNationLookupRow | null {
-  const nationId = toPositiveInt(row[0]);
-  const allianceId = toPositiveInt(row[2]) ?? 0;
+  const nationId = parsePositiveInt(row[0]);
+  const allianceId = parsePositiveInt(row[2]) ?? 0;
   if (!nationId) {
     return null;
   }
 
   return {
     nationId,
-    nationName: toText(row[1]) || `Nation ${nationId}`,
+    nationName: parseCellText(row[1]) || `Nation ${nationId}`,
     allianceId,
-    allianceName: toText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
-    scoreText: toText(row[4]),
-    inactiveText: toText(row[38]),
-    loginChanceText: toText(row[39]),
-    weeklyActivityText: toText(row[40]),
+    allianceName: parseCellText(row[3]) || (allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance"),
+    scoreText: parseCellText(row[4]),
+    inactiveText: parseCellText(row[38]),
+    loginChanceText: parseCellText(row[39]),
+    weeklyActivityText: parseCellText(row[40]),
   };
 }
 
 function nationUnitCountsFromRow(row: unknown[], offset: number): number[] {
   const result = Array.from({ length: MILITARY_UNIT_LABELS.length }, () => 0);
-  result[0] = toInt(row[offset]);
-  result[1] = toInt(row[offset + 1]);
-  result[2] = toInt(row[offset + 2]);
-  result[3] = toInt(row[offset + 3]);
-  result[5] = toInt(row[offset + 4]);
-  result[6] = toInt(row[offset + 5]);
-  result[7] = toInt(row[offset + 6]);
+  result[0] = parseInt32(row[offset]);
+  result[1] = parseInt32(row[offset + 1]);
+  result[2] = parseInt32(row[offset + 2]);
+  result[3] = parseInt32(row[offset + 3]);
+  result[5] = parseInt32(row[offset + 4]);
+  result[6] = parseInt32(row[offset + 5]);
+  result[7] = parseInt32(row[offset + 6]);
   return result;
 }
 
 function capOrBuyUnitArrayFromRow(row: unknown[], offset: number): number[] {
   const result = Array.from({ length: MILITARY_UNIT_LABELS.length }, () => 0);
-  result[0] = toInt(row[offset]);
-  result[1] = toInt(row[offset + 1]);
-  result[2] = toInt(row[offset + 2]);
-  result[3] = toInt(row[offset + 3]);
-  result[7] = toInt(row[offset + 4]);
-  result[5] = toInt(row[offset + 5]);
-  result[6] = toInt(row[offset + 6]);
+  result[0] = parseInt32(row[offset]);
+  result[1] = parseInt32(row[offset + 1]);
+  result[2] = parseInt32(row[offset + 2]);
+  result[3] = parseInt32(row[offset + 3]);
+  result[7] = parseInt32(row[offset + 4]);
+  result[5] = parseInt32(row[offset + 5]);
+  result[6] = parseInt32(row[offset + 6]);
   return result;
 }
 
 function resetHourFromDcTurn(value: unknown): { resetHourUtc: number; resetHourUtcFallback: boolean } {
-  const dcTurn = toInt(value);
+  const dcTurn = parseInt32(value);
   if (dcTurn >= 0 && dcTurn < 12) {
     return {
       resetHourUtc: dcTurn * 2,
@@ -570,31 +562,31 @@ export function parseBlitzInitialNationTable(table?: WebTable | null): {
     }
 
     lookupByNationId.set(lookup.nationId, lookup);
-    const projectBits = toInt(row[22]);
-    const researchBits = toInt(row[23]);
+    const projectBits = parseInt32(row[22]);
+    const researchBits = parseInt32(row[23]);
     const remainingUnitBuys = capOrBuyUnitArrayFromRow(row, 31);
     const resetHour = resetHourFromDcTurn(row[17]);
     nationRows.push({
       nationId: lookup.nationId,
       allianceId: lookup.allianceId,
-      score: toNumber(row[4]),
-      cities: toInt(row[5]),
+      score: parseFiniteNumber(row[4]),
+      cities: parseInt32(row[5]),
       unitsByMilitaryUnitOrdinal: nationUnitCountsFromRow(row, 7),
       unitCapsByMilitaryUnitOrdinal: capOrBuyUnitArrayFromRow(row, 24),
       unitsBoughtTodayByMilitaryUnitOrdinal: deriveUnitsBoughtTodayFromRemainingBuys({
-        cities: toInt(row[5]),
+        cities: parseInt32(row[5]),
         projectBits,
         researchBits,
         remainingBuysByMilitaryUnitOrdinal: remainingUnitBuys,
       }),
-      avgInfraCents: Math.round(toNumber(row[6]) * 100),
-      beigeTurns: toInt(row[14]),
-      vmTurns: toInt(row[15]),
-      inactiveMinutes: toInt(row[16]),
-      activityBp: toBasisPoints(row[40]),
-      freeOffensiveSlots: Math.max(0, toInt(row[19]) - toInt(row[18])),
-      freeDefensiveSlots: Math.max(0, DEFENSIVE_SLOT_CAP - toInt(row[20])),
-      maxOffensiveSlots: toInt(row[19]),
+      avgInfraCents: Math.round(parseFiniteNumber(row[6]) * 100),
+      beigeTurns: parseInt32(row[14]),
+      vmTurns: parseInt32(row[15]),
+      inactiveMinutes: parseInt32(row[16]),
+      activityBp: parseActivityBasisPoints(row[40]),
+      freeOffensiveSlots: Math.max(0, parseInt32(row[19]) - parseInt32(row[18])),
+      freeDefensiveSlots: Math.max(0, DEFENSIVE_SLOT_CAP - parseInt32(row[20])),
+      maxOffensiveSlots: parseInt32(row[19]),
       policyOrdinal: ordinalFromCell(row[21], WAR_POLICY_LABELS, -1),
       projectBits,
       researchBits,
@@ -616,9 +608,9 @@ export function parseBlitzExistingWarsTable(table?: WebTable | null): BlitzExist
       return [];
     }
 
-    const warId = toPositiveInt(row[0]);
-    const attackerNationId = toPositiveInt(row[1]);
-    const defenderNationId = toPositiveInt(row[2]);
+    const warId = parsePositiveInt(row[0]);
+    const attackerNationId = parsePositiveInt(row[1]);
+    const defenderNationId = parsePositiveInt(row[2]);
     if (!warId || !attackerNationId || !defenderNationId) {
       return [];
     }
@@ -633,7 +625,7 @@ export function parseBlitzExistingWarsTable(table?: WebTable | null): BlitzExist
       defenderMap: 0,
       attackerResistance: 100,
       defenderResistance: 100,
-      turnsLeft: toInt(row[5]),
+      turnsLeft: parseInt32(row[5]),
     }];
   }).sort((left, right) => left.warId - right.warId);
 }

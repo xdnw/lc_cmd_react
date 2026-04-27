@@ -157,15 +157,11 @@ function readResearchBits(bits: number, researchIndex: number | undefined): numb
   return Math.floor(bits / divisor) % 32;
 }
 
-function toNonNegativeInt(value: string | number | null | undefined): number | null {
-  return parseNonNegativeInt(value);
-}
-
 function mergeOrdinalOverrides(base: readonly number[], overrides?: Partial<Record<number, string>>): number[] {
   const next = [...base];
   Object.entries(overrides ?? {}).forEach(([key, rawValue]) => {
     const ordinal = Number(key);
-    const parsed = toNonNegativeInt(rawValue);
+    const parsed = parseNonNegativeInt(rawValue);
     if (!Number.isFinite(ordinal) || ordinal < 0 || ordinal >= next.length || parsed == null) {
       return;
     }
@@ -419,8 +415,8 @@ export function applyBlitzNationEdit(
     unitsByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsByMilitaryUnitOrdinal, edit?.unitCounts),
     unitCapsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsBoughtTodayByMilitaryUnitOrdinal, edit?.unitsBoughtToday),
-    avgInfraCents: toNonNegativeInt(edit?.avgInfraCents) ?? nation.avgInfraCents,
-    policyOrdinal: toNonNegativeInt(edit?.policyOrdinal) ?? nation.policyOrdinal,
+    avgInfraCents: parseNonNegativeInt(edit?.avgInfraCents) ?? nation.avgInfraCents,
+    policyOrdinal: parseNonNegativeInt(edit?.policyOrdinal) ?? nation.policyOrdinal,
     projectBits,
     researchBits,
     activeOrdinal: edit?.forceActive === "TRUE"

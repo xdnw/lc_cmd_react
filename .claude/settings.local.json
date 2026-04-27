@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C h:/Github/lc_cmd_react diff docs/blitz-planner-cleanup-roadmap.md docs/ACTIVE_FRONTIER.md)",
+      "Bash(git -C h:/Github/lc_cmd_react log --oneline -20)",
+      "Bash(git -C h:/Github/lc_cmd_react status -s)",
+      "Bash(npx tsc *)",
+      "Bash(npx vitest *)"
+    ]
+  }
+}

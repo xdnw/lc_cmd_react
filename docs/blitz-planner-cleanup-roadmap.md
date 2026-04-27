@@ -11,9 +11,53 @@ direction; each item names the seam, constant, component, or contract it
 touches.
 
 User noted issues (these are where you have violated instructions):
-- [ ] nations in beige can declare, they just cant be declared on.
-- [ ] clearing beige (and possibly VM) still seems to have those be excluded from war range (at least on hover) (also clear beige just removes the turns, they still are visibly beige, instead of made e.g. grey) (note: there might be other legality issues)
-- [ ] The page is excruciatingly laggy and unuseable.
+- [x] nations in beige can declare, they just cant be declared on. The new
+  `computeLocalLegalEdges` helper records `target-beige` only; declarer beige
+  is never a block reason.
+- [x] clearing beige still excluded from war range / hover. Hover overlay and
+  manual-declare validation now run through `computeLocalLegalEdges`, which
+  derives every directed edge from EFFECTIVE state (`clearBeige` /
+  `clearVacationMode` / `forceActive` / project / research / military edits
+  via `applyBlitzNationEdit`). Backend `legalEdges` is no longer consulted —
+  it goes stale on local edits, which was the actual bug.
+- [x] clear beige still visually beige. `effectiveColorOrdinal` swaps
+  `BEIGE` → `GRAY` (ordinals read from generated `NATION_COLOR_LABELS`) when
+  `effectiveNation.beigeTurns === 0`, so the swatch matches the cleared state
+  instantly.
+- [ ] The frontend should not assume the score stays the same when overrides
+  change projects / research / military / infra. Today `BlitzNationRow.score`
+  is the raw populated score and never recomputes for edits, so war-range
+  filtering against an edited nation uses stale numbers. Backend gap:
+  `BlitzMilitaryRules` does not expose the P&W score formula coefficients
+  (per-unit weights, per-city factor, infra factor, project bonuses). Without
+  those constants the frontend cannot recompute score without latency or
+  hand-coded constants. Add the coefficients to `BlitzMilitaryRules` (Java
+  side: extend the record + populator), regenerate `apitypes.d.ts`, then have
+  `applyBlitzNationEdit` produce an `effectiveScore` field on
+  `BlitzEffectiveNationMathView`, and switch `isInWarRange` /
+  `computeLocalLegalEdges` to read it. (user note: See backend PW#estimateScore, refactor things, dont just introduce multiple sources of truth for the backend. Also if score can be calculated by the frontend, just have the backend provide the base state and drop score from the DTO or being fetched at all.)
+- [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
+- [ ] Stop producing extremely coupled, gigantic files. The blitz page is
+  being decomposed: legality (`computeLocalLegalEdges`,
+  `evaluatePairLegality`, `formatLocalBlockReason`) lives in
+  `src/pages/war/blitz/blitzLegality.ts`; the nation table section
+  (`NationTableSection`, `NationReadOnlyDetails`, the column descriptors) is
+  being lifted into `src/pages/war/blitz/BlitzNationTable.tsx`. `index.tsx`
+  is being reduced to page composition + reducer wiring + bulk-override
+  controls. User note: Not fixed at all. Unchecked. This is no where near complete.
+- [ ] Warning and edge explosion. Does frontend really need legal edges for these endpoints? Since the frontend needs to be able to recalculate without roundtrip if a declare is valid, and support doing so when overrides are used (and overrides should not themselves add a backend roundtrip). It should be considered if the legal edges can be removed from these endpoints and the DTO. Also consider in general the backend needs a full list of legal edges or just a way to calculate legality (performance wise, also considering every score change changes the legality) e.g. if I have 200 vs 200 nations, that produces an explosion of 40,000 edges (not all legal). Currently warnings are designed wrong and produce warnings for every edge that isn't legal (sometimes multiple), so e.g. Warnings (46899). This is wrong because edge calculation should not produce a huge number of warnings at all. Only if the user has provided something invalid (e.g. an invalid war assignment) should there be a warning produced. So the backend needs to be fixed to not produce all those warnings. BlitzWarning dto shoulda also try to eliminate the string detail if it can be reconstructed from primitives.
+- [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers. 
+- [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
+Specifies how enums will be mapped. Supported values are:
+asUnion - creates type alias to union of string enum values
+asInlineUnion - creates union of enum values on places where the enum is used
+asEnum - creates string enum. Requires TypeScript 2.4
+asNumberBasedEnum - creates enum of named number values
+Default value is asUnion.
+See also nonConstEnums parameter.
+Type: cz.habarta.typescript.generator.EnumMapping
+Required: No
+
 
 ## 0. Working Principles (non-negotiable)
 

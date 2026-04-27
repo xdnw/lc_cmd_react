@@ -250,3 +250,16 @@
      class is effectively a no-op and retained only for backwards compatibility. */
   /* .scrollbar { } */
 }
+
+/* Blitz nation table hover overlay. Classes are toggled imperatively by
+   useBlitzRowHover so hover never triggers a React re-render. The base
+   row container sets `border-l-4 border-l-transparent` so border-color
+   swaps below stay layout-stable. */
+.blitz-hover-fade { opacity: 0.45; }
+.blitz-hover-self { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.55); }
+.blitz-hover-off-fight { border-left-color: rgb(239, 68, 68) !important; border-left-style: solid !important; }
+.blitz-hover-def-fight { border-left-color: rgb(59, 130, 246) !important; border-left-style: solid !important; }
+.blitz-hover-both-fight { border-left-color: rgb(217, 70, 239) !important; border-left-style: solid !important; }
+.blitz-hover-off-range { border-left-color: rgb(251, 191, 36) !important; border-left-style: dashed !important; }
+.blitz-hover-def-range { border-left-color: rgb(56, 189, 248) !important; border-left-style: dashed !important; }
+.blitz-hover-both-range { border-left-color: rgb(167, 139, 250) !important; border-left-style: dashed !important; }

@@ -140,8 +140,54 @@ Use note: stop using this file as a changelog/history dump.
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control.
 
+## Recent (2026-04-28)
+
+- Local legality: hover overlay and manual-declare validation now run
+  through `computeLocalLegalEdges` in
+  `src/pages/war/blitz/blitzLegality.ts`. Backend `legalEdges` is no longer
+  consulted for hover/validation because it goes stale on local edits
+  (`clearBeige` / `clearVacationMode` / `forceActive` / project / research /
+  military edits). Local computation walks attacker × defender pairs, runs
+  `evaluatePairLegality` against effective state plus draft slot accounting,
+  and emits structured `LegalEdgeBlockReason[]` per directed edge.
+  `formatLocalBlockReason` produces precise per-pair messages for the manual-
+  declare error modal. Beige declarers are intentionally NOT blocked
+  (only `target-beige` is a reason) per game rules.
+- Effective color: `effectiveColorOrdinal` swaps `BEIGE`→`GRAY` on the row
+  swatch when `effectiveNation.beigeTurns === 0`. Ordinals come from
+  generated `NATION_COLOR_LABELS`; no hand-coded ordinal constants.
+- Lag: `runRequestJson` was the worst offender — `JSON.stringify` of the
+  full planner request ran on every state change. Replaced with a
+  ref-backed `buildRunRequestJson` callback invoked only on Run-planner
+  click. `effectiveNationById` is now computed once at the page level and
+  passed down to both `NationTableSection` instances (was being recomputed
+  three times).
+- Imperative hover: `useBlitzRowHover` (in
+  `src/pages/war/blitz/useBlitzRowHover.ts`) attaches one delegated
+  pointerover/pointerleave handler per section and toggles hover styling
+  classes (`blitz-hover-*`) directly on row elements via their
+  `data-blitz-row-nation-id` attribute. The relationship maps live in a
+  ref so handlers stay current across re-renders without reattaching. CSS
+  rules in `src/index.css` colorize the `blitz-hover-*` classes. Net
+  effect: hovering a row no longer triggers any React re-render of the
+  table section. Removed the page-level `hoveredNationId` /
+  `useDeferredValue` plumbing and the cascade of hover-derived `useMemo`s.
+- File decoupling: extracted legality (~321 lines) into `blitzLegality.ts`
+  and the hover behavior (~160 lines) into `useBlitzRowHover.ts`.
+  `index.tsx` is down from 2058 → 1799 lines and the two new modules are
+  testable in isolation.
+
 ## Remaining Acceptance Gaps
 
+- Effective score is not recomputed when overrides change projects /
+  research / military / infra. `BlitzNationRow.score` is the raw populated
+  score, and `isInWarRange` (in `blitzLegality.ts`) reads it directly, so
+  war-range filtering against an edited nation uses stale numbers.
+  Backend gap: `BlitzMilitaryRules` does not expose the P&W score formula
+  coefficients (per-unit weights, per-city, per-infra, project bonuses).
+  Add the coefficients to the rules record and have `applyBlitzNationEdit`
+  produce an `effectiveScore` field on `BlitzEffectiveNationMathView`,
+  then switch `isInWarRange` / `computeLocalLegalEdges` to read it.
 - ~~Frontend still owns a redundant nation-name/alliance-name lookup loop~~
   Resolved: `BlitzNationRow` now also carries `loginDayChangeBp` and
   `weeklyActivityBp`, and `BlitzPlanResponse.outsiderNations` carries
@@ -251,6 +297,8 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 local-legality + imperative hover pass, 20 pass)
+- `npx tsc --noEmit -p tsconfig.json` (2026-04-28 local-legality + imperative hover pass, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27 VM/beige toggle + draft-request pass, 20 pass)
 - `npx tsc --noEmit -p tsconfig.json` (2026-04-27 VM/beige toggle pass, exit 0)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest --tests link.locutus.discord.sim.BlitzPlannerTest.vmNationsAreExcludedFromPlannerAssignments --tests link.locutus.discord.util.battle.BlitzValidatorTest.attackerVmUsesSharedVmCode` (2026-04-27, BUILD SUCCESSFUL)

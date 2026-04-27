@@ -539,8 +539,8 @@ function createNationTableData(options: {
     const opponentIds = options.fightingOpponentIdsByNationId.get(nation.nationId) ?? [];
     const legalOpponentIds = options.legalOpponentIdsByNationId.get(nation.nationId) ?? [];
     const draftSlotUse = countDraftSlotUse(options.warFacts, nation.nationId);
-    const freeOffensiveSlots = Math.max(0, nation.freeOffensiveSlots - draftSlotUse.offensive);
-    const freeDefensiveSlots = Math.max(0, nation.freeDefensiveSlots - draftSlotUse.defensive);
+    const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
+    const usedDefensiveSlots = Math.max(0, Math.min(DEFENSIVE_SLOT_CAP, (DEFENSIVE_SLOT_CAP - nation.freeDefensiveSlots) + draftSlotUse.defensive));
     const opponentLabel = [
       opponentIds.length > 0 ? `Fighting: ${toNationIdListLabel(opponentIds, options.lookupByNationId)}` : "",
       legalOpponentIds.length > 0 ? `In range: ${toNationIdListLabel(legalOpponentIds, options.lookupByNationId)}` : "",
@@ -555,7 +555,7 @@ function createNationTableData(options: {
       unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 2),
       unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 3),
       `${missiles}|${nukes}`,
-      `${freeOffensiveSlots}/${nation.maxOffensiveSlots}|${freeDefensiveSlots}`,
+      `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${DEFENSIVE_SLOT_CAP}`,
       nation.nationId,
       nation.activityBp,
       militaryStrength(units),

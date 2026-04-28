@@ -43,6 +43,52 @@ export type BlitzNationRowMathView = {
   activeOrdinal: number;
 };
 
+// PnW score formula. Backend mirror: PW.computeNonInfraScoreBase /
+// PW.scoreBreakdown. The frontend recomputes from base inputs so edits to
+// projects, research, military, or infra immediately update war range and
+// any score-driven sort, without a backend round trip. Coefficients
+// (per-research, per-project, per-unit, cap-50 flag) ride on
+// BlitzMilitaryRules; nothing here is hardcoded P&W rule data.
+export function computeBlitzNationScore(
+  cities: number,
+  projectBits: number,
+  researchBits: number,
+  avgInfraCents: number,
+  unitsByMilitaryUnitOrdinal: readonly number[],
+  rules: BlitzMilitaryRules,
+): number {
+  let total = 10;
+  // Research contribution: Σ score * level.
+  if (researchBits > 0) {
+    const slotBits = (1 << rules.bitsPerResearchSlot) - 1;
+    rules.researchScoreByOrdinal.forEach((perLevel, ordinal) => {
+      if (!perLevel) return;
+      const level = (researchBits >>> (ordinal * rules.bitsPerResearchSlot)) & slotBits;
+      if (level > 0) {
+        total += perLevel * level;
+      }
+    });
+  }
+  // Project contribution: count set bits, multiply by per-project score.
+  let projectCount = 0;
+  let bits = projectBits;
+  while (bits > 0) {
+    projectCount += bits & 1;
+    bits = Math.floor(bits / 2);
+  }
+  total += projectCount * rules.projectScore;
+  total += Math.max(0, cities - 1) * 100;
+  total += (avgInfraCents / 100) * cities / 40;
+  // Military contribution.
+  unitsByMilitaryUnitOrdinal.forEach((amt, ordinal) => {
+    const perUnit = rules.unitScoreByOrdinal[ordinal];
+    if (!perUnit || amt <= 0) return;
+    const counted = rules.unitScoreCappedAt50ByOrdinal[ordinal] ? Math.min(50, amt) : amt;
+    total += perUnit * counted;
+  });
+  return total;
+}
+
 export type BlitzNationEditMathView = {
   forceActive: "AUTO" | "TRUE" | "FALSE";
   policyOrdinal: string;
@@ -69,6 +115,8 @@ export type BlitzEffectiveNationMathView = {
   projectBits: number;
   researchBits: number;
   activeOrdinal: number;
+  /** Recomputed P&W score using effective inputs (see computeBlitzNationScore). */
+  effectiveScore: number;
 };
 
 function bitValue(bitIndex: number): number {
@@ -358,11 +406,14 @@ export function applyBlitzNationEdit(
     );
   });
 
+  const unitsByMilitaryUnitOrdinal = mergeOrdinalOverrides(nation.unitsByMilitaryUnitOrdinal, edit?.unitCounts);
+  const avgInfraCents = parseNonNegativeInt(edit?.avgInfraCents) ?? nation.avgInfraCents;
+
   return {
-    unitsByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsByMilitaryUnitOrdinal, edit?.unitCounts),
+    unitsByMilitaryUnitOrdinal,
     unitCapsByMilitaryUnitOrdinal,
     unitsBoughtTodayByMilitaryUnitOrdinal: mergeOrdinalOverrides(nation.unitsBoughtTodayByMilitaryUnitOrdinal, edit?.unitsBoughtToday),
-    avgInfraCents: parseNonNegativeInt(edit?.avgInfraCents) ?? nation.avgInfraCents,
+    avgInfraCents,
     beigeTurns: edit?.clearBeige ? 0 : nation.beigeTurns,
     vmTurns: edit?.clearVacationMode ? 0 : nation.vmTurns,
     policyOrdinal: parseNonNegativeInt(edit?.policyOrdinal) ?? nation.policyOrdinal,
@@ -373,6 +424,7 @@ export function applyBlitzNationEdit(
       : edit?.forceActive === "FALSE"
         ? 1
         : nation.activeOrdinal,
+    effectiveScore: computeBlitzNationScore(nation.cities, projectBits, researchBits, avgInfraCents, unitsByMilitaryUnitOrdinal, rules),
   };
 }
 

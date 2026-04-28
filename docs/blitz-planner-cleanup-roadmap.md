@@ -24,25 +24,22 @@ User noted issues (these are where you have violated instructions):
   `BEIGE` → `GRAY` (ordinals read from generated `NATION_COLOR_LABELS`) when
   `effectiveNation.beigeTurns === 0`, so the swatch matches the cleared state
   instantly.
-- [ ] The frontend should not assume the score stays the same when overrides
-  change projects / research / military / infra. Today `BlitzNationRow.score`
-  is the raw populated score and never recomputes for edits, so war-range
-  filtering against an edited nation uses stale numbers. Backend gap
-  (verified against `PW.computeNonInfraScoreBase` / `PW.scoreBreakdown`):
-  the formula is `10 + Σ(Research.getScore()*level) + numProjects *
-  Projects.getScore() + (cities-1)*100 + totalInfra/40 + Σ unit.getScore(amt)`,
-  where `unit.getScore(amt)` is `unit.score * min(50 per-city, amt)` for
-  capped units (soldier/tank) and `unit.score * amt` otherwise. Per the
-  user note ("if score can be calculated by the frontend, just have the
-  backend provide the base state and drop score from the DTO"), the right
-  shape is to (1) ship the per-research-level / per-project / per-unit
-  coefficients on `BlitzMilitaryRules`, (2) drop `BlitzNationRow.score`
-  from the DTO, (3) attach an `effectiveScore` field on
-  `BlitzEffectiveNationMathView` produced by `applyBlitzNationEdit`, and
-  (4) switch `isInWarRange` / `computeLocalLegalEdges` to read it. Keep
-  the formula isolated in one helper so the frontend doesn't become a
-  second source of truth.
-- [x] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
+- [x] The frontend should not assume the score stays the same when overrides
+  change projects / research / military / infra. `BlitzNationRow.score` was
+  dropped from the DTO. `BlitzMilitaryRules` now ships
+  `researchScoreByOrdinal`, `projectScore`, `unitScoreByOrdinal`, and
+  `unitScoreCappedAt50ByOrdinal` (only for the six score-counted units;
+  INFRASTRUCTURE is excluded because its contribution rides on the separate
+  infra/40 term). `computeBlitzNationScore` in
+  `src/pages/war/blitz/blitzNationMath.ts` is the single source of truth on
+  the frontend; it mirrors `PW.computeNonInfraScoreBase` /
+  `PW.scoreBreakdown` exactly. `applyBlitzNationEdit` attaches
+  `effectiveScore` to `BlitzEffectiveNationMathView`. `isInWarRange` and
+  `formatLocalBlockReason` consume `effectiveScore`, the side-row sort uses
+  the base-score helper for stable ordering, and `buildBlitzSheetTsv`
+  recomputes the score column from rules + base inputs.
+- [ ] Broader issue. Please stop just patching the narrowest issue and leaving it still not correct overall. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
+- [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
   reuses cached `applyBlitzNationEdit` views when row/edit/rules refs are
   unchanged. Editing one override no longer rebuilds 200 effective views.
@@ -50,8 +47,8 @@ User noted issues (these are where you have violated instructions):
   pair scan in `computeLocalLegalEdges` still walks attacker × defender on
   every edit (O(N²)) and `createNationTableData` still rebuilds the row
   array on every effective-map ref change. Live browser profiling of the
-  remaining lag is still pending.
-- [x] Stop producing extremely coupled, gigantic files. The blitz page is
+  remaining lag is still pending. (User note: Not fixed. Unchecked. Better but still slow.)
+- [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`) lives in
   `src/pages/war/blitz/blitzLegality.ts`; the nation table
@@ -62,21 +59,21 @@ User noted issues (these are where you have violated instructions):
   is down from 1813 → 1047 lines and is now page-composition + reducer
   wiring + bulk-override controls. Further decomposition (bulk-override
   band into its own module) is possible but not required to pass the
-  "no gigantic file" gate.
-- [ ] Warning and edge explosion. Backend gap confirmed: `buildLegalEdgesOneWay`
-  in `SimEndpoints.java` adds every edge's validator warnings (plus an
-  `ACTIVE_PAIR_CONFLICT` per active pair) into the global `warnings[]`,
-  producing the user-reported `Warnings (46899)` for 200×200 populations.
-  The frontend no longer reads `BlitzPlanResponse.legalEdges` at all
-  (`getLegalManualWarDeclarerIds` / `getLegalManualWarTargetIds` and their
-  test block were deleted; hover and manual-declare validation use
-  `computeLocalLegalEdges`). Acceptance: drop the per-edge warning push,
-  emit warnings only for user-supplied actions (manual planned-war
-  rejections, planner diagnostics, fixed-edge violations), then remove
-  `legalEdges` from the DTO + `apitypes.d.ts` + `BlitzPlanResponse.java`.
-  Companion change: drop `BlitzWarning.detail` when the payload is
-  reconstructable from `code + attackerNationId + defenderNationId + warId`.
-- [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers. 
+  "no gigantic file" gate. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
+- [ ] Warning and edge explosion. The frontend already migrated off
+  `BlitzPlanResponse.legalEdges`. The backend now also stops fanning per-edge
+  `BlitzValidator` rejections and `ACTIVE_PAIR_CONFLICT` markers into the
+  global `warnings[]` list — `buildLegalEdgesOneWay` only writes them onto
+  `BlitzLegalEdge.blockedReasonOrdinals`. Global warnings are reserved for
+  user-supplied actions (rejected manual `BlitzPlannedWar`, planner
+  diagnostics, fixed-edge violations). Regression guard:
+  `SimEndpointsContractTest` now asserts that an impossible UPDECLARE edge
+  marks the edge as illegal but does NOT appear in `response.warnings()`.
+  Remaining followups (lower priority): drop `legalEdges` from the DTO +
+  `apitypes.d.ts` + `BlitzPlanResponse.java` since the frontend no longer
+  reads it; drop `BlitzWarning.detail` when the payload is reconstructable
+  from `code + attackerNationId + defenderNationId + warId`. (User note: Not fixed. You do not take meaningfull steps to avoid blitz warning detail construction)
+- [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
 - [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
 Specifies how enums will be mapped. Supported values are:
 asUnion - creates type alias to union of string enum values

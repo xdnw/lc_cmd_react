@@ -140,6 +140,24 @@ Use note: stop using this file as a changelog/history dump.
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control.
 
+## Recent (2026-04-28 evening)
+
+- Score recomputation: `BlitzMilitaryRules` gained `researchScoreByOrdinal`,
+  `projectScore`, `unitScoreByOrdinal`, and `unitScoreCappedAt50ByOrdinal`
+  (populated only for the six score-counted units; INFRASTRUCTURE is
+  excluded because its contribution comes from the separate infra/40 term).
+  `BlitzNationRow.score` was dropped from the DTO. The frontend gained
+  `computeBlitzNationScore` (single source of truth, mirrors
+  `PW.computeNonInfraScoreBase` / `PW.scoreBreakdown`) and an
+  `effectiveScore` field on `BlitzEffectiveNationMathView` populated by
+  `applyBlitzNationEdit`. `isInWarRange` now consumes
+  `(declarerScore, targetScore, rules)`; `computeLocalLegalEdges` and
+  `formatLocalBlockReason` feed it from the effective view, so editing
+  projects, research, military, or infra updates war-range filtering and
+  hover overlays without a planner rerun. `getSideRows` sorts with the
+  base-score helper so display order stays stable across edits, and
+  `buildBlitzSheetTsv` recomputes the score column from rules + base inputs.
+
 ## Recent (2026-04-28)
 
 - Decomposition: lifted `NationTableSection`, `NationReadOnlyDetails`,
@@ -201,40 +219,22 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Remaining Acceptance Gaps
 
-- Backend `BlitzPlanResponse.legalEdges` is now unread by the frontend but
-  still emitted, and `buildLegalEdgesOneWay` still pushes every edge's
-  validator warnings (and the per-edge `ACTIVE_PAIR_CONFLICT` warnings) into
-  the global `warnings[]`. For 200×200 populations this produces tens of
-  thousands of "Warnings (N)" entries even though no user input was invalid
-  (user-reported `Warnings (46899)`). Backend fix: emit warnings only for
-  user-supplied actions (manual `BlitzPlannedWar` rejections, planner
-  diagnostics, fixed-edge violations). Per-edge legality information already
-  rides on `BlitzLegalEdge.blockedReasonOrdinals`. Once warnings are
-  trimmed, drop `legalEdges` and the legal-edge slice of
-  `BlitzPlanResponse`/`apitypes.d.ts` because the frontend no longer reads
-  it. Companion change: `BlitzWarning` should drop the `detail` string when
-  the same payload is reconstructable from primitives.
-- Effective score is not recomputed when overrides change projects /
-  research / military / infra. `BlitzNationRow.score` is the raw populated
-  score, and `isInWarRange` (in `blitzLegality.ts`) reads it directly, so
-  war-range filtering against an edited nation uses stale numbers.
-  Backend gap (verified against `PW.computeNonInfraScoreBase` /
-  `PW.scoreBreakdown`): the formula is
-  `10 + Σ(Research.getScore()*level) + numProjects * Projects.getScore() +
-  (cities-1)*100 + totalInfra/40 + Σ unit.getScore(amt)`, where
-  `unit.getScore(amt)` is `unit.score * min(50 per-city, amt)` for soldiers
-  and tanks (capped per city) and the linear `unit.score * amt` for the
-  others. Per the user note, the right shape is to drop
-  `BlitzNationRow.score` from the DTO entirely and have the frontend
-  recompute from the same base inputs the backend already ships
-  (`cities`, `projectBits`, `researchBits`,
-  `unitsByMilitaryUnitOrdinal`, `avgInfraCents`) plus a small
-  per-research-level / per-project / per-unit coefficient table on
-  `BlitzMilitaryRules`. `applyBlitzNationEdit` then attaches an
-  `effectiveScore` field on `BlitzEffectiveNationMathView` and
-  `isInWarRange` / `computeLocalLegalEdges` switch to it. Avoid making
-  the frontend a second source of truth for the formula by keeping the
-  coefficients on the rules record and exposing exactly one helper.
+- Backend `BlitzPlanResponse.legalEdges` is now unread by the frontend AND
+  the backend no longer fans per-edge `BlitzValidator` rejections /
+  `ACTIVE_PAIR_CONFLICT` markers into the global `warnings[]` list — those
+  live only on `BlitzLegalEdge.blockedReasonOrdinals` now. The 46899-warning
+  explosion at 200×200 is resolved. Remaining (lower priority): drop the
+  legal-edge slice of `BlitzPlanResponse` / `apitypes.d.ts` since nothing
+  reads it; drop `BlitzWarning.detail` when the payload is reconstructable
+  from primitives.
+- Effective score is now recomputed when overrides change projects /
+  research / military / infra. `BlitzNationRow.score` was dropped from the
+  DTO. `BlitzMilitaryRules` ships score coefficients, the frontend's
+  `computeBlitzNationScore` mirrors `PW.computeNonInfraScoreBase` /
+  `PW.scoreBreakdown`, and `applyBlitzNationEdit` attaches `effectiveScore`
+  on `BlitzEffectiveNationMathView`. War-range checks, hover legality
+  formatting, side-row sorting, and the sheet-TSV score column all consume
+  it.
 - ~~Frontend still owns a redundant nation-name/alliance-name lookup loop~~
   Resolved: `BlitzNationRow` now also carries `loginDayChangeBp` and
   `weeklyActivityBp`, and `BlitzPlanResponse.outsiderNations` carries
@@ -344,6 +344,10 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 score-recompute pass, 19 pass)
+- `npx tsc --noEmit -p tsconfig.json` (2026-04-28 score-recompute pass, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28, BUILD SUCCESSFUL after BlitzMilitaryRules gained score coefficients and BlitzNationRow lost `score`)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest --tests link.locutus.discord.sim.BlitzPlannerTest --tests link.locutus.discord.util.battle.BlitzValidatorTest` (2026-04-28, BUILD SUCCESSFUL)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 local-legality + imperative hover pass, 20 pass)
 - `npx tsc --noEmit -p tsconfig.json` (2026-04-28 local-legality + imperative hover pass, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-27 VM/beige toggle + draft-request pass, 20 pass)

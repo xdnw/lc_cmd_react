@@ -61,16 +61,11 @@ export function formatNationLabel(nationId: number, labelById: Map<number, Blitz
   return labelById.get(nationId)?.nationName || `Nation ${nationId}`;
 }
 
-export function isInWarRange(declarer: BlitzNationRow | undefined, target: BlitzNationRow | undefined, rules: BlitzMilitaryRules): boolean {
-  if (!declarer || !target || declarer.score <= 0 || target.score <= 0) {
+export function isInWarRange(declarerScore: number, targetScore: number, rules: BlitzMilitaryRules): boolean {
+  if (declarerScore <= 0 || targetScore <= 0) {
     return false;
   }
-  // TODO(score-formula): switch to effective score once
-  // BlitzMilitaryRules exposes the P&W score coefficients (see roadmap user
-  // note). Today this still uses the raw `nation.score` populated by the
-  // backend, which is correct until the user edits military / projects /
-  // research / infra in a way that would alter score.
-  return target.score >= declarer.score * rules.warRangeMin && target.score <= declarer.score * rules.warRangeMax;
+  return targetScore >= declarerScore * rules.warRangeMin && targetScore <= declarerScore * rules.warRangeMax;
 }
 
 function isPairLegalForSideMode(sideModeOrdinal: number, declarerOnAttackerSide: boolean): boolean {
@@ -101,7 +96,7 @@ function evaluatePairLegality(options: {
   if (!isPairLegalForSideMode(options.sideModeOrdinal, options.declarerOnAttackerSide)) {
     reasons.push("side-mode");
   }
-  if (!isInWarRange(options.declarer, options.target, options.rules)) {
+  if (!isInWarRange(options.declarerEffective.effectiveScore, options.targetEffective.effectiveScore, options.rules)) {
     reasons.push("outside-score-range");
   }
   if ((options.declarerEffective.vmTurns ?? 0) > 0) {
@@ -237,11 +232,14 @@ export function formatLocalBlockReason(
   lookupByNationId: Map<number, BlitzNationLabel>,
 ): string {
   switch (reason) {
-    case "outside-score-range":
-      if (declarer && target && declarer.score > 0 && target.score > 0) {
-        return `${formatNationLabel(target.nationId, lookupByNationId)} score ${formatDecimal(target.score)} not in ${formatDecimal(declarer.score * rules.warRangeMin)}-${formatDecimal(declarer.score * rules.warRangeMax)}`;
+    case "outside-score-range": {
+      const declarerScore = declarerEffective?.effectiveScore ?? 0;
+      const targetScore = targetEffective?.effectiveScore ?? 0;
+      if (declarer && target && declarerScore > 0 && targetScore > 0) {
+        return `${formatNationLabel(target.nationId, lookupByNationId)} score ${formatDecimal(targetScore)} not in ${formatDecimal(declarerScore * rules.warRangeMin)}-${formatDecimal(declarerScore * rules.warRangeMax)}`;
       }
       return LOCAL_BLOCK_REASON_LABELS[reason];
+    }
     case "declarer-vm":
       return declarer
         ? `${formatNationLabel(declarer.nationId, lookupByNationId)} is in vacation mode (VM:${declarerEffective?.vmTurns ?? 0})`

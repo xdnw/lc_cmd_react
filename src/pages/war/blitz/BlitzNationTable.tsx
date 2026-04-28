@@ -94,6 +94,9 @@ export function passthroughEffectiveNation(row: BlitzNationRow): BlitzEffectiveN
     projectBits: row.projectBits,
     researchBits: row.researchBits,
     activeOrdinal: row.activeOrdinal,
+    // Without rules we cannot recompute; callers that hit this path do not
+    // run war-range / score-sort logic.
+    effectiveScore: 0,
   };
 }
 

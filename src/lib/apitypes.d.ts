@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-27 20:13:17.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-28 10:09:12.
 
 export interface WebError {
     error: string;
@@ -429,6 +429,10 @@ export interface BlitzMilitaryRules {
     spySatelliteDailyBuyBonus: number;
     spyBaseUnitCap: number;
     spyIntelligenceAgencyUnitCap: number;
+    researchScoreByOrdinal: number[];
+    projectScore: number;
+    unitScoreByOrdinal: number[];
+    unitScoreCappedAt50ByOrdinal: boolean[];
 }
 
 export interface BlitzNationRow {
@@ -436,7 +440,6 @@ export interface BlitzNationRow {
     nationName: string;
     allianceId: number;
     allianceName: string;
-    score: number;
     cities: number;
     unitsByMilitaryUnitOrdinal: number[];
     unitCapsByMilitaryUnitOrdinal: number[];

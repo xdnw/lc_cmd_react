@@ -2041,12 +2041,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timediff value (8w2d10h46m34s)."
+        "detail": "Default produced a normalized timediff value (8w2d11h5m10s)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timediff value (timediff:5049994000).",
-        "actualOutput": "timediff:5049994000"
+        "detail": "Paste emitted a timediff value (timediff:5051110000).",
+        "actualOutput": "timediff:5051110000"
       }
     },
     {
@@ -2061,12 +2061,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timediff value (8w2d10h46m34s)."
+        "detail": "Default produced a normalized timediff value (8w2d11h5m10s)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timediff value (timediff:5049994000).",
-        "actualOutput": "timediff:5049994000"
+        "detail": "Paste emitted a timediff value (timediff:5051110000).",
+        "actualOutput": "timediff:5051110000"
       }
     },
     {
@@ -2141,12 +2141,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timediff value (8w2d10h46m34s)."
+        "detail": "Default produced a normalized timediff value (8w2d11h5m10s)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timediff value (timediff:5049994000).",
-        "actualOutput": "timediff:5049994000"
+        "detail": "Paste emitted a timediff value (timediff:5051110000).",
+        "actualOutput": "timediff:5051110000"
       }
     },
     {
@@ -2161,12 +2161,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timediff value (8w2d10h46m34s)."
+        "detail": "Default produced a normalized timediff value (8w2d11h5m10s)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timediff value (timediff:5049994000).",
-        "actualOutput": "timediff:5049994000"
+        "detail": "Paste emitted a timediff value (timediff:5051110000).",
+        "actualOutput": "timediff:5051110000"
       }
     },
     {
@@ -2201,12 +2201,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timestamp input value (2026-04-28T09:46:34.000)."
+        "detail": "Default produced a normalized timestamp input value (2026-04-28T10:05:10.000)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timestamp value (timestamp:1777333594000).",
-        "actualOutput": "timestamp:1777333594000"
+        "detail": "Paste emitted a timestamp value (timestamp:1777334710000).",
+        "actualOutput": "timestamp:1777334710000"
       }
     },
     {
@@ -2221,12 +2221,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timestamp input value (2026-04-23T09:46:34.000)."
+        "detail": "Default produced a normalized timestamp input value (2026-04-23T10:05:10.000)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timestamp value (timestamp:1776901594000).",
-        "actualOutput": "timestamp:1776901594000"
+        "detail": "Paste emitted a timestamp value (timestamp:1776902710000).",
+        "actualOutput": "timestamp:1776902710000"
       }
     },
     {
@@ -2321,12 +2321,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timestamp input value (2026-04-28T09:46:34.000)."
+        "detail": "Default produced a normalized timestamp input value (2026-04-28T10:05:10.000)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timestamp value (timestamp:1777333594000).",
-        "actualOutput": "timestamp:1777333594000"
+        "detail": "Paste emitted a timestamp value (timestamp:1777334710000).",
+        "actualOutput": "timestamp:1777334710000"
       }
     },
     {
@@ -2341,12 +2341,12 @@
       },
       "defaultValue": {
         "status": "pass",
-        "detail": "Default produced a normalized timestamp input value (2026-04-23T09:46:34.000)."
+        "detail": "Default produced a normalized timestamp input value (2026-04-23T10:05:10.000)."
       },
       "paste": {
         "status": "pass",
-        "detail": "Paste emitted a timestamp value (timestamp:1776901594000).",
-        "actualOutput": "timestamp:1776901594000"
+        "detail": "Paste emitted a timestamp value (timestamp:1776902710000).",
+        "actualOutput": "timestamp:1776902710000"
       }
     },
     {

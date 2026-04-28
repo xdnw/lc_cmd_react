@@ -50,6 +50,22 @@ const MOCK_BLITZ_MILITARY_RULES: BlitzMilitaryRules = {
   spySatelliteDailyBuyBonus: 1,
   spyBaseUnitCap: 50,
   spyIntelligenceAgencyUnitCap: 60,
+  researchScoreByOrdinal: [],
+  projectScore: 20,
+  unitScoreByOrdinal: [
+    // soldier, tank, aircraft, ship match the PnW score table; other slots
+    // are 0 because tests only exercise these four units.
+    0.025,
+    0.5,
+    1.5,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+  ],
+  unitScoreCappedAt50ByOrdinal: [true, true, false, false, false, false, true, false, true],
 };
 
 function createResponse(): BlitzPlanResponse {
@@ -64,7 +80,6 @@ function createResponse(): BlitzPlanResponse {
         nationName: "Alpha",
         allianceId: 1,
         allianceName: "A1",
-        score: 2000,
         cities: 16,
         unitsByMilitaryUnitOrdinal: [10000, 1000, 200, 20, 0, 3, 1, 10, 0],
         unitCapsByMilitaryUnitOrdinal: [12000, 1200, 250, 25, 0, 5, 2, 60, 0],
@@ -92,7 +107,6 @@ function createResponse(): BlitzPlanResponse {
         nationName: "Bravo",
         allianceId: 1,
         allianceName: "A1",
-        score: 1900,
         cities: 14,
         unitsByMilitaryUnitOrdinal: [9500, 900, 190, 18, 0, 2, 1, 8, 0],
         unitCapsByMilitaryUnitOrdinal: [11000, 1100, 220, 22, 0, 5, 2, 60, 0],
@@ -120,7 +134,6 @@ function createResponse(): BlitzPlanResponse {
         nationName: "Target One",
         allianceId: 2,
         allianceName: "Enemy A",
-        score: 2100,
         cities: 18,
         unitsByMilitaryUnitOrdinal: [11000, 1200, 220, 22, 0, 2, 1, 12, 0],
         unitCapsByMilitaryUnitOrdinal: [12500, 1300, 240, 24, 0, 5, 2, 60, 0],
@@ -148,7 +161,6 @@ function createResponse(): BlitzPlanResponse {
         nationName: "Target Two",
         allianceId: 3,
         allianceName: "Enemy B",
-        score: 1500,
         cities: 12,
         unitsByMilitaryUnitOrdinal: [9000, 850, 180, 17, 0, 1, 0, 7, 0],
         unitCapsByMilitaryUnitOrdinal: [10000, 1000, 200, 20, 0, 5, 2, 60, 0],

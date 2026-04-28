@@ -18,6 +18,7 @@ import { CM, getTypeBreakdown } from "@/utils/Command";
 
 import {
   applyBlitzNationEdit,
+  computeBlitzNationScore,
   parseProjectBitsInput,
   parseResearchBitsInput,
 } from "./blitzNationMath";
@@ -103,18 +104,29 @@ function getSideRows(activeResponse: BlitzPlanResponse | null, side: "attackers"
     return EMPTY_NATION_ROWS;
   }
 
+  const rules = activeResponse.rules;
   const sideIds = new Set(side === "attackers" ? activeResponse.attackerNationIds : activeResponse.defenderNationIds);
+  // Sort by base (un-edited) score so display order stays stable while the
+  // user edits overrides. computeBlitzNationScore mirrors the backend
+  // formula so this matches what the planner sees on first build.
   return activeResponse.nations
     .filter((nation) => sideIds.has(nation.nationId))
+    .map((nation) => ({
+      nation,
+      score: rules
+        ? computeBlitzNationScore(nation.cities, nation.projectBits, nation.researchBits, nation.avgInfraCents, nation.unitsByMilitaryUnitOrdinal, rules)
+        : 0,
+    }))
     .sort((left, right) => {
       if (right.score !== left.score) {
         return right.score - left.score;
       }
-      if (right.cities !== left.cities) {
-        return right.cities - left.cities;
+      if (right.nation.cities !== left.nation.cities) {
+        return right.nation.cities - left.nation.cities;
       }
-      return left.nationId - right.nationId;
-    });
+      return left.nation.nationId - right.nation.nationId;
+    })
+    .map(({ nation }) => nation);
 }
 
 function normalizeSelectedIds(ids: Set<TableRowId>): Set<number> {

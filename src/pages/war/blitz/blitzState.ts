@@ -22,7 +22,7 @@ import {
   type BlitzWarReplayState,
   labelFromOrdinal,
 } from "./blitzApi";
-import { applyBlitzNationEdit, diffBits, mmrOverridesForNation } from "./blitzNationMath";
+import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation } from "./blitzNationMath";
 
 export type BlitzResultMode = "preview" | "run";
 export type BlitzForceActiveValue = "AUTO" | "TRUE" | "FALSE";
@@ -801,7 +801,7 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
       String(defender.unitsByMilitaryUnitOrdinal[1] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[2] ?? 0),
       String(defender.unitsByMilitaryUnitOrdinal[3] ?? 0),
-      formatDecimal(defender.score),
+      formatDecimal(response.rules ? computeBlitzNationScore(defender.cities, defender.projectBits, defender.researchBits, defender.avgInfraCents, defender.unitsByMilitaryUnitOrdinal, response.rules) : 0),
       String(defender.beigeTurns),
       formatInactiveMinutes(defender.inactiveMinutes),
       formatActivityBp(defender.loginDayChangeBp),

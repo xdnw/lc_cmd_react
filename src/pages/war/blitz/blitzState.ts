@@ -1,4 +1,10 @@
-import { parseSearchParamStringRecord, writeSearchParamStringRecord, type SearchParamStringSpec } from "@/lib/searchParams";
+import {
+  parseSearchParamStringRecord,
+  readSearchParamBoolean,
+  writeSearchParamBoolean,
+  writeSearchParamStringRecord,
+  type SearchParamStringSpec,
+} from "@/lib/searchParams";
 import {
   formatActivityBp,
   formatDecimal,
@@ -42,9 +48,12 @@ export type BlitzPlannerFieldState = {
 export type BlitzPlannerSearchParamState = {
   attackers?: string;
   defenders?: string;
+  includeExistingWars?: boolean;
 };
 
-const BLITZ_PLANNER_SEARCH_PARAM_SPEC: SearchParamStringSpec<BlitzPlannerSearchParamState> = {
+type BlitzPlannerSelectorSearchParamState = Pick<BlitzPlannerSearchParamState, "attackers" | "defenders">;
+
+const BLITZ_PLANNER_SEARCH_PARAM_SPEC: SearchParamStringSpec<BlitzPlannerSelectorSearchParamState> = {
   attackers: {},
   defenders: {},
 };
@@ -207,14 +216,21 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
 }
 
 export function parseBlitzPlannerSearchParamState(searchParams: URLSearchParams): BlitzPlannerSearchParamState {
-  return parseSearchParamStringRecord(searchParams, BLITZ_PLANNER_SEARCH_PARAM_SPEC);
+  return {
+    ...parseSearchParamStringRecord(searchParams, BLITZ_PLANNER_SEARCH_PARAM_SPEC),
+    includeExistingWars: readSearchParamBoolean(searchParams, "includeExistingWars"),
+  };
 }
 
 export function writeBlitzPlannerSearchParamState(
   searchParams: URLSearchParams,
   values: BlitzPlannerSearchParamState,
 ): URLSearchParams {
-  return writeSearchParamStringRecord(searchParams, values, BLITZ_PLANNER_SEARCH_PARAM_SPEC);
+  return writeSearchParamBoolean(
+    writeSearchParamStringRecord(searchParams, values, BLITZ_PLANNER_SEARCH_PARAM_SPEC),
+    "includeExistingWars",
+    values.includeExistingWars,
+  );
 }
 
 export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlannerAction): BlitzPlannerState {

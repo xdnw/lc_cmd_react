@@ -392,17 +392,21 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 2.7 Manual declaration UX
 
-- [ ] Replace the dropdown+button pair with a single dropdown-button
+- [x] Replace the dropdown+button pair with a single dropdown-button
   whose default action is Declare (offensive / defensive submenu).
-  Reuse the existing dropdown-button component; do not invent a new one.
-- [ ] Same pattern for the activity action (single dropdown-button, not
-  dropdown + button).
-- [ ] Selection: checkboxes on attacker and defender rows. Allow
+  Done: `DropdownActionButton` is a shared `src/components/ui` primitive built
+  over the existing `Button` + `DropdownMenu` stack. The blitz Declare control
+  defaults to offensive declarations and keeps defensive declarations in the
+  secondary menu.
+- [x] Same pattern for the activity action (single dropdown-button, not
+  dropdown + button). The default action is `Force active`; the menu retains
+  `Force inactive` and `Unset override`, and the action respects trace locks.
+- [x] Selection: checkboxes on attacker and defender rows. Allow
   selecting one nation on one side and many on the other.
-- [ ] Pre-flight validation: if invalid, raise an error modal listing
+- [x] Pre-flight validation: if invalid, raise an error modal listing
   ALL invalid pairs with the exact reason per pair. Do NOT stop at the
   first invalid one.
-- [ ] Reasons must be precise (name the nation missing the slot, the
+- [x] Reasons must be precise (name the nation missing the slot, the
   exact war range bound missed, etc.). Avoid wordy vague phrasing like
   "Invalid Declaration".
 - [ ] Reject reasons MUST cover: outside war range
@@ -554,10 +558,13 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 4.6 Query string handling
 
-- [ ] Stage 1 query-string persistence MUST use the shared search-params
+- [x] Stage 1 query-string persistence MUST use the shared search-params
   helpers (`src/lib/searchParams.ts` or equivalent). No bespoke
-  blitz-only query-string serialization.
-- [ ] Persisted keys: `attackers`, `defenders`, `includeExistingWars`.
+  blitz-only query-string serialization. Done: boolean query handling lives in
+  `readSearchParamBoolean` / `writeSearchParamBoolean`, and blitz route state
+  goes through `parseBlitzPlannerSearchParamState` /
+  `writeBlitzPlannerSearchParamState`.
+- [x] Persisted keys: `attackers`, `defenders`, `includeExistingWars`.
   Persist only at explicit commit points (selector blur, Build tables,
   bootstrap-toggle change).
 

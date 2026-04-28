@@ -25,6 +25,35 @@ export function readTrimmedSearchParam(searchParams: URLSearchParams, ...keys: r
   return undefined;
 }
 
+export function readSearchParamBoolean(
+  searchParams: URLSearchParams,
+  key: string,
+  fallback?: boolean,
+  aliases: readonly string[] = [],
+): boolean | undefined {
+  const value = readTrimmedSearchParam(searchParams, key, ...aliases)?.toLowerCase();
+  if (value == null) return fallback;
+  if (["1", "true", "yes", "y", "on"].includes(value)) return true;
+  if (["0", "false", "no", "n", "off"].includes(value)) return false;
+  return fallback;
+}
+
+export function writeSearchParamBoolean(
+  searchParams: URLSearchParams,
+  key: string,
+  value: boolean | undefined,
+  aliases: readonly string[] = [],
+): URLSearchParams {
+  const next = new URLSearchParams(searchParams);
+  if (value == null) {
+    next.delete(key);
+  } else {
+    next.set(key, value ? "true" : "false");
+  }
+  aliases.forEach((alias) => next.delete(alias));
+  return next;
+}
+
 export function parseSearchParamStringRecord<T extends SearchParamStringRecord>(
   searchParams: URLSearchParams,
   spec: SearchParamStringSpec<T>,

@@ -350,16 +350,18 @@ describe("buildBlitzPlanRequest", () => {
 
 
 describe("blitz planner search params", () => {
-  it("uses shared string-record helpers for attackers and defenders", () => {
+  it("uses shared search-param helpers for selectors and bootstrap mode", () => {
     const next = writeBlitzPlannerSearchParamState(new URLSearchParams("x=1"), {
       attackers: "aa:1",
       defenders: "~enemies",
+      includeExistingWars: false,
     });
 
-    expect(next.toString()).toBe("x=1&attackers=aa%3A1&defenders=%7Eenemies");
+    expect(next.toString()).toBe("x=1&attackers=aa%3A1&defenders=%7Eenemies&includeExistingWars=false");
     expect(parseBlitzPlannerSearchParamState(next)).toEqual({
       attackers: "aa:1",
       defenders: "~enemies",
+      includeExistingWars: false,
     });
   });
 });

@@ -15,6 +15,8 @@ Use note: stop using this file as a changelog/history dump.
   to `?attackers=&defenders=&includeExistingWars=` only at explicit commit points
   such as selector blur, `Build tables`, and bootstrap-toggle changes, so query
   state stays after `/war/blitz` without effect-driven router churn during input.
+  The route contract now uses the shared search-param helpers for all three
+  persisted keys, including boolean handling for `includeExistingWars`.
   Building tables collapses that section, but it remains user-expandable.
 - `Build tables` now resolves attacker and defender populations and active-war
   context through one structured `/blitzplan` call with `runAssignment=false`.
@@ -70,9 +72,11 @@ Use note: stop using this file as a changelog/history dump.
   `Clear beige` / `Clear VM` toggles, and reset controls. One visually
   distinct apply action commits filled override fields from the bottom of the
   band. Shared single-select `ArgInput` controls now expose a root clear action,
-  so War Policy is clearable without a blitz-only side button. MMR is UI-only
-  convenience that expands into exact unit and buy arrays in reducer state
-  before requests are built.
+  so War Policy is clearable without a blitz-only side button. The activity
+  override uses the shared default-action dropdown button: `Force active` is the
+  primary action, with `Force inactive` / `Unset override` in the menu, and all
+  paths respect trace locks. MMR is UI-only convenience that expands into exact
+  unit and buy arrays in reducer state before requests are built.
 - Backend draft snapshots and legality now honor the same edit contract the UI
   sends. `BlitzDraftEdit.clearBeige` / `clearVacationMode` flow through
   `SimEndpoints.draftSnapshots`, preview row rendering, snapshot-backed
@@ -81,10 +85,12 @@ Use note: stop using this file as a changelog/history dump.
   candidate admission/execution now reject VM declarers, VM targets, and beige
   defenders before assignment.
 - Manual declarations are checkbox-driven from selected attacker/defender rows.
-  The Declare action is a dropdown button with offensive/defensive directions,
-  batches accepted drafts through one reducer action, and rejects all invalid
-  pairs before mutating drafts. Errors name the specific pair and reason: empty
-  side selection, self/active-war pairs, duplicate or reciprocal draft pairs,
+  The Declare action is a default-action dropdown button: the primary click
+  declares selected attackers offensively against selected defenders, and the
+  menu keeps defensive declarations available. It batches accepted drafts
+  through one reducer action and rejects all invalid pairs before mutating
+  drafts. Errors name the specific pair and reason: empty side selection,
+  self/active-war pairs, duplicate or reciprocal draft pairs,
   the exact nation missing an offensive/defensive slot, planner-blocked edges
   when a legal-edge graph exists, score-range misses using the backend war
   range constants (`0.75` to `2.5`), forced-inactive overrides, either side
@@ -209,6 +215,24 @@ Use note: stop using this file as a changelog/history dump.
   `H:\Github\locutus3`; frontend focused `blitzState.test.ts` passed (22
   tests), focused ESLint on touched blitz/table files passed, and `npm run
   typecheck` passed.
+
+## Recent (2026-04-28 evening pass 12)
+
+- Shared dropdown action primitive: added `DropdownActionButton` under
+  `src/components/ui`, backed by the existing `Button` and `DropdownMenu`
+  pieces. Blitz uses it for Declare (default offensive declaration, defensive
+  declarations in the menu) and Activity (default Force active, Force inactive /
+  Unset override in the menu). Activity now respects trace locks just like the
+  other override mutations.
+- Query-string helper cleanup: `includeExistingWars` no longer has page-local
+  parsing/writing in `index.tsx`. Shared `readSearchParamBoolean` /
+  `writeSearchParamBoolean` live in `src/lib/searchParams.ts`, and blitz route
+  state persists `attackers`, `defenders`, and `includeExistingWars` through
+  the blitz state helper at explicit commit points.
+- Verification: focused `dropdown-action-button.test.tsx` +
+  `blitzState.test.ts` passed (26 tests), focused ESLint on touched UI/blitz
+  files passed, `npm run typecheck` passed, and `npm run build` passed with the
+  existing sourcemap/chunk-size warnings.
 
 ## Recent (2026-04-28 evening pass 11)
 
@@ -621,6 +645,10 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/components/ui/dropdown-action-button.test.tsx + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 12, 26 pass)
+- `npx eslint src/components/ui/dropdown-action-button.tsx src/components/ui/dropdown-action-button.test.tsx src/lib/searchParams.ts src/pages/war/blitz/BlitzControlBands.tsx src/pages/war/blitz/blitzState.ts src/pages/war/blitz/blitzState.test.ts src/pages/war/blitz/index.tsx --max-warnings 0` (2026-04-28 evening pass 12, exit 0)
+- `npm run typecheck` (2026-04-28 evening pass 12, exit 0)
+- `npm run build` (2026-04-28 evening pass 12, exit 0 with existing sourcemap/chunk-size warnings)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 4, page split + warning-detail dependency drop, 19 pass)
 - `npx tsc --noEmit -p tsconfig.json` (2026-04-28 evening pass 4, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 2, decomposition + incremental legality cache, 19 pass)

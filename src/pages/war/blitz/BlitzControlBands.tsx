@@ -4,7 +4,8 @@ import { Copy } from "lucide-react";
 import ArgInput from "@/components/cmd/ArgInput";
 import { Button } from "@/components/ui/button";
 import { CompactSegmentedControl } from "@/components/ui/compact-segmented-control";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownActionButton } from "@/components/ui/dropdown-action-button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
@@ -161,6 +162,7 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
     const next = event.currentTarget.dataset.forceActive as BlitzForceActiveValue | undefined;
     if (next) props.onForceActive(next);
   }, [props]);
+  const handleForceActiveDefault = useCallback(() => props.onForceActive("TRUE"), [props]);
 
   const handleApply = useCallback(() => {
     props.onApply({ warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, unitCounts, unitsBoughtToday, clearBeige, clearVacationMode });
@@ -174,21 +176,25 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   }, []);
 
   const noSelection = props.selectedCount === 0;
+  const activityDisabled = noSelection || props.editLocked;
   return (
     <div className="border-l-2 border-l-amber-500 bg-muted/10 px-2 py-1.5">
       <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <FieldShell label="Activity">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" className="w-full justify-between rounded-sm">Set activity</Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-44">
-              <DropdownMenuItem data-force-active="TRUE" onClick={handleActivityMenuClick} disabled={noSelection}>Force active</DropdownMenuItem>
-              <DropdownMenuItem data-force-active="FALSE" onClick={handleActivityMenuClick} disabled={noSelection}>Force inactive</DropdownMenuItem>
-              <DropdownMenuItem data-force-active="AUTO" onClick={handleActivityMenuClick} disabled={noSelection}>Unset override</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <DropdownActionButton
+            label="Force active"
+            dropdownLabel="Activity actions"
+            variant="outline"
+            className="w-full"
+            contentClassName="w-44"
+            disabled={activityDisabled}
+            onDefaultAction={handleForceActiveDefault}
+          >
+            <DropdownMenuItem data-force-active="TRUE" onClick={handleActivityMenuClick} disabled={activityDisabled}>Force active</DropdownMenuItem>
+            <DropdownMenuItem data-force-active="FALSE" onClick={handleActivityMenuClick} disabled={activityDisabled}>Force inactive</DropdownMenuItem>
+            <DropdownMenuItem data-force-active="AUTO" onClick={handleActivityMenuClick} disabled={activityDisabled}>Unset override</DropdownMenuItem>
+          </DropdownActionButton>
         </FieldShell>
 
         <FieldShell label="War Policy">
@@ -342,15 +348,16 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
         <div className="mt-0.5 text-xs text-muted-foreground">Check nations on both sides, then declare, or run the planner to assign wars.</div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" disabled={props.editLocked}>Declare</Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-44">
+        <DropdownActionButton
+          label="Declare"
+          dropdownLabel="Declaration actions"
+          contentClassName="w-44"
+          disabled={props.editLocked}
+          onDefaultAction={props.onDeclareOffensive}
+        >
             <DropdownMenuItem data-direction="offensive" onClick={handleDeclareMenuClick}>Offensive declarations</DropdownMenuItem>
             <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownActionButton>
         <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>{clearWarButtonLabel(props.attackerOutgoingWarCount, "attacker", "off")}</Button>
         <Button size="sm" variant="outline" onClick={props.onClearAttackerDefWars} disabled={props.editLocked || props.attackerIncomingWarCount === 0}>{clearWarButtonLabel(props.attackerIncomingWarCount, "attacker", "def")}</Button>
         <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>{clearWarButtonLabel(props.defenderOutgoingWarCount, "defender", "off")}</Button>

@@ -68,16 +68,6 @@ type BlitzRouteSearchParamOverrides = Partial<{
   includeExistingWars: boolean;
 }>;
 
-function parseIncludeExistingWarsSearchParam(searchParams: URLSearchParams, fallback: boolean): boolean {
-  const rawValue = searchParams.get("includeExistingWars")?.trim().toLowerCase();
-  if (!rawValue) {
-    return fallback;
-  }
-
-  return rawValue !== "false" && rawValue !== "0";
-}
-
-
 function getSideRows(activeResponse: BlitzPlanResponse | null, side: "attackers" | "defenders"): BlitzNationRow[] {
   if (!activeResponse) {
     return EMPTY_NATION_ROWS;
@@ -159,7 +149,7 @@ export default function BlitzPlannerPage() {
       ...initial,
       attackers: params.attackers ?? initial.attackers,
       defenders: params.defenders ?? initial.defenders,
-      includeExistingWars: parseIncludeExistingWarsSearchParam(initialSearchParams, initial.includeExistingWars),
+      includeExistingWars: params.includeExistingWars ?? initial.includeExistingWars,
     };
   });
   const queryClient = useQueryClient();
@@ -234,8 +224,8 @@ export default function BlitzPlannerPage() {
       const next = writeBlitzPlannerSearchParamState(previousSearchParams, {
         attackers: overrides?.attackers ?? state.attackers,
         defenders: overrides?.defenders ?? state.defenders,
+        includeExistingWars: overrides?.includeExistingWars ?? state.includeExistingWars,
       });
-      next.set("includeExistingWars", (overrides?.includeExistingWars ?? state.includeExistingWars) ? "true" : "false");
       return next;
     }, { replace: true, preventScrollReset: true });
   }, [setSearchParams, state.attackers, state.defenders, state.includeExistingWars]);

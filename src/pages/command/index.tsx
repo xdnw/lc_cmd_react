@@ -26,8 +26,8 @@ import { deepEqual } from '@/lib/utils';
 
 export default function CommandPage() {
     const { command } = useParams();
-    useLocation();
-    const queryParams = getQueryParams();
+    const location = useLocation();
+    const queryParams = useMemo(() => getQueryParams(), [location.search]);
     const forceMountAll = queryParams.get("mount") === "all" || queryParams.get("forceMount") === "all" || queryParams.get("forceMountAll") === "1";
     const benchMode = queryParams.get("bench") === "1";
     const cmdObj = useMemo(() => {
@@ -59,16 +59,17 @@ export default function CommandPage() {
     }, [queryParams]);
     const commandArgs = useMemo(() => cmdObj?.getArguments() ?? [], [cmdObj]);
     const normalizedInitialValues = useMemo(() => {
-        const argsByName = new Map(commandArgs.map((arg) => [arg.name, arg]));
+        const argsByNameLower = new Map(commandArgs.map((arg) => [arg.name.toLowerCase(), arg]));
 
         return Object.entries(initialValues).reduce<Record<string, string>>((accumulator, [key, value]) => {
-            const arg = argsByName.get(key);
+            const arg = argsByNameLower.get(key.toLowerCase());
+            const canonicalKey = arg ? arg.name : key;
             const normalizedValue = arg
                 ? normalizeArgInitialValue(arg.getTypeBreakdown(), value, { isOptional: arg.arg.optional })
                 : value;
 
             if (normalizedValue) {
-                accumulator[key] = normalizedValue;
+                accumulator[canonicalKey] = normalizedValue;
             }
 
             return accumulator;

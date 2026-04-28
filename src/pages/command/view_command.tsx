@@ -3,7 +3,7 @@ import { useDialog } from "../../components/layout/DialogContext";
 import React, { useMemo } from "react";
 import { RenderResponse } from "@/components/cmd/useCommandExecution";
 import { WebViewCommand } from "../../lib/apitypes";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import CopyToClipboard from "../../components/ui/copytoclipboard";
 import { AnyCommandPath, CommandArguments, CommandPath } from "../../utils/Command";
@@ -11,24 +11,15 @@ import { COMMANDS } from "../../lib/commands";
 import CommandsPage from "../commands";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import type { ShowDialogFn } from "@/lib/dialog";
-
-function toMap(searchParams: URLSearchParams): { [key: string]: string } {
-    const map: { [key: string]: string } = {};
-    searchParams.forEach((value, key) => {
-        map[key] = value;
-    });
-    return map;
-}
+import { buildArgsQueryString, readRouteArgsFromLocation } from "@/lib/routeArgs";
 
 export default function ViewCommandPage() {
     const { command } = useParams<{ command: string }>();
-    // useSearchParams();
-    const [searchParams] = useSearchParams();
+    const args = readRouteArgsFromLocation();
     if (!command) {
         return <CommandsPage />
     }
-    // search params to object {[key: string]: string}
-    return <ViewCommand command={command.split(" ") as AnyCommandPath} args={toMap(searchParams)} />;
+    return <ViewCommand command={command.split(" ") as AnyCommandPath} args={args as Partial<CommandArguments<typeof COMMANDS.commands, AnyCommandPath>>} />;
 }
 
 export function ViewCommand<P extends AnyCommandPath>(
@@ -38,10 +29,12 @@ export function ViewCommand<P extends AnyCommandPath>(
         className?: string
     }) {
     const { showDialog } = useDialog();
+    const queryString = buildArgsQueryString(args as Record<string, string | string[] | undefined>);
+    const editUrl = `${process.env.BASE_PATH}command/${command.join(" ")}${queryString ? `?${queryString}` : ""}`;
 
     return <>
         <Button variant="outline" size="sm" asChild>
-            <Link to={`${process.env.BASE_PATH}command/${command.join(" ")}?${new URLSearchParams(args as { [key: string]: string }).toString()}`}>Edit</Link>
+            <Link to={editUrl}>Edit</Link>
         </Button>
         <Button variant="outline" size="sm" asChild className="ms-1">
             <CopyToClipboard text="Copy Command" copy={`/${command.join(" ")} ${Object.entries(args).map(([key, value]) => `${key}:${value as string}`).join(" ")}`}

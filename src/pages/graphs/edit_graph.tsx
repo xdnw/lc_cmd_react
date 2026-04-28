@@ -1,94 +1,99 @@
 import { WebGraph } from "../../lib/apitypes";
-import React, { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ChartWithButtons } from "./SimpleChart";
 import { getGraphEndpoints, humanizeEndpointLabel } from "../../utils/GraphUtil";
 import { ApiFormInputs } from "@/components/api/apiform";
-import { CommonEndpoint, QueryResult } from "@/lib/BulkQuery";
-
-
+import type { QueryResult } from "@/lib/BulkQuery";
+import {
+  filterEndpointArgsForRequest,
+  readRouteArgsFromLocation,
+  type EndpointArgValues,
+} from "@/pages/rankings/rankingRouteArgs";
 
 export default function ParamEditGraph() {
-    const { type } = useParams<{ type: string }>();
-    const selected = type ? getGraphEndpoints()[type.toLowerCase()] : undefined;
-    if (!selected) {
-        return <PickAnEndpoint />
-    }
-    return <>
-        <h1 className="text-4xl text-center font-bold">
-            {humanizeEndpointLabel(selected.endpoint.url)}
-        </h1>
-        <EditGraph endpoint={selected} />
+  const { type } = useParams<{ type: string }>();
+  const selected = type ? getGraphEndpoints()[type.toLowerCase()] : undefined;
+  const routeArgs = readRouteArgsFromLocation();
+
+  if (!selected) {
+    return <PickAnEndpoint />;
+  }
+
+  const defaultArgs = filterEndpointArgsForRequest(selected.endpoint, routeArgs);
+
+  return (
+    <>
+      <h1 className="text-4xl text-center font-bold">{humanizeEndpointLabel(selected.endpoint.url)}</h1>
+      <EditGraph endpoint={selected} endpointName={selected.endpoint.name} defaultArgs={defaultArgs} />
     </>
+  );
 }
 
 export function PickAnEndpoint() {
-    return <div className="container bg-light/10 border border-light/10 p-2 rounded mt-2">
-        <h1 className="text-xl font-bold mb-2">Pick a Graph Option</h1>
-        <p className="mb-2">Please select one of the options below</p>
-        <ul className="list-disc pl-5">
-            {Object.values(getGraphEndpoints()).map(endpoint => (
-                <li key={endpoint.endpoint.name} className="mb-1">
-                    <Link className="text-blue-600 hover:text-blue-800 underline"
-                        to={`${process.env.BASE_PATH}edit_graph/${endpoint.endpoint.name}`}>
-                        {humanizeEndpointLabel(endpoint.endpoint.url)}
-                    </Link>
-                </li>
-            ))}
-        </ul>
+  return (
+    <div className="container bg-light/10 border border-light/10 p-2 rounded mt-2">
+      <h1 className="text-xl font-bold mb-2">Pick a Graph Option</h1>
+      <p className="mb-2">Please select one of the options below</p>
+      <ul className="list-disc pl-5">
+        {Object.values(getGraphEndpoints()).map((endpoint) => (
+          <li key={endpoint.endpoint.name} className="mb-1">
+            <Link
+              className="text-blue-600 hover:text-blue-800 underline"
+              to={`${process.env.BASE_PATH}edit_graph/${endpoint.endpoint.name}`}
+            >
+              {humanizeEndpointLabel(endpoint.endpoint.url)}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
+  );
 }
 
-function EditGraph<U extends { [key: string]: string | string[] | undefined }, V extends { [key: string]: string | string[] | undefined }>(
-    { endpoint, args }: {
-        endpoint: CommonEndpoint<WebGraph, U, V>,
-        args?: U
-    }) {
-    const [graph, setGraph] = useState<WebGraph | null>(null);
+function EditGraph({
+  endpoint,
+  endpointName,
+  defaultArgs,
+}: {
+  endpoint: ReturnType<typeof getGraphEndpoints>[string];
+  endpointName: string;
+  defaultArgs: EndpointArgValues;
+}) {
+  const [graph, setGraph] = useState<WebGraph | null>(null);
+  const [usedArgs, setUsedArgs] = useState<EndpointArgValues>(defaultArgs);
 
-    // Memoize initial state to avoid re-initializing on re-renders
-    const initialArgs = useMemo(() => args || {} as U, [args]);
-    const [usedArgs, setUsedArgs] = useState<U>(initialArgs);
+  useEffect(() => {
+    setGraph(null);
+    setUsedArgs(defaultArgs);
+  }, [defaultArgs, endpointName]);
 
-    // Memoize the default values to prevent unnecessary re-renders
-    const defaultValues = useMemo(() => ({ ...args } as V), [args]);
+  const handleResponse = useCallback(
+    ({ data, query }: Omit<QueryResult<WebGraph>, "data"> & { data: NonNullable<QueryResult<WebGraph>["data"]> }) => {
+      setGraph(data);
+      setUsedArgs(query);
+    },
+    [],
+  );
 
-    // Wrap handler in useCallback to prevent recreation on each render
-    const handleResponse = useCallback(({ data: newData, query }: Omit<QueryResult<WebGraph>, 'data'> & { data: NonNullable<QueryResult<WebGraph>['data']>; }) => {
-        setGraph(newData);
-        setUsedArgs(query as U);
-        console.log("Setting graph", newData);
-    }, [setUsedArgs, setGraph]);
-
-    // Memoize the form component to prevent re-renders when parent re-renders
-    const formComponent = useMemo(() => (
-        <ApiFormInputs<WebGraph, U, V>
-            endpoint={endpoint}
-            showArguments={Object.keys(endpoint.endpoint.args) as (keyof U)[]}
-            classes="bg-destructive"
-            label="Generate Graph"
-            default_values={defaultValues}
-            handle_response={handleResponse}
-        />
-    ), [endpoint, defaultValues, handleResponse]);
-
-    // Memoize the chart component to prevent re-renders
-    const chartComponent = useMemo(() =>
-        graph != null ? (
-            <ChartWithButtons
-                graph={graph}
-                endpointName={endpoint.endpoint.name}
-                usedArgs={usedArgs}
-            />
-        ) : null
-        , [graph, endpoint.endpoint.name, usedArgs]);
-
-    return (
-        <div className="container bg-light/10 border border-light/10 p-2 mt-2">
-            <pre className="whitespace-pre-wrap break-all">{endpoint.endpoint.desc}</pre>
-            {endpoint.endpoint.desc && <hr className="my-2" />}
-            {formComponent}
-            {chartComponent}
+  return (
+    <div className="container bg-light/10 border border-light/10 p-2 mt-2">
+      <pre className="whitespace-pre-wrap break-all">{endpoint.endpoint.desc}</pre>
+      {endpoint.endpoint.desc ? <hr className="my-2" /> : null}
+      <ApiFormInputs<WebGraph, EndpointArgValues, EndpointArgValues>
+        endpoint={endpoint}
+        showArguments={Object.keys(endpoint.endpoint.args)}
+        includeDefaultArguments
+        classes="bg-destructive"
+        label="Generate Graph"
+        default_values={defaultArgs}
+        handle_response={handleResponse}
+      />
+      {graph != null ? (
+        <div className="mt-2">
+          <ChartWithButtons graph={graph} endpointName={endpointName} usedArgs={usedArgs} />
         </div>
-    );
+      ) : null}
+    </div>
+  );
 }

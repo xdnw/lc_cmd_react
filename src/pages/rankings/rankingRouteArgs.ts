@@ -1,36 +1,16 @@
-import { getQueryParams, queryParamsToObject } from "@/lib/utils";
 import type { ApiEndpoint } from "@/lib/BulkQuery";
+import { buildArgsQueryString, readRouteArgsFromLocation, type RouteArgValues } from "@/lib/routeArgs";
 
-export type EndpointArgValues = { [key: string]: string | string[] | undefined };
-
-export function readRouteArgsFromLocation(): EndpointArgValues {
-  return queryParamsToObject(getQueryParams());
-}
+export type EndpointArgValues = RouteArgValues;
+export { readRouteArgsFromLocation, buildArgsQueryString };
 
 export function filterEndpointArgsForRequest<T>(
   endpoint: ApiEndpoint<T>,
   args: EndpointArgValues,
 ): EndpointArgValues {
   return Object.fromEntries(
-    Object.entries(args).filter(([key, value]) => value !== undefined && key.toLowerCase() in endpoint.argsLower),
+    Object.entries(args)
+      .filter(([key, value]) => value !== undefined && key.toLowerCase() in endpoint.argsLower)
+      .map(([key, value]) => [endpoint.argsLower[key.toLowerCase()], value]),
   );
-}
-
-export function buildArgsQueryString(args: EndpointArgValues): string {
-  const params = new URLSearchParams();
-
-  Object.entries(args).forEach(([key, value]) => {
-    if (value === undefined) {
-      return;
-    }
-
-    if (Array.isArray(value)) {
-      value.forEach((entry) => params.append(key, entry));
-      return;
-    }
-
-    params.append(key, value);
-  });
-
-  return params.toString();
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import type { JSONValue } from "@/lib/internaltypes";
 
-import { DataTable, type ConfigColumns, type DataTableDensity, type DataTableHandle, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
+import { DataTable, type ConfigColumns, type DataTableDensity, type DataTableHandle, type DataTableRowDetailsMode, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type DataTableVirtualizationTuning, type OrderIdx, type TableRowSelection } from "./DataTable";
 import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
 import type { TableRowId } from "./grid/types";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
@@ -64,8 +64,11 @@ export function InMemoryDataTable({
   preferVirtualized = false,
   shortTableRowThreshold,
   renderRowDetails,
+  rowDetailsMode,
   expandedRowIds,
   onExpandedRowIdsChange,
+  virtualizationTuning,
+  preserveRowsDuringModelUpdates,
 }: {
   columnsInfo: ConfigColumns[];
   data: JSONValue[][];
@@ -91,8 +94,11 @@ export function InMemoryDataTable({
   preferVirtualized?: boolean;
   shortTableRowThreshold?: number;
   renderRowDetails?: (context: DataTableRowDetailsRenderContext) => ReactNode;
+  rowDetailsMode?: DataTableRowDetailsMode;
   expandedRowIds?: readonly TableRowId[];
   onExpandedRowIdsChange?: (expandedRowIds: TableRowId[]) => void;
+  virtualizationTuning?: DataTableVirtualizationTuning;
+  preserveRowsDuringModelUpdates?: boolean;
 }) {
   const table = useRef<DataTableHandle>(null);
   const [dataState, setDataState] = useState(data);
@@ -190,8 +196,11 @@ export function InMemoryDataTable({
       indexColumnWidth={indexColumnWidth}
       onRowsRendered={onRowsRendered}
       renderRowDetails={renderRowDetails}
+      rowDetailsMode={rowDetailsMode}
       expandedRowIds={expandedRowIds}
       onExpandedRowIdsChange={onExpandedRowIdsChange}
+      virtualizationTuning={virtualizationTuning}
+      preserveRowsDuringModelUpdates={preserveRowsDuringModelUpdates}
       rowSelection={rowSelection}
       setColumns={setColumnsState}
       setSort={setSortState}

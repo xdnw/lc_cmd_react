@@ -36,6 +36,30 @@ type LegalOpponentIdsCache = {
   stabilize: (opponentsByNationId: Map<number, Set<number>>) => Map<number, number[]>;
 };
 
+type NumberArrayByIdCache = {
+  stabilize: (valuesById: Map<number, readonly number[]>) => Map<number, number[]>;
+};
+
+function areNumberArraysEqual(left: readonly number[] | undefined, right: readonly number[]): boolean {
+  return Boolean(left && left.length === right.length && left.every((value, index) => value === right[index]));
+}
+
+function createNumberArrayByIdCache(): NumberArrayByIdCache {
+  let previous = new Map<number, number[]>();
+  return {
+    stabilize(valuesById) {
+      const next = new Map<number, number[]>();
+      valuesById.forEach((values, id) => {
+        const nextValues = Array.from(values);
+        const cached = previous.get(id);
+        next.set(id, cached && areNumberArraysEqual(cached, nextValues) ? cached : nextValues);
+      });
+      previous = next;
+      return next;
+    },
+  };
+}
+
 function createLegalOpponentIdsCache(): LegalOpponentIdsCache {
   let previous = new Map<number, number[]>();
   return {
@@ -44,7 +68,7 @@ function createLegalOpponentIdsCache(): LegalOpponentIdsCache {
       opponentsByNationId.forEach((opponents, nationId) => {
         const sorted = Array.from(opponents).sort((left, right) => left - right);
         const cached = previous.get(nationId);
-        if (cached && cached.length === sorted.length && cached.every((value, index) => value === sorted[index])) {
+        if (cached && areNumberArraysEqual(cached, sorted)) {
           next.set(nationId, cached);
         } else {
           next.set(nationId, sorted);
@@ -126,7 +150,11 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
     [canRemoveWarFacts, traceFrameWars, warFacts],
   );
   const warFactsByNationId = useMemo(() => buildWarFactLookup(visibleWarFacts), [visibleWarFacts]);
-  const fightingOpponentIdsByNationId = useMemo(() => buildOpponentLookupFromFacts(visibleWarFacts), [visibleWarFacts]);
+  const fightingOpponentIdsCache = useMemo(() => createNumberArrayByIdCache(), []);
+  const fightingOpponentIdsByNationId = useMemo(
+    () => fightingOpponentIdsCache.stabilize(buildOpponentLookupFromFacts(visibleWarFacts)),
+    [fightingOpponentIdsCache, visibleWarFacts],
+  );
 
   // Reused across `computeLocalLegalEdges` calls so unchanged directed pairs
   // skip the full evaluation. Editing one nation invalidates O(N) entries,

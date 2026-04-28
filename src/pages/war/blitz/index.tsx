@@ -384,8 +384,8 @@ export default function BlitzPlannerPage() {
   const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
   const traceByNationId = useMemo(() => new Map((traceFrame?.nations ?? []).map((nation) => [nation.nationId, nation])), [traceFrame?.nations]);
-  const canRemoveWarFacts = traceFrameIndex === 0;
-  const editLockedByTrace = traceFrames.length > 0 && !canRemoveWarFacts;
+  const canRemoveWarFacts = deferredTraceFrameIndex === 0;
+  const editLockedByTrace = traceFrames.length > 0 && traceFrameIndex !== 0;
 
   useEffect(() => {
     const visibleNationIds = new Set(nationRows.map((nation) => nation.nationId));

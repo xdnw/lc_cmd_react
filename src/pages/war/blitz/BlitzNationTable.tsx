@@ -37,6 +37,12 @@ export {
 } from "./blitzWarFacts";
 
 const BLITZ_FULL_TABLE_ROW_THRESHOLD = 240;
+const BLITZ_TABLE_VIRTUALIZATION = {
+  overscan: 48,
+  increaseViewportBy: { top: 120, bottom: 240 },
+  defaultItemHeight: 24,
+  useFixedRowHeightWhenCollapsed: false,
+} as const;
 // Roadmap §1.3: when a beige override clears the remaining turns, the swatch
 // must reflect that the nation is no longer beige. Pull the ordinals from the
 // generated NationColor enum so a backend rename surfaces as a TS hint.
@@ -388,6 +394,9 @@ export const NationTableSection = React.memo(function NationTableSection({
           showExports
           expandedRowIds={expandedRowIds}
           onExpandedRowIdsChange={onExpandedRowIdsChange}
+          rowDetailsMode="client"
+          virtualizationTuning={BLITZ_TABLE_VIRTUALIZATION}
+          preserveRowsDuringModelUpdates
           rowClassName={resolveRowClassName}
           rowContainerClassName={resolveRowContainerClassName}
           rowContainerStyle={resolveRowContainerStyle}

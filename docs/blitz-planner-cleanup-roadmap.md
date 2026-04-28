@@ -40,9 +40,18 @@ User noted issues:
   detail row does not replace defender table expansion props. Browser smoke
   at the roadmap URL after `Build tables` loaded 345 rows with no main
   horizontal overflow, measured hover dispatch at ~3.6ms, and measured
-  single-row expand/collapse at ~186/~184ms in the dev build. Residual
-  row-detail toggle cost and trace stepping still need production/React
-  profile passes.
+  single-row expand/collapse at ~186/~184ms in the dev build. The next
+  shared-table performance pass added client-owned row details, tighter blitz
+  virtualization, stable dynamic item-height estimates, memoized row cells,
+  viewport preservation across client model swaps, page-row reuse by row id +
+  raw tuple reference, and stable fighting-opponent id arrays. Dev smoke after
+  those changes mounted 64 row elements, measured about ~111ms expand / ~110ms
+  collapse in-page, and kept 64 rows mounted through trace slider steps instead
+  of emptying both tables. Ordinary trace frame-to-frame samples reached ~86ms
+  in one run but remained noisy (~147ms in another); the first Turn 0 ->
+  trace-state transition still sampled around ~213-222ms in dev. Production /
+  React profile confirmation is still needed before closing the broader
+  sub-100ms performance acceptance item.
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`,
@@ -94,25 +103,7 @@ Default value is asUnion.
 See also nonConstEnums parameter.
 Type: cz.habarta.typescript.generator.EnumMapping
 Required: No
-- [x] The layout of the controls in `select rows` is a bit haphazard.
-- [x] `Apply overrides` button should probably be in bottom instead of top for UX purposes.
-- [x] Expand rows should be in `Select rows`
-- [x] `Clear attacker off wars` should say `Clear X attacker off wars` (where X is number of wars) and should be disabled out when no wars (same thing for defender button) (also just to remind you that the clear off/def buttons are still not useable and always disabled even when there are existing wars)
-- [x] Change `Reset Hour` to say e.g. `Reset Hour (UTC)` (and other useability tweaks. Avoid overly performative language or leaking commentary or implementation details that just add cognitive load to the user)
-- [x] Change `Reset 4 UTC` to just say e.g. `+4 UTC` also the `X%` chip in the expander should have something to indicate what it is.
-- [x] Columns are too wide e.g. cities is just a 1-2 digit number, color is just a square but the columns are much wider than that and causes the tables to have scrollbars unnecessarily.
-- [x] The blitz page should not use a container, it should be full width.
-- [x] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
-> Check the nations on both sides you want to assign a war to and use the `declare` OR use `Run planner` to auto assign all wars.
-- [x] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
-- [x] Copy TSV should open a modal that e.g.
-- Lets you select the attacker alliances you want to include (default to ALL)
-- Lets you specify if war type and initial attacks are included (default to not include those)
-  Done frontend-side: `Copy TSV` now opens a modal with attacker-alliance
-  filters defaulting to all included alliances, a read-only TSV preview, and an
-  opt-in `War type` toggle. `Initial attacks` is displayed as unavailable
-  because the current `BlitzAssignedWar` DTO only carries declarer, target, war
-  type, and source ordinals; the frontend does not invent that column.
+
 
 ## 0. Working Principles (non-negotiable)
 
@@ -429,7 +420,10 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [x] Header line shape: `Turn N · active W · declared D · concluded C`
   (or equivalent), consistent at every frame.
 - [ ] Trace navigation MUST be fast — no full-table re-render per frame
-  step. Profile and ensure frame stepping is sub-frame.
+  step. The table no longer resets/empties during slider movement and unchanged
+  page rows keep identity across trace model swaps; production profiling still
+  needs to confirm every frame step is sub-frame, especially the first Turn 0 ->
+  trace-state transition.
 
 ## 3. Performance
 
@@ -454,8 +448,12 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [x] Avoid re-computing the directed war-fact index on unrelated state
   changes; key the memo by existing-wars + assignments + manual-drafts
   identity.
-- [ ] Ensure trace frame application reuses a stable row-key model and
-  patches changed rows only — no full table reset.
+- [x] Ensure trace frame application reuses a stable row-key model and
+  patches changed rows only — no full table reset. `DataTable` can preserve the
+  current viewport during client model swaps and reuses loaded page rows when
+  row id + raw tuple reference are unchanged; blitz tables opt in, and browser
+  smoke confirmed trace slider movement kept 64 mounted rows instead of
+  emptying the table body.
 
 ## 4. Backend / Contract Cleanup
 
@@ -664,3 +662,22 @@ user explicitly rejected.
   `formatLocalBlockReason` consume `effectiveScore`, the side-row sort uses
   the base-score helper for stable ordering, and `buildBlitzSheetTsv`
   recomputes the score column from rules + base inputs.
+- [x] The layout of the controls in `select rows` is a bit haphazard.
+- [x] `Apply overrides` button should probably be in bottom instead of top for UX purposes.
+- [x] Expand rows should be in `Select rows`
+- [x] `Clear attacker off wars` should say `Clear X attacker off wars` (where X is number of wars) and should be disabled out when no wars (same thing for defender button) (also just to remind you that the clear off/def buttons are still not useable and always disabled even when there are existing wars)
+- [x] Change `Reset Hour` to say e.g. `Reset Hour (UTC)` (and other useability tweaks. Avoid overly performative language or leaking commentary or implementation details that just add cognitive load to the user)
+- [x] Change `Reset 4 UTC` to just say e.g. `+4 UTC` also the `X%` chip in the expander should have something to indicate what it is.
+- [x] Columns are too wide e.g. cities is just a 1-2 digit number, color is just a square but the columns are much wider than that and causes the tables to have scrollbars unnecessarily.
+- [x] The blitz page should not use a container, it should be full width.
+- [x] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
+> Check the nations on both sides you want to assign a war to and use the `declare` OR use `Run planner` to auto assign all wars.
+- [x] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
+- [x] Copy TSV should open a modal that e.g.
+- Lets you select the attacker alliances you want to include (default to ALL)
+- Lets you specify if war type and initial attacks are included (default to not include those)
+  Done frontend-side: `Copy TSV` now opens a modal with attacker-alliance
+  filters defaulting to all included alliances, a read-only TSV preview, and an
+  opt-in `War type` toggle. `Initial attacks` is displayed as unavailable
+  because the current `BlitzAssignedWar` DTO only carries declarer, target, war
+  type, and source ordinals; the frontend does not invent that column.

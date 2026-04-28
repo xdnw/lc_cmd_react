@@ -23,10 +23,14 @@ vi.mock("react-virtuoso", () => ({
     const Table = components?.Table ?? ((props: React.TableHTMLAttributes<HTMLTableElement>) => <table {...props} />);
     const Scroller = components?.Scroller ?? ((props: React.HTMLAttributes<HTMLDivElement>) => <div {...props} />);
     const TableRow = components?.TableRow ?? ((props: React.HTMLAttributes<HTMLTableRowElement>) => <tr {...props} />);
+    function handleRangeChangeClick() {
+      rangeChanged?.({ startIndex: 40, endIndex: 80 });
+    }
     return (
       <Scroller data-fixed-item-height={fixedItemHeight}>
         {rangeChanged ? (
-          <button type="button" onClick={() => rangeChanged({ startIndex: 40, endIndex: 80 })}>
+          // eslint-disable-next-line react/jsx-no-bind -- Test mock exposes a synthetic Virtuoso range event.
+          <button type="button" onClick={handleRangeChangeClick}>
             trigger-range-change
           </button>
         ) : null}
@@ -164,6 +168,22 @@ function createSelection(selectedIds: ReadonlySet<TableRowId> = new Set()): Tabl
     selectedIds,
     onSelectedIdsChange: vi.fn(),
   };
+}
+
+function renderProviderBackedRowDetails({ details }: Parameters<NonNullable<React.ComponentProps<typeof DataTable>["renderRowDetails"]>>[0]) {
+  if (details.status === "loading") {
+    return <div>Loading row details...</div>;
+  }
+
+  if (details.status === "ready" && details.detailsRow?.cells["placeholder:name"]?.view.kind === "text") {
+    return <div>{details.detailsRow.cells["placeholder:name"].view.text}</div>;
+  }
+
+  return <div>{details.status}</div>;
+}
+
+function renderStaticRowDetails() {
+  return <div>details</div>;
 }
 
 describe("DataTable", () => {
@@ -311,17 +331,7 @@ describe("DataTable", () => {
         table={{ current: null } as React.RefObject<DataTableHandle | null>}
         model={createModel(provider)}
         searchSet={new Set()}
-        renderRowDetails={({ details }) => {
-          if (details.status === "loading") {
-            return <div>Loading row details...</div>;
-          }
-
-          if (details.status === "ready" && details.detailsRow?.cells["placeholder:name"]?.view.kind === "text") {
-            return <div>{details.detailsRow.cells["placeholder:name"].view.text}</div>;
-          }
-
-          return <div>{details.status}</div>;
-        }}
+        renderRowDetails={renderProviderBackedRowDetails}
         setColumns={vi.fn()}
         setSort={vi.fn()}
       />,
@@ -390,7 +400,7 @@ describe("DataTable", () => {
         table={{ current: null } as React.RefObject<DataTableHandle | null>}
         model={createModel(provider)}
         searchSet={new Set()}
-        renderRowDetails={() => <div>details</div>}
+        renderRowDetails={renderStaticRowDetails}
         setColumns={vi.fn()}
         setSort={vi.fn()}
       />,
@@ -434,7 +444,7 @@ describe("DataTable", () => {
         table={{ current: null } as React.RefObject<DataTableHandle | null>}
         model={createModel(provider)}
         searchSet={new Set()}
-        renderRowDetails={() => <div>details</div>}
+        renderRowDetails={renderStaticRowDetails}
         expandedRowIds={Array.from({ length: 100 }, (_, index) => `row-${index + 1}`)}
         setColumns={vi.fn()}
         setSort={vi.fn()}
@@ -507,6 +517,81 @@ describe("DataTable", () => {
     await waitFor(() => {
       expect(screen.getByText("Alpha")).toBeTruthy();
     });
+  });
+
+  it("preserves rendered rows during opted-in provider swaps until replacement rows resolve", async () => {
+    let resolveSecondQuery: ((result: TablePageResult) => void) | null = null;
+    const firstProvider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+    const secondProvider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockImplementation(() => new Promise<TablePageResult>((resolve) => {
+        resolveSecondQuery = resolve;
+      })),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Beta"]] }),
+    };
+
+    const { rerender } = render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(firstProvider, ["Alpha"])}
+        searchSet={new Set()}
+        preserveRowsDuringModelUpdates
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+    });
+
+    rerender(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={createModel(secondProvider, ["Beta"])}
+        searchSet={new Set()}
+        preserveRowsDuringModelUpdates
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(resolveSecondQuery).toBeTypeOf("function");
+    });
+    expect(screen.queryByText("Loading table data...")).toBeNull();
+    expect(screen.getByText("Alpha")).toBeTruthy();
+
+    await act(async () => {
+      resolveSecondQuery?.(createPageResult({
+        filteredRowIds: ["row-1"],
+        rows: [
+          {
+            id: "row-1",
+            cells: {
+              "placeholder:name": {
+                view: { kind: "text", text: "Beta" },
+              },
+            },
+          },
+        ],
+      }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta")).toBeTruthy();
+    });
+    expect(screen.queryByText("Alpha")).toBeNull();
   });
 
   it("reruns the provider query with a buffered window when the virtualized viewport reaches the edge", async () => {

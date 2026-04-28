@@ -159,6 +159,36 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-28 evening pass 8)
+
+- Performance/table pass: `DataTable` / `InMemoryDataTable` now expose a
+  client-owned row-details mode, explicit virtualization tuning, and an option
+  to preserve the current viewport while a replacement client-side model
+  resolves. Blitz nation tables opt into those shared hooks, use tighter
+  virtual overscan, skip provider-backed detail loading, and keep row detail
+  item-height estimates stable. The shared table now memoizes row cells and
+  reuses loaded `TablePageRow` objects when a provider swap keeps the same row
+  id + raw row tuple reference, so trace/model updates patch changed rows
+  instead of replacing every visible row object.
+- Trace derived-data pass: fighting-opponent id arrays are now stabilized just
+  like legal-opponent arrays, so switching between editable assignment facts and
+  trace war facts does not rebuild row tuples when the opponent set is
+  unchanged. Trace row-data switching follows the deferred trace frame while
+  mutation controls still lock immediately when the slider leaves Turn 0.
+- Browser smoke at the roadmap URL in the dev build after `Build tables`: row
+  detail toggle mounted 64 row elements instead of the previous 158 and measured
+  about ~111ms expand / ~110ms collapse in-page. A traced planner run produced
+  130 assignments; moving trace frames kept 64 rows mounted throughout instead
+  of emptying the tables. Dev frame-step samples were noisy: first Turn 0 ->
+  trace-state transition was ~213-222ms, while ordinary trace frame-to-frame
+  samples reached ~86ms in one run and ~147ms in another. Production/React
+  profile confirmation is still needed before marking the broader sub-100ms
+  performance item complete.
+- Verification: focused `DataTable.test.tsx` + `blitzState.test.ts` passed (36
+  tests), focused ESLint on touched table/blitz files passed, `npm run
+  typecheck` passed, and `npm run build` passed with the existing sourcemap and
+  large-chunk warnings.
+
 ## Recent (2026-04-28 evening pass 7)
 
 - Copy TSV pass: replaced the direct clipboard action with
@@ -202,10 +232,11 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Next
 
-- Performance next pass: expand/collapse still misses the sub-100ms target in
-  the dev smoke (~184-186ms). Profile the row-detail toggle path in production
-  or React DevTools, then reduce the remaining virtual-row/detail render cost.
-  Also capture trace-frame stepping numbers from a planner run with trace enabled.
+- Performance next pass: run a production/React profile for row-detail toggles
+  and trace stepping. The table reset/full-row replacement path is fixed, but
+  dev samples still show a noisy first Turn 0 -> trace-state transition above
+  the sub-100ms target; confirm production behavior before closing the broader
+  performance acceptance item.
 - Backend-required gaps remain out of frontend-only scope: objective chooser
   options beyond damage, initial attacks in copied TSV, defender autonomous
   counter-declarations, and non-participant slot-only existing wars need real

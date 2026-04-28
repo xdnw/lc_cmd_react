@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from "react";
+import React, { useCallback, useMemo } from "react";
 
 import { cn, formatDecimal } from "@/lib/utils";
 import type { JSONValue } from "@/lib/internaltypes";
@@ -308,7 +308,7 @@ export const NationTableSection = React.memo(function NationTableSection({
 }) {
   const rules = useBlitzRulesOrNull();
   // Per-section row tuple cache — see buildNationTableData.
-  const rowCacheRef = useRef<NationRowCache>(createNationRowCache());
+  const rowCache = useMemo<NationRowCache>(() => createNationRowCache(), []);
   const tableData = useMemo(() => rules ? buildNationTableData({
     rows,
     nationEditsById,
@@ -319,8 +319,8 @@ export const NationTableSection = React.memo(function NationTableSection({
     legalOpponentIdsByNationId,
     traceByNationId,
     rules,
-    cache: rowCacheRef.current,
-  }) : [], [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentIdsByNationId, lookupByNationId, nationEditsById, rows, rules, traceByNationId, warFacts]);
+    cache: rowCache,
+  }) : [], [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentIdsByNationId, lookupByNationId, nationEditsById, rowCache, rows, rules, traceByNationId, warFacts]);
   const rowByNationId = useMemo(() => new Map(rows.map((row) => [row.nationId, row])), [rows]);
   const rowSelection = useMemo<TableRowSelection>(() => ({
     selectedIds: selectedNationIds,

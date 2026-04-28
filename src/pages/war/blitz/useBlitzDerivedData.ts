@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 
 import type { BlitzMilitaryRules } from "@/lib/apitypes";
 
@@ -31,6 +31,30 @@ const EMPTY_LOCAL_LEGAL_EDGES: LocalLegalEdges = {
   legalDefensiveByTarget: new Map<number, Set<number>>(),
   blockReasonsByKey: new Map<string, LegalEdgeBlockReason[]>(),
 };
+
+type LegalOpponentIdsCache = {
+  stabilize: (opponentsByNationId: Map<number, Set<number>>) => Map<number, number[]>;
+};
+
+function createLegalOpponentIdsCache(): LegalOpponentIdsCache {
+  let previous = new Map<number, number[]>();
+  return {
+    stabilize(opponentsByNationId) {
+      const next = new Map<number, number[]>();
+      opponentsByNationId.forEach((opponents, nationId) => {
+        const sorted = Array.from(opponents).sort((left, right) => left - right);
+        const cached = previous.get(nationId);
+        if (cached && cached.length === sorted.length && cached.every((value, index) => value === sorted[index])) {
+          next.set(nationId, cached);
+        } else {
+          next.set(nationId, sorted);
+        }
+      });
+      previous = next;
+      return next;
+    },
+  };
+}
 
 export type BlitzDerivedDataInput = {
   activeResponse: BlitzPlanResponse | null;
@@ -107,7 +131,7 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
   // Reused across `computeLocalLegalEdges` calls so unchanged directed pairs
   // skip the full evaluation. Editing one nation invalidates O(N) entries,
   // not O(N²).
-  const localLegalEdgesCacheRef = useRef(createLocalLegalEdgesCache());
+  const localLegalEdgesCache = useMemo(() => createLocalLegalEdgesCache(), []);
   const localLegalEdges = useMemo<LocalLegalEdges>(() => {
     if (!rules) return EMPTY_LOCAL_LEGAL_EDGES;
     return computeLocalLegalEdges({
@@ -119,16 +143,16 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
       rules,
       sideModeOrdinal,
       passthroughEffective: passthroughEffectiveNation,
-      cache: localLegalEdgesCacheRef.current,
+      cache: localLegalEdgesCache,
     });
-  }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, rules, sideModeOrdinal, warFacts]);
+  }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, localLegalEdgesCache, rules, sideModeOrdinal, warFacts]);
 
-  // Per-nation opponent-id arrays. Held by ref so unchanged buckets keep
-  // their array identity across renders even when `localLegalEdges`
-  // recomputes — the row-tuple cache in BlitzNationTable depends on this
-  // referential stability to avoid rebuilding every row whenever any one
-  // nation's overrides change.
-  const legalOpponentIdsCacheRef = useRef<Map<number, number[]>>(new Map());
+  // Per-nation opponent-id arrays. Held by a stable cache object so unchanged
+  // buckets keep their array identity across renders even when
+  // `localLegalEdges` recomputes — the row-tuple cache in BlitzNationTable
+  // depends on this referential stability to avoid rebuilding every row
+  // whenever any one nation's overrides change.
+  const legalOpponentIdsCache = useMemo(() => createLegalOpponentIdsCache(), []);
   const legalOpponentIdsByNationId = useMemo(() => {
     const merged = new Map<number, Set<number>>();
     localLegalEdges.legalOffensiveByDeclarer.forEach((targets, declarerId) => {
@@ -141,20 +165,8 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
       declarers.forEach((declarerId) => bucket.add(declarerId));
       merged.set(targetId, bucket);
     });
-    const cache = legalOpponentIdsCacheRef.current;
-    const next = new Map<number, number[]>();
-    merged.forEach((opponents, nationId) => {
-      const sorted = Array.from(opponents).sort((left, right) => left - right);
-      const cached = cache.get(nationId);
-      if (cached && cached.length === sorted.length && cached.every((value, index) => value === sorted[index])) {
-        next.set(nationId, cached);
-      } else {
-        next.set(nationId, sorted);
-      }
-    });
-    legalOpponentIdsCacheRef.current = next;
-    return next;
-  }, [localLegalEdges.legalDefensiveByTarget, localLegalEdges.legalOffensiveByDeclarer]);
+    return legalOpponentIdsCache.stabilize(merged);
+  }, [legalOpponentIdsCache, localLegalEdges.legalDefensiveByTarget, localLegalEdges.legalOffensiveByDeclarer]);
 
   return {
     assignments,

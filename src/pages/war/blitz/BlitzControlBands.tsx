@@ -99,6 +99,8 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   const setResearchValue = useCallback((_k: string, v: string) => setResearch(v), []);
   const setUnitMmrValue = useCallback((_k: string, v: string) => setUnitMmr(v), []);
   const setBuyMmrValue = useCallback((_k: string, v: string) => setBuyMmr(v), []);
+  const handleClearBeigeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => setClearBeige(event.target.checked), []);
+  const handleClearVacationModeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => setClearVacationMode(event.target.checked), []);
 
   const handleActivityMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const next = event.currentTarget.dataset.forceActive as BlitzForceActiveValue | undefined;
@@ -161,11 +163,11 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
         <FieldShell label="State">
           <div className="flex flex-wrap gap-2">
             <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
-              <Input type="checkbox" checked={clearBeige} onChange={(e) => setClearBeige(e.target.checked)} />
+              <Input type="checkbox" checked={clearBeige} onChange={handleClearBeigeChange} />
               Clear beige
             </label>
             <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
-              <Input type="checkbox" checked={clearVacationMode} onChange={(e) => setClearVacationMode(e.target.checked)} />
+              <Input type="checkbox" checked={clearVacationMode} onChange={handleClearVacationModeChange} />
               Clear VM
             </label>
           </div>
@@ -227,7 +229,9 @@ export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
 export type BlitzExecuteBandProps = {
   editLocked: boolean;
   attackerOutgoingWarCount: number;
+  attackerIncomingWarCount: number;
   defenderOutgoingWarCount: number;
+  defenderIncomingWarCount: number;
   visibleNationsCount: number;
   allRowsExpanded: boolean;
   running: boolean;
@@ -236,7 +240,9 @@ export type BlitzExecuteBandProps = {
   onDeclareOffensive: () => void;
   onDeclareDefensive: () => void;
   onClearAttackerOffWars: () => void;
+  onClearAttackerDefWars: () => void;
   onClearDefenderOffWars: () => void;
+  onClearDefenderDefWars: () => void;
   onToggleAllRowsExpanded: () => void;
   onRunPlanner: () => void;
 };
@@ -262,8 +268,10 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
             <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>Clear attacker off wars</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>Clear defender off wars</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>Clear attacker off</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerDefWars} disabled={props.editLocked || props.attackerIncomingWarCount === 0}>Clear attacker def</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>Clear defender off</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderDefWars} disabled={props.editLocked || props.defenderIncomingWarCount === 0}>Clear defender def</Button>
         <Button size="sm" variant="outline" onClick={props.onToggleAllRowsExpanded} disabled={props.visibleNationsCount === 0}>{props.allRowsExpanded ? "Collapse rows" : "Expand rows"}</Button>
         <Button size="sm" onClick={props.onRunPlanner} disabled={props.running}>{props.running ? "Running..." : "Run planner"}</Button>
         {props.showCopyTsv ? <CopyToClipboard text="Copy TSV" copy={props.tsvText} /> : null}

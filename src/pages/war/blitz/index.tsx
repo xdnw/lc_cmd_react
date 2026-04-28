@@ -35,6 +35,7 @@ import {
   type BlitzForceActiveValue,
   type BlitzManualWarDraft,
   type BlitzNationEditDraft,
+  type BlitzWarDraftEndpoint,
 } from "./blitzState";
 import {
   type BlitzNationLabel,
@@ -543,43 +544,63 @@ export default function BlitzPlannerPage() {
   const tsvText = useMemo(() => buildBlitzSheetTsv(tsvResponse), [tsvResponse]);
   const selectedAttackers = useMemo(() => selectedSideIds(selectedNationIds, attackerRows), [attackerRows, selectedNationIds]);
   const selectedDefenders = useMemo(() => selectedSideIds(selectedNationIds, defenderRows), [defenderRows, selectedNationIds]);
-  const attackerNationIdSet = useMemo(() => new Set(attackerRows.map((row) => row.nationId)), [attackerRows]);
-  const defenderNationIdSet = useMemo(() => new Set(defenderRows.map((row) => row.nationId)), [defenderRows]);
-  const attackerOutgoingWarCount = useMemo(
-    () => warFacts.filter((fact) => fact.source !== "existing" && attackerNationIdSet.has(fact.declarerNationId)).length,
-    [attackerNationIdSet, warFacts],
-  );
-  const defenderOutgoingWarCount = useMemo(
-    () => warFacts.filter((fact) => fact.source !== "existing" && defenderNationIdSet.has(fact.declarerNationId)).length,
-    [defenderNationIdSet, warFacts],
-  );
+  const attackerNationIds = useMemo(() => attackerRows.map((row) => row.nationId), [attackerRows]);
+  const defenderNationIds = useMemo(() => defenderRows.map((row) => row.nationId), [defenderRows]);
+  const attackerNationIdSet = useMemo(() => new Set(attackerNationIds), [attackerNationIds]);
+  const defenderNationIdSet = useMemo(() => new Set(defenderNationIds), [defenderNationIds]);
+  const draftWarCounts = useMemo(() => {
+    const counts = {
+      attackerIncoming: 0,
+      attackerOutgoing: 0,
+      defenderIncoming: 0,
+      defenderOutgoing: 0,
+    };
+    warFacts.forEach((fact) => {
+      if (fact.source === "existing") return;
+      if (attackerNationIdSet.has(fact.declarerNationId)) counts.attackerOutgoing += 1;
+      if (attackerNationIdSet.has(fact.targetNationId)) counts.attackerIncoming += 1;
+      if (defenderNationIdSet.has(fact.declarerNationId)) counts.defenderOutgoing += 1;
+      if (defenderNationIdSet.has(fact.targetNationId)) counts.defenderIncoming += 1;
+    });
+    return counts;
+  }, [attackerNationIdSet, defenderNationIdSet, warFacts]);
   const allRowsExpanded = hasTables && expandedNationIds.length >= nationRows.length;
   const toggleAllRowsExpanded = useCallback(() => {
     setExpandedNationIds((current) => current.length >= nationRows.length ? [] : nationRows.map((nation) => nation.nationId));
   }, [nationRows]);
-  const clearOutgoingWars = useCallback((declarerNationIds: readonly number[]) => {
-    if (declarerNationIds.length === 0 || editLockedByTrace) {
+  const clearDraftWars = useCallback((endpoint: BlitzWarDraftEndpoint, nationIds: readonly number[]) => {
+    if (nationIds.length === 0 || editLockedByTrace) {
       return;
     }
 
-    const declarerIdSet = new Set(declarerNationIds);
-    dispatch({ type: "clear-manual-wars-by-declarers", nationIds: declarerNationIds });
+    const nationIdSet = new Set(nationIds);
+    dispatch({ type: "clear-manual-wars-by-endpoint", endpoint, nationIds });
     setRemovedAssignmentKeys((current) => {
       const next = new Set(current);
+      let changed = false;
       assignments.forEach((assignment) => {
-        if (declarerIdSet.has(assignment.declarerNationId)) {
-          next.add(`${assignment.declarerNationId}:${assignment.targetNationId}`);
+        const endpointNationId = endpoint === "declarer" ? assignment.declarerNationId : assignment.targetNationId;
+        const key = `${assignment.declarerNationId}:${assignment.targetNationId}`;
+        if (nationIdSet.has(endpointNationId) && !next.has(key)) {
+          next.add(key);
+          changed = true;
         }
       });
-      return next;
+      return changed ? next : current;
     });
   }, [assignments, editLockedByTrace]);
   const clearAttackerOffWars = useCallback(() => {
-    clearOutgoingWars(attackerRows.map((row) => row.nationId));
-  }, [attackerRows, clearOutgoingWars]);
+    clearDraftWars("declarer", attackerNationIds);
+  }, [attackerNationIds, clearDraftWars]);
+  const clearAttackerDefWars = useCallback(() => {
+    clearDraftWars("target", attackerNationIds);
+  }, [attackerNationIds, clearDraftWars]);
   const clearDefenderOffWars = useCallback(() => {
-    clearOutgoingWars(defenderRows.map((row) => row.nationId));
-  }, [clearOutgoingWars, defenderRows]);
+    clearDraftWars("declarer", defenderNationIds);
+  }, [clearDraftWars, defenderNationIds]);
+  const clearDefenderDefWars = useCallback(() => {
+    clearDraftWars("target", defenderNationIds);
+  }, [clearDraftWars, defenderNationIds]);
   const declareSelectedManualWars = useCallback((direction: "offensive" | "defensive") => {
     if (editLockedByTrace) {
       showDialog("Trace Locked", "Return the trace to Turn 0 to edit declarations.");
@@ -670,8 +691,10 @@ export default function BlitzPlannerPage() {
             />
             <BlitzExecuteBand
               editLocked={editLockedByTrace}
-              attackerOutgoingWarCount={attackerOutgoingWarCount}
-              defenderOutgoingWarCount={defenderOutgoingWarCount}
+              attackerOutgoingWarCount={draftWarCounts.attackerOutgoing}
+              attackerIncomingWarCount={draftWarCounts.attackerIncoming}
+              defenderOutgoingWarCount={draftWarCounts.defenderOutgoing}
+              defenderIncomingWarCount={draftWarCounts.defenderIncoming}
               visibleNationsCount={nationRows.length}
               allRowsExpanded={allRowsExpanded}
               running={requestStatus !== "idle"}
@@ -680,7 +703,9 @@ export default function BlitzPlannerPage() {
               onDeclareOffensive={declareOffensive}
               onDeclareDefensive={declareDefensive}
               onClearAttackerOffWars={clearAttackerOffWars}
+              onClearAttackerDefWars={clearAttackerDefWars}
               onClearDefenderOffWars={clearDefenderOffWars}
+              onClearDefenderDefWars={clearDefenderDefWars}
               onToggleAllRowsExpanded={toggleAllRowsExpanded}
               onRunPlanner={runPlanner}
             />

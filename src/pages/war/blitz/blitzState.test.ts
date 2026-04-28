@@ -419,7 +419,7 @@ describe("blitzPlannerReducer", () => {
     }));
   });
 
-  it("keeps run assignments as canonical planned wars only on explicit action", () => {
+  it("does not convert run assignments into canonical planned wars", () => {
     const runResponse = createResponse();
     const withManual = {
       ...createInitialBlitzPlannerState(),
@@ -437,16 +437,6 @@ describe("blitzPlannerReducer", () => {
     expect(buildBlitzPlanRequest(withRun, "run").plannedWars).toEqual([
       { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
     ]);
-
-    const retained = blitzPlannerReducer(withRun, { type: "keep-run-assignments" });
-    const request = buildBlitzPlanRequest(retained, "run");
-
-    expect(retained.activeResultMode).toBe("preview");
-    expect(request.plannedWars).toEqual([
-      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
-      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, userPinned: false },
-      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, userPinned: false },
-    ]);
   });
 
   it("returns to draft without mutating retained planned wars", () => {
@@ -462,7 +452,7 @@ describe("blitzPlannerReducer", () => {
     expect(draft.runResponse?.assignments).toHaveLength(3);
   });
 
-  it("clears only manual wars declared by the selected side ids", () => {
+  it("clears only manual wars matching the requested endpoint ids", () => {
     const state = {
       ...createInitialBlitzPlannerState(),
       manualWars: [
@@ -472,13 +462,25 @@ describe("blitzPlannerReducer", () => {
       ],
     };
 
-    const cleared = blitzPlannerReducer(state, {
-      type: "clear-manual-wars-by-declarers",
+    const clearedOutgoing = blitzPlannerReducer(state, {
+      type: "clear-manual-wars-by-endpoint",
+      endpoint: "declarer",
       nationIds: [101, 102],
     });
 
-    expect(cleared.manualWars).toEqual([
+    expect(clearedOutgoing.manualWars).toEqual([
       { id: "b", declarerNationId: "201", targetNationId: "101", warTypeOrdinal: 1, userPinned: true },
+    ]);
+
+    const clearedIncoming = blitzPlannerReducer(state, {
+      type: "clear-manual-wars-by-endpoint",
+      endpoint: "target",
+      nationIds: [101],
+    });
+
+    expect(clearedIncoming.manualWars).toEqual([
+      { id: "a", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 1, userPinned: true },
+      { id: "c", declarerNationId: "102", targetNationId: "202", warTypeOrdinal: 1, userPinned: true },
     ]);
   });
 

@@ -132,13 +132,51 @@ Use note: stop using this file as a changelog/history dump.
   declared/concluded). The redundant `Absolute N` and per-turn `Declared none |
   Concluded none` summary spans were removed because they duplicated the
   cumulative counts. Draft-mutation controls remain locked until the slider
-  returns to Turn 0. The execute band also exposes per-side `Clear ... off
-  wars` actions for the initial planning state.
+  returns to Turn 0. The execute band exposes per-side `Clear ... off` and
+  `Clear ... def` actions for the initial planning state; each clears the
+  matching manual drafts and current planner-assignment draft facts without
+  touching existing wars.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
   assigned wars exist.
 - Removed redundant titles, obsolete prototype/war-finder links, idle lookup
   status, `Assignments 0`, preview/run split wording, and the disabled
-  `Keep planner assignment` control.
+  `Keep planner assignment` control. The obsolete reducer action that converted
+  planner assignments back into manual planned wars is gone too, so assignments
+  no longer have a hidden retention path.
+
+## Recent (2026-04-28 evening pass 5)
+
+- Manual-draft clearing now targets either directed endpoint. The execute band
+  has four explicit actions: attacker off, attacker def, defender off, defender
+  def. The reducer clears manual wars by `declarer` or `target`, and the page
+  applies the same endpoint selection to transient `removedAssignmentKeys` so
+  current planner assignments disappear from slot counts/table details on the
+  matching side and direction.
+- Deleted the dead `keep-run-assignments` reducer action and its merge helpers.
+  `buildBlitzPlanRequest` continues to send only explicit `manualWars`, which
+  keeps planner assignments display/edit state separate from canonical planned
+  wars.
+- Blitz-local lint cleanup: `BlitzNationTable` and `useBlitzDerivedData` now
+  keep row/legal-opponent caches as stable cache objects instead of reading
+  refs during render, `useBlitzRowHover` updates its latest-input ref in an
+  effect, and checkbox handlers in `BlitzControlBands` are stable callbacks.
+  Targeted ESLint for the touched blitz files is green.
+
+## Next
+
+- Frontend-local next pass: run the browser smoke/profile loop at the roadmap
+  example URL and record hover, expand/collapse, and trace-frame stepping
+  timings before changing more performance code. The code path already uses
+  virtualized tables, row-owned expansion state, imperative hover classes,
+  stable row tuple/opponent caches, and deferred trace frame selection; the
+  remaining question is measured residual lag.
+- Shared-input next pass: verify whether the shared `WarPolicy` `ArgInput`
+  option is genuinely clearable. If it is not, fix the shared command input
+  behavior rather than adding a blitz-only clear control.
+- Backend-required gaps remain out of frontend-only scope: objective chooser
+  options beyond damage, defender autonomous counter-declarations, and
+  non-participant slot-only existing wars need real backend contracts before
+  exposing new controls.
 
 ## Recent (2026-04-28 evening pass 4)
 
@@ -179,14 +217,14 @@ Use note: stop using this file as a changelog/history dump.
   now takes a `NationRowCache` and reuses the same row tuple by reference
   when (nation, edit, effective view, trace, fightingIds, legalIds, draft
   slot counts, rules, label map) are all referentially unchanged. Each
-  `NationTableSection` owns one `rowCacheRef`. Editing one override only
-  rebuilds that one tuple — the other ~199 keep stable identity, which
-  lets the virtualized renderer skip them.
-- Stable `legalOpponentIdsByNationId`: a `legalOpponentIdsCacheRef` in
-  `index.tsx` reuses the previous `number[]` for a nation when the sorted
-  opponent ids didn't change. Without this, a single-nation override edit
-  would recompute every row's `legalIds` array with a fresh ref and
-  defeat the per-row tuple cache above.
+  `NationTableSection` owns one stable row cache object. Editing one override
+  only rebuilds that one row tuple — the other ~199 keep stable identity,
+  which lets the virtualized renderer skip them.
+- Stable `legalOpponentIdsByNationId`: `useBlitzDerivedData` owns a stable
+  opponent-id cache object that reuses the previous `number[]` for a nation
+  when the sorted opponent ids didn't change. Without this, a single-nation
+  override edit would recompute every row's `legalIds` array with a fresh ref
+  and defeat the per-row tuple cache above.
 - `BlitzWarning.detail` is no longer required for human-readable text.
   `blitzWarningFormat.ts` (`formatBlitzWarning`) reconstructs the message
   per `BlitzWarningCode` from `attackerNationId + defenderNationId +
@@ -560,4 +598,5 @@ Use note: stop using this file as a changelog/history dump.
 
 - Full repo lint remains a non-green verification command because of the
   existing repo-wide strict no-inline-handler/perf lint profile and unrelated
-  lint failures documented in earlier frontiers.
+  lint failures documented in earlier frontiers. The touched blitz files pass a
+  targeted ESLint command.

@@ -72,6 +72,8 @@ export type BlitzManualWarDraft = {
   userPinned: boolean;
 };
 
+export type BlitzWarDraftEndpoint = "declarer" | "target";
+
 export type BlitzReplayFrameView = {
   key: string;
   label: string;
@@ -101,13 +103,12 @@ export type BlitzPlannerAction =
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
   | { type: "set-active-result-mode"; value: BlitzResultMode }
   | { type: "back-to-draft" }
-  | { type: "keep-run-assignments" }
   | { type: "add-manual-war"; draft?: Partial<Omit<BlitzManualWarDraft, "id">> }
   | { type: "add-manual-wars"; drafts: readonly Partial<Omit<BlitzManualWarDraft, "id">>[] }
   | { type: "remove-manual-war"; id: string }
   | { type: "update-manual-war"; id: string; field: keyof Omit<BlitzManualWarDraft, "id">; value: string | number | boolean }
   | { type: "clear-manual-wars" }
-  | { type: "clear-manual-wars-by-declarers"; nationIds: readonly number[] }
+  | { type: "clear-manual-wars-by-endpoint"; endpoint: BlitzWarDraftEndpoint; nationIds: readonly number[] }
   | { type: "set-nation-edit-field"; nationId: number; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-toggle-field-bulk"; nationIds: readonly number[]; field: "clearBeige" | "clearVacationMode"; value: boolean }
@@ -173,62 +174,11 @@ export function createEmptyManualWarDraft(): BlitzManualWarDraft {
   };
 }
 
-function createManualWarDraftFromAssignment(assignment: BlitzAssignedWar): BlitzManualWarDraft {
-  return {
-    id: nextManualWarId(),
-    declarerNationId: String(assignment.declarerNationId),
-    targetNationId: String(assignment.targetNationId),
-    warTypeOrdinal: assignment.warTypeOrdinal,
-    userPinned: assignment.sourceOrdinal === 0,
-  };
-}
-
 function createManualWarDraft(overrides?: Partial<Omit<BlitzManualWarDraft, "id">>): BlitzManualWarDraft {
   return {
     ...createEmptyManualWarDraft(),
     ...overrides,
   };
-}
-
-function plannedWarKey(war: Pick<BlitzManualWarDraft, "declarerNationId" | "targetNationId">): string | null {
-  const declarerNationId = parsePositiveInt(war.declarerNationId);
-  const targetNationId = parsePositiveInt(war.targetNationId);
-  if (declarerNationId == null || targetNationId == null || declarerNationId === targetNationId) {
-    return null;
-  }
-
-  return `${declarerNationId}:${targetNationId}`;
-}
-
-function assignmentKey(assignment: BlitzAssignedWar): string {
-  return `${assignment.declarerNationId}:${assignment.targetNationId}`;
-}
-
-function mergeRunAssignmentsIntoManualWars(
-  currentWars: readonly BlitzManualWarDraft[],
-  assignments: readonly BlitzAssignedWar[],
-): BlitzManualWarDraft[] {
-  const existingKeys = new Set<string>();
-  const retainedWars = currentWars.map((war) => {
-    const key = plannedWarKey(war);
-    if (key) {
-      existingKeys.add(key);
-    }
-
-    return war;
-  });
-
-  assignments.forEach((assignment) => {
-    const key = assignmentKey(assignment);
-    if (existingKeys.has(key)) {
-      return;
-    }
-
-    retainedWars.push(createManualWarDraftFromAssignment(assignment));
-    existingKeys.add(key);
-  });
-
-  return retainedWars;
 }
 
 export function createInitialBlitzPlannerState(): BlitzPlannerState {
@@ -314,16 +264,6 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         activeResultMode: "preview",
       };
-    case "keep-run-assignments":
-      if (!state.runResponse || state.runResponse.assignments.length === 0) {
-        return state;
-      }
-
-      return {
-        ...state,
-        manualWars: mergeRunAssignmentsIntoManualWars(state.manualWars, state.runResponse.assignments),
-        activeResultMode: "preview",
-      };
     case "add-manual-war":
       return {
         ...state,
@@ -356,15 +296,18 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
         ...state,
         manualWars: [],
       };
-    case "clear-manual-wars-by-declarers": {
+    case "clear-manual-wars-by-endpoint": {
       if (action.nationIds.length === 0 || state.manualWars.length === 0) {
         return state;
       }
 
-      const declarerIds = new Set(action.nationIds);
+      const nationIds = new Set(action.nationIds);
       return {
         ...state,
-        manualWars: state.manualWars.filter((war) => !declarerIds.has(Number(war.declarerNationId))),
+        manualWars: state.manualWars.filter((war) => {
+          const endpointNationId = action.endpoint === "declarer" ? war.declarerNationId : war.targetNationId;
+          return !nationIds.has(Number(endpointNationId));
+        }),
       };
     }
     case "set-nation-edit-field": {

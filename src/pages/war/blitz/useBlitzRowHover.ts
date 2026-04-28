@@ -54,7 +54,10 @@ export function useBlitzRowHover(
   attachKey: unknown,
 ): void {
   const inputsRef = useRef(inputs);
-  inputsRef.current = inputs;
+
+  useEffect(() => {
+    inputsRef.current = inputs;
+  }, [inputs]);
 
   useEffect(() => {
     const containers = containerRefs

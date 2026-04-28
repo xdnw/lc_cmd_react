@@ -87,7 +87,20 @@ Default value is asUnion.
 See also nonConstEnums parameter.
 Type: cz.habarta.typescript.generator.EnumMapping
 Required: No
-
+- [ ] The layout of the controls in `select rows` is a bit haphazard.
+- [ ] `Apply overrides` button should probably be in bottom instead of top for UX purposes.
+- [ ] Expand rows should be in `Select rows`
+- [ ] `Clear attacker off wars` should say `Clear X attacker off wars` (where X is number of wars) and should be disabled out when no wars (same thing for defender button) (also just to remind you that the clear off/def buttons are still not useable and always disabled even when there are existing wars)
+- [ ] Change `Reset Hour` to say e.g. `Reset Hour (UTC)` (and other useability tweaks. Avoid overly performative language or leaking commentary or implementation details that just add cognitive load to the user)
+- [ ] Change `Reset 4 UTC` to just say e.g. `+4 UTC` also the `X%` chip in the expander should have something to indicate what it is.
+- [ ] Columns are too wide e.g. cities is just a 1-2 digit number, color is just a square but the columns are much wider than that and causes the tables to have scrollbars unnecessarily.
+- [ ] The blitz page should not use a container, it should be full width.
+- [ ] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
+> Check the nations on both sides you want to assign a war to and use the `declare` OR use `Run planner` to auto assign all wars.
+- [ ] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
+- [ ] Copy TSV should open a modal that e.g.
+- Lets you select the attacker alliances you want to include (default to ALL)
+- Lets you specify if war type and initial attacks are included (default to not include those)
 
 ## 0. Working Principles (non-negotiable)
 
@@ -377,31 +390,31 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   active or recent (12-turn) war on the same opponent pair, VM, beige,
   duplicate or reciprocal manual draft, planner-blocked edges from the
   legal-edge graph.
-- [ ] Per-side `Clear all offensive wars` and `Clear all defensive
+- [x] Per-side `Clear all offensive wars` and `Clear all defensive
   wars` buttons must be enabled in the initial planning state and clear
   the corresponding manual + assigned drafts. Today they appear always
   disabled and unusable.
 
 ### 2.8 Drop "Use planner assignment as draft"
 
-- [ ] Remove the `Use planner assignments as draft` button entirely.
+- [x] Remove the `Use planner assignments as draft` button entirely.
   Editing assignments must be allowed at all times.
-- [ ] Trace gating: only a progressed trace (frame past Turn 0) locks
+- [x] Trace gating: only a progressed trace (frame past Turn 0) locks
   draft mutation. Returning the slider to Turn 0 re-enables editing.
-- [ ] Trace must start at Turn 0 (initial planning state) and only lock
+- [x] Trace must start at Turn 0 (initial planning state) and only lock
   draft controls when the user advances past it.
 
 ### 2.9 Trace summary
 
-- [ ] Single concise one-line summary per frame, not the multi-line
+- [x] Single concise one-line summary per frame, not the multi-line
   block.
-- [ ] Remove the `Absolute N` field entirely (preserve absolute turn as
+- [x] Remove the `Absolute N` field entirely (preserve absolute turn as
   internal metadata only if needed).
-- [ ] Remove the trailing `Initial state. Active wars X.` and
+- [x] Remove the trailing `Initial state. Active wars X.` and
   `Declared none | Concluded none` lines that duplicate counts already in
   the header.
-- [ ] Declared / concluded counts must be CUMULATIVE, not per-turn-only.
-- [ ] Header line shape: `Turn N · active W · declared D · concluded C`
+- [x] Declared / concluded counts must be CUMULATIVE, not per-turn-only.
+- [x] Header line shape: `Turn N · active W · declared D · concluded C`
   (or equivalent), consistent at every frame.
 - [ ] Trace navigation MUST be fast — no full-table re-render per frame
   step. Profile and ensure frame stepping is sub-frame.
@@ -553,7 +566,7 @@ user explicitly rejected.
 - [ ] §9.5 expander details — supersede card-styled assignment /
   existing-war sections with the inline compact entries described in
   §2.5.
-- [ ] §9.6 `Use planner assignments as draft` — remove (see §2.8).
+- [x] §9.6 `Use planner assignments as draft` — remove (see §2.8).
 - [ ] §11 / §1.5 — `BlitzObjectiveWeights` becomes MVP scope, not
   post-MVP, once at least two `TeamScoreObjective` impls exist.
 
@@ -561,9 +574,9 @@ user explicitly rejected.
 
 - [x] Manual declares between VM nations are rejected with precise
   per-pair reasons and never appear in `assignments[]`.
-- [ ] Per-side `Clear off wars` and `Clear def wars` buttons are
+- [x] Per-side `Clear off wars` and `Clear def wars` buttons are
   enabled in the initial state and actually clear drafts.
-- [ ] Trace summary is one concise line, no `Absolute`, no
+- [x] Trace summary is one concise line, no `Absolute`, no
   `Declared none | Concluded none`, cumulative counts.
 - [ ] War-goal chooser renders only when at least two
   `TeamScoreObjective` impls exist, and all rendered options have real

@@ -29,7 +29,7 @@ export function BlitzStage1Form(props: BlitzStage1FormProps) {
       open={props.open}
       onToggle={props.onToggle}
     >
-      <summary className="cursor-pointer text-sm font-semibold">Stage 1: populations</summary>
+      <summary className="cursor-pointer text-sm font-semibold">Stage 1: Sides</summary>
       <div className="mt-2.5 space-y-2.5">
         <div className="grid gap-2.5 lg:grid-cols-2">
           <div className="space-y-1.5">

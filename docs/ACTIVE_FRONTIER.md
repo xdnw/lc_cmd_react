@@ -51,8 +51,10 @@ Use note: stop using this file as a changelog/history dump.
   for row selection, overrides, run settings, and declarations. The row
   selection band owns select-visible, clear-selected, select-matches, selected
   count, and expand/collapse rows. The override band keeps one commit action at
-  the bottom, and the execute band labels each clear action with the current
-  directed draft-war count.
+  the bottom. The run settings band includes a generated-label war-goal chooser
+  when backend `BlitzObjective` exposes multiple real objectives, and the
+  execute band labels each clear action with the current directed draft-war
+  count.
 - Dismissing existing active wars records their war ids in the next planner
   request as excluded-war context, so the backend filters those active pairs
   out of both displayed `existingWars` and legality blocking.
@@ -175,6 +177,37 @@ Use note: stop using this file as a changelog/history dump.
   `Keep planner assignment` control. The obsolete reducer action that converted
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
+
+## Recent (2026-04-28 evening pass 19)
+
+- War-goal selection is now a backend-owned planner contract instead of a UI
+  placeholder. `BlitzObjective` registers five generated options:
+  `NET_DAMAGE` (the preserved default), `DAMAGE`,
+  `MINIMUM_DAMAGE_RECEIVED`, `CONTROL`, and `BALANCED`. `SimEndpoints` validates
+  `BlitzPlanRequest.objectiveOrdinal` during preview/run context construction
+  and passes the resolved `TeamScoreObjective` into `BlitzPlanner`.
+- Added objective implementations for raw damage dealt, damage avoidance,
+  control, and balanced scoring. Control/balanced objectives retain the needed
+  opening metric components, relax candidate admission for specialist value,
+  and can score terminal war-control state through `TeamWarControlView` on
+  `PlannerLocalConflict`.
+- The frontend run settings band reads `COMMANDS.options.BlitzObjective`,
+  renders the `War Goal` segmented control only when at least two generated
+  objectives exist, and sends `objectiveOrdinal` on both Stage 1 preview and
+  planner-run requests. `build.gradle generateTypeScript` refreshed
+  `apitypes.d.ts`, and the checked-in `commands.ts` snapshot now includes the
+  objective labels.
+- Objective chooser acceptance is closed for this pass. Broader roadmap §1.6
+  still tracks live/population-shaped profiling for reported control-style weak
+  down-declares; synthetic coverage now asserts the control objective keeps the
+  strongest in-range defender in a mixed pool.
+- Verification: backend `generateTypeScript` passed; focused backend
+  `BlitzPlannerTest`, `BlitzObjectiveTest`, `CommandManager2Test`,
+  `SimEndpointsContractTest`, and `BlitzBothSidesPassTest` passed; focused
+  frontend `blitzState.test.ts`, `blitzApi.test.ts`, and `index.test.tsx`
+  passed (27 tests); frontend `npm run typecheck` passed; focused ESLint on
+  touched blitz files passed; editor diagnostics for touched frontend files are
+  clean.
 
 ## Recent (2026-04-28 evening pass 18)
 

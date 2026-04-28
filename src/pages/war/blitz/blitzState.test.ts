@@ -265,6 +265,7 @@ function createResponse(): BlitzPlanResponse {
 describe("buildBlitzPlanRequest", () => {
   it("merges edits into full ordinal arrays and filters incomplete manual wars", () => {
     const state = createInitialBlitzPlannerState();
+    state.objectiveOrdinal = 3;
     state.previewResponse = createResponse();
     state.nationEditsById[101] = {
       nationId: 101,
@@ -290,6 +291,7 @@ describe("buildBlitzPlanRequest", () => {
 
     expect(request.runAssignment).toBe(true);
     expect(request.captureTrace).toBe(false);
+    expect(request.objectiveOrdinal).toBe(3);
     expect(request.plannedWars).toEqual([
       { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
     ]);

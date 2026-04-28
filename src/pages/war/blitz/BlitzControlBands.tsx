@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 
-import { BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
+import { BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
 import { BLITZ_DISPLAY_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
 import type { BlitzForceActiveValue } from "./blitzState";
 
@@ -268,15 +268,18 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
 
 const SIDE_MODE_CONTROL_OPTIONS = BLITZ_SIDE_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
 const REBUY_MODE_CONTROL_OPTIONS = BLITZ_REBUY_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
+const OBJECTIVE_CONTROL_OPTIONS = BLITZ_OBJECTIVE_LABELS.map((label, index) => ({ value: String(index), label }));
 
 export type BlitzPlanRunSettingsBandProps = {
   sideModeOrdinal: number;
   rebuyModeOrdinal: number;
+  objectiveOrdinal: number;
   horizonTurns: string;
   assume5553Buildings: boolean;
   captureTrace: boolean;
   onSideModeChange: (value: string) => void;
   onRebuyModeChange: (value: string) => void;
+  onObjectiveChange: (value: string) => void;
   onHorizonTurnsChange: (key: string, value: string) => void;
   onAssume5553Change: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onCaptureTraceChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -286,13 +289,18 @@ export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
   return (
     <div className="border-l-2 border-l-violet-500 bg-muted/10 px-2 py-1.5">
       <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Plan run settings</div>
-      <div className="grid gap-2 md:grid-cols-3">
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <FieldShell label="Side Mode">
           <CompactSegmentedControl ariaLabel="Blitz side mode" value={String(props.sideModeOrdinal)} options={SIDE_MODE_CONTROL_OPTIONS} onChange={props.onSideModeChange} />
         </FieldShell>
         <FieldShell label="Initial Rebuy">
           <CompactSegmentedControl ariaLabel="Initial rebuy" value={String(props.rebuyModeOrdinal)} options={REBUY_MODE_CONTROL_OPTIONS} onChange={props.onRebuyModeChange} />
         </FieldShell>
+        {OBJECTIVE_CONTROL_OPTIONS.length > 1 ? (
+          <FieldShell label="War Goal">
+            <CompactSegmentedControl ariaLabel="War goal" value={String(props.objectiveOrdinal)} options={OBJECTIVE_CONTROL_OPTIONS} onChange={props.onObjectiveChange} />
+          </FieldShell>
+        ) : null}
         <FieldShell label="Simulate turns">
           <ArgInput argName="turns" breakdown={INTEGER_BREAKDOWN} initialValue={props.horizonTurns} setOutputValue={props.onHorizonTurnsChange} displayMode="focus-pane" />
         </FieldShell>

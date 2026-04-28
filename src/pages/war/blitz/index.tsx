@@ -208,7 +208,7 @@ export default function BlitzPlannerPage() {
   const setHorizonTurnsValue = useCallback((_key: string, value: string) => {
     dispatch({ type: "set-text-field", field: "horizonTurns", value });
   }, []);
-  const setOrdinalField = useCallback((field: "sideModeOrdinal" | "rebuyModeOrdinal", value: number) => {
+  const setOrdinalField = useCallback((field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal", value: number) => {
     dispatch({ type: "set-ordinal-field", field, value });
   }, []);
   const setBooleanField = useCallback((field: "includeExistingWars" | "assume5553Buildings" | "captureTrace", value: boolean) => {
@@ -278,6 +278,7 @@ export default function BlitzPlannerPage() {
         plannedWars: [],
         sideModeOrdinal: state.sideModeOrdinal,
         rebuyModeOrdinal: state.rebuyModeOrdinal,
+        objectiveOrdinal: state.objectiveOrdinal,
         horizonTurns: parseHorizonTurns(state.horizonTurns),
         includeExistingWars: state.includeExistingWars,
         assume5553Buildings: state.assume5553Buildings,
@@ -307,7 +308,7 @@ export default function BlitzPlannerPage() {
     } finally {
       setRequestStatus("idle");
     }
-  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.rebuyModeOrdinal, state.sideModeOrdinal, syncRouteSearchParams]);
+  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.objectiveOrdinal, state.rebuyModeOrdinal, state.sideModeOrdinal, syncRouteSearchParams]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);
@@ -505,6 +506,9 @@ export default function BlitzPlannerPage() {
   const handleRebuyModeChange = useCallback((value: string) => {
     setOrdinalField("rebuyModeOrdinal", Number(value));
   }, [setOrdinalField]);
+  const handleObjectiveChange = useCallback((value: string) => {
+    setOrdinalField("objectiveOrdinal", Number(value));
+  }, [setOrdinalField]);
 
   const {
     assignments,
@@ -686,11 +690,13 @@ export default function BlitzPlannerPage() {
             <BlitzPlanRunSettingsBand
               sideModeOrdinal={state.sideModeOrdinal}
               rebuyModeOrdinal={state.rebuyModeOrdinal}
+              objectiveOrdinal={state.objectiveOrdinal}
               horizonTurns={state.horizonTurns}
               assume5553Buildings={state.assume5553Buildings}
               captureTrace={state.captureTrace}
               onSideModeChange={handleSideModeChange}
               onRebuyModeChange={handleRebuyModeChange}
+              onObjectiveChange={handleObjectiveChange}
               onHorizonTurnsChange={setHorizonTurnsValue}
               onAssume5553Change={handleAssume5553BuildingsChange}
               onCaptureTraceChange={handleCaptureTraceChange}

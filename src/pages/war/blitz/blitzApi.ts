@@ -43,8 +43,9 @@ export type BlitzDraftEdit = Omit<
   unitsBoughtTodayByMilitaryUnitOrdinal: number[] | null;
 };
 
-export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverride" | "edits"> & {
+export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverride" | "objectiveOrdinal" | "edits"> & {
   currentTurnOverride: number | null;
+  objectiveOrdinal: number | null;
   edits: BlitzDraftEdit[];
 };
 
@@ -93,6 +94,7 @@ export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");
 export const NATION_COLOR_LABELS = enumNames("NationColor");
 export const BLITZ_SIDE_MODE_LABELS = titleCaseEnum("BlitzSideMode");
 export const BLITZ_REBUY_MODE_LABELS = titleCaseEnum("BlitzRebuyMode");
+export const BLITZ_OBJECTIVE_LABELS = titleCaseEnum("BlitzObjective");
 export const BLITZ_ASSIGNED_SOURCE_LABELS = titleCaseEnum("BlitzAssignedWarSource");
 export const TURN_1_DECLARE_POLICY_LABELS = titleCaseEnum("Turn1DeclarePolicy");
 export const BLITZ_WARNING_CODE_LABELS = enumNames("BlitzWarningCode");

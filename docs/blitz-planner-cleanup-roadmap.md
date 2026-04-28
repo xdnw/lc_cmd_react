@@ -206,30 +206,43 @@ Required: No
 
 ### 1.5 War-goal selection (objective)
 
-- [ ] Add a war-goal chooser to the run controls with options: damage,
-  net damage, minimum damage received, control, balanced.
-- [ ] Backend gap: `TeamScoreObjective` only has `DamageObjective` today
-  (`SimEndpoints` hard-codes it at lines ~525, ~624, ~1026). Each new
-  goal needs `scoreOpening(metrics, teamId)` /
-  `scoreTerminal(view, teamId)` plus matching
-  `CandidateEdgeComponentPolicy` / admission policy.
-- [ ] "Control" requires a new metric (GC/AS owners) which
-  `OpeningMetricVector` does not currently carry.
-- [ ] "Balanced" likely composes existing score deltas; spec the weight
-  vector explicitly, not as a profile name.
-- [ ] Wire as `int objectiveOrdinal` (or `BlitzObjectiveWeights`) on
+- [x] Add a war-goal chooser to the run controls with options: damage,
+  net damage, minimum damage received, control, balanced. Done: the frontend
+  reads generated `COMMANDS.options.BlitzObjective` labels, renders the chooser
+  only when multiple backend objectives are present, and sends
+  `objectiveOrdinal` on preview/run requests.
+- [x] Backend gap: `TeamScoreObjective` only has `DamageObjective` today
+  (`SimEndpoints` hard-codes it at lines ~525, ~624, ~1026). Done:
+  `BlitzObjective` owns `NET_DAMAGE` (existing default), `DAMAGE`,
+  `MINIMUM_DAMAGE_RECEIVED`, `CONTROL`, and `BALANCED`; each maps to a real
+  `TeamScoreObjective` with explicit opening/terminal scoring plus component
+  retention/admission policy where needed. `SimEndpoints` resolves
+  `BlitzPlanRequest.objectiveOrdinal` before planner execution.
+- [x] "Control" requires a new metric (GC/AS owners) which
+  `OpeningMetricVector` does not currently carry. Done: opening control and
+  future-war leverage metrics are consumed by `ControlObjective`, and terminal
+  control reads active-war GC/AS/blockade ownership plus resistance through
+  `TeamWarControlView` implemented by `PlannerLocalConflict`.
+- [x] "Balanced" likely composes existing score deltas; spec the weight
+  vector explicitly, not as a profile name. Done: `BalancedBlitzObjective`
+  explicitly blends immediate harm, self-exposure, control leverage,
+  future-war leverage, and resource swing.
+- [x] Wire as `int objectiveOrdinal` (or `BlitzObjectiveWeights`) on
   `BlitzPlanRequest`; do not ship a UI chooser without real
-  implementations.
+  implementations. Done as nullable `objectiveOrdinal` on the request DTO,
+  with `null` preserving the existing net-damage default.
 
 ### 1.6 Strategic sanity for control objective
 
 - [ ] Investigate reported behavior where the planner assigns weak
   down-declares and leaves strong opponents untouched under control-style
   goals. Audit candidate-edge scoring and admission policies for the new
-  goals before exposing them.
-- [ ] Add at least one assertion-level test that, for a population where
+  goals with live/population-shaped data; the new objective seam is exposed but
+  still needs broader real-data profiling beyond the synthetic guard below.
+- [x] Add at least one assertion-level test that, for a population where
   the strongest defender is in war range, the strongest defender is not
-  systematically excluded.
+  systematically excluded. Done: `BlitzPlannerTest` now asserts the control
+  objective assigns the strongest in-range defender in a mixed synthetic pool.
 
 ### 1.7 Defender-side post-blitz declarations
 
@@ -537,14 +550,16 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   `apitypes.d.ts` / `commands.ts` regenerate with their option metadata
   and the frontend reads `COMMANDS.options[...]` directly:
   Done: `BlitzSideMode`, `BlitzRebuyMode`, and `BlitzAssignedWarSource`
-  were already in backend `generateTypeScript`; `Turn1DeclarePolicy` is now
-  registered there too. `CommandManager2.addManualEnumOptions` exports all four
-  enum option arrays into `commands.ts` even though they are not ordinary
-  command argument parsers.
+  were already in backend `generateTypeScript`; `Turn1DeclarePolicy` and
+  `BlitzObjective` are now registered there too.
+  `CommandManager2.addManualEnumOptions` exports all five blitz control enum
+  option arrays into `commands.ts` even though they are not ordinary command
+  argument parsers.
   - [x] `BlitzSideMode`
   - [x] `BlitzRebuyMode`
   - [x] `BlitzAssignedWarSource`
   - [x] `Turn1DeclarePolicy`
+  - [x] `BlitzObjective`
   - [x] `PlannerDiagnostic.Code` / `PlannerDiagnostic.Severity` /
     `PlannerDiagnostic.NationRole` label metadata, plus `BlitzWarningCode`,
     are exported through `CommandManager2.addManualEnumOptions`; the blitz UI
@@ -629,10 +644,10 @@ Items below need correction in the existing spec because they were
 either marked done prematurely, regressed, or were design decisions the
 user explicitly rejected.
 
-- [ ] §1.1 "MVP does not expose an objective chooser because only one
+- [x] §1.1 "MVP does not expose an objective chooser because only one
   implemented objective exists" — supersede with §1.5 above. War-goal
   is required; backend objective expansion is the prerequisite.
-- [ ] §1.1 "MVP objective is `DamageObjective` only" — supersede with
+- [x] §1.1 "MVP objective is `DamageObjective` only" — supersede with
   §1.5 above for end state.
 - [ ] §9.5 "Show alliance, VM state, beige state, and reset hour via
   row styling or compact badges" — must specifically:
@@ -655,7 +670,7 @@ user explicitly rejected.
   enabled in the initial state and actually clear drafts.
 - [x] Trace summary is one concise line, no `Absolute`, no
   `Declared none | Concluded none`, cumulative counts.
-- [ ] War-goal chooser renders only when at least two
+- [x] War-goal chooser renders only when at least two
   `TeamScoreObjective` impls exist, and all rendered options have real
   solver coverage.
 - [x] Initial attacks can be included in copied TSV only after the backend

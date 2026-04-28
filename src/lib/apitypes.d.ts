@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-28 21:14:45.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-28 22:38:46.
 
 export interface WebError {
     error: string;
@@ -487,6 +487,7 @@ export interface BlitzPlanRequest {
     plannedWars: BlitzPlannedWar[];
     sideModeOrdinal: number;
     rebuyModeOrdinal: number;
+    objectiveOrdinal: number;
     horizonTurns: number;
     includeExistingWars: boolean;
     assume5553Buildings: boolean;
@@ -1095,6 +1096,8 @@ export type CacheType = "None" | "Cookie" | "LocalStorage" | "SessionStorage" | 
 export type GraphType = "STACKED_BAR" | "SIDE_BY_SIDE_BAR" | "HORIZONTAL_BAR" | "LINE" | "STACKED_LINE" | "FILLED_LINE" | "SCATTER";
 
 export type BlitzAssignedWarSource = "USER_PINNED" | "PLANNER";
+
+export type BlitzObjective = "NET_DAMAGE" | "DAMAGE" | "MINIMUM_DAMAGE_RECEIVED" | "CONTROL" | "BALANCED";
 
 export type BlitzRebuyMode = "CURRENT_BUYS" | "FULL_REBUYS" | "NO_REBUYS";
 

@@ -379,11 +379,16 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   the shared War Policy input, not a blitz-only patch).
 - [x] Avg infra input — double input, NOT cents at the UI layer.
   Snapshot translation already converts to cents server-side.
-- [ ] Per-unit unit-count and buys-used inputs — existing typed inputs.
-- [ ] Missile and nuke counts must have explicit inputs since they are
+- [x] Per-unit unit-count and buys-used inputs — existing typed inputs.
+- [x] Missile and nuke counts must have explicit inputs since they are
   not part of MMR.
-- [ ] Max-units input must NOT apply to missiles or nukes (no cap on
+- [x] Max-units input must NOT apply to missiles or nukes (no cap on
   those). Setting them to `Integer.MAX_VALUE` is not a valid placeholder.
+  Done: `BlitzBulkOverrideBand` uses typed `Integer` `ArgInput` controls for
+  exact unit counts and buys-used values for soldiers/tanks/aircraft/ships/
+  missiles/nukes. The controls dispatch through the existing ordinal-bucket
+  reducer path and request arrays. `Max units` remains restricted to
+  `rules.mmrUnitOrdinals`; tests assert it does not set missile/nuke overrides.
 
 ### 2.7 Manual declaration UX
 
@@ -609,9 +614,13 @@ user explicitly rejected.
 - [ ] War-goal chooser renders only when at least two
   `TeamScoreObjective` impls exist, and all rendered options have real
   solver coverage.
-- [ ] Initial attacks can be included in copied TSV only after the backend
+- [x] Initial attacks can be included in copied TSV only after the backend
   response carries initial-attack data per assignment; the current frontend
   modal surfaces the missing field instead of generating placeholders. (user note: editing the backend is within scope.)
+  Done: `BlitzAssignedWar.initialAttackTypeOrdinal` is filled from planner
+  `OpeningEvaluator` candidate metadata via `BlitzAssignment`; the TSV modal
+  enables `Initial attacks` when real ordinals are present and appends
+  `|attack:<AttackType>` only on opt-in.
 - [ ] Defender post-blitz declarations appear in the trace under
   Attackers Only when configured, sourced from a real autonomous actor,
   not from manual edges.
@@ -693,8 +702,8 @@ user explicitly rejected.
 - [x] Copy TSV should open a modal that e.g.
 - Lets you select the attacker alliances you want to include (default to ALL)
 - Lets you specify if war type and initial attacks are included (default to not include those)
-  Done frontend-side: `Copy TSV` now opens a modal with attacker-alliance
-  filters defaulting to all included alliances, a read-only TSV preview, and an
-  opt-in `War type` toggle. `Initial attacks` is displayed as unavailable
-  because the current `BlitzAssignedWar` DTO only carries declarer, target, war
-  type, and source ordinals; the frontend does not invent that column.
+  Done: `Copy TSV` now opens a modal with attacker-alliance filters defaulting
+  to all included alliances, a read-only TSV preview, opt-in `War type`, and
+  opt-in `Initial attacks`. Initial attacks are sourced from the backend
+  `BlitzAssignedWar.initialAttackTypeOrdinal` field and are not generated in the
+  frontend.

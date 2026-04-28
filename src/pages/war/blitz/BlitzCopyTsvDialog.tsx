@@ -89,6 +89,7 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
   const allianceOptions = useMemo(() => buildAttackerAllianceOptions(response), [response]);
   const [selectedAllianceIds, setSelectedAllianceIds] = useState<Set<number>>(new Set());
   const [includeWarType, setIncludeWarType] = useState(false);
+  const [includeInitialAttacks, setIncludeInitialAttacks] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyIssue, setCopyIssue] = useState<CopyIssue | null>(null);
 
@@ -99,6 +100,7 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
 
     setSelectedAllianceIds(new Set(allianceOptions.map((option) => option.allianceId)));
     setIncludeWarType(false);
+    setIncludeInitialAttacks(false);
     setCopied(false);
     setCopyIssue(null);
   }, [allianceOptions, open]);
@@ -115,10 +117,15 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
 
     return response.assignments.filter((assignment) => selectedAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)).length;
   }, [nationById, response, selectedAllianceIds]);
+  const hasInitialAttackData = useMemo(
+    () => Boolean(response?.assignments.some((assignment) => Number.isFinite(assignment.initialAttackTypeOrdinal) && assignment.initialAttackTypeOrdinal >= 0)),
+    [response?.assignments],
+  );
   const previewText = useMemo(() => buildBlitzSheetTsv(response, {
     attackerAllianceIds: selectedAllianceIdList,
     includeWarType,
-  }), [includeWarType, response, selectedAllianceIdList]);
+    includeInitialAttacks: hasInitialAttackData && includeInitialAttacks,
+  }), [hasInitialAttackData, includeInitialAttacks, includeWarType, response, selectedAllianceIdList]);
 
   const totalAssignmentCount = response?.assignments.length ?? 0;
 
@@ -155,6 +162,10 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
   const handleIncludeWarTypeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     clearCopyState();
     setIncludeWarType(event.currentTarget.checked);
+  }, [clearCopyState]);
+  const handleIncludeInitialAttacksChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    clearCopyState();
+    setIncludeInitialAttacks(event.currentTarget.checked);
   }, [clearCopyState]);
 
   const handleCopy = useCallback(async () => {
@@ -219,9 +230,12 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
                 <Input type="checkbox" checked={includeWarType} onChange={handleIncludeWarTypeChange} />
                 War type
               </label>
-              <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm text-muted-foreground" title="The planner response does not include initial attacks yet.">
-                <Input type="checkbox" disabled />
-                Initial attacks unavailable
+              <label
+                className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm"
+                title={hasInitialAttackData ? undefined : "The planner response does not include initial attacks."}
+              >
+                <Input type="checkbox" checked={includeInitialAttacks && hasInitialAttackData} onChange={handleIncludeInitialAttacksChange} disabled={!hasInitialAttackData} />
+                {hasInitialAttackData ? "Initial attacks" : "Initial attacks unavailable"}
               </label>
             </div>
           </section>

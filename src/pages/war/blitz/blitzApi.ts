@@ -84,6 +84,7 @@ const enumNames = (key: string): readonly string[] => {
 const titleCaseEnum = (key: string): readonly string[] => enumNames(key).map(titleCaseFromIdentifier);
 
 export const WAR_TYPE_LABELS = titleCaseEnum("WarType");
+export const ATTACK_TYPE_LABELS = titleCaseEnum("AttackType");
 export const WAR_POLICY_LABELS = titleCaseEnum("WarPolicy");
 export const WAR_STATUS_LABELS = titleCaseEnum("WarStatus");
 export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");

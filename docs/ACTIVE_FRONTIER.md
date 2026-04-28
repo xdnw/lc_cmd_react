@@ -64,8 +64,10 @@ Use note: stop using this file as a changelog/history dump.
   labeled, and reset hour displays as `+N UTC` with the full label in hover text.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
-  `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
-  bulk `Clear beige` / `Clear VM` toggles, and reset controls. One visually
+  `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, exact
+  per-unit unit counts and buys-used values for soldiers/tanks/aircraft/ships/
+  missiles/nukes, max-units for backend-declared MMR units only, bulk
+  `Clear beige` / `Clear VM` toggles, and reset controls. One visually
   distinct apply action commits filled override fields from the bottom of the
   band. Shared single-select `ArgInput` controls now expose a root clear action,
   so War Policy is clearable without a blitz-only side button. MMR is UI-only
@@ -151,8 +153,11 @@ Use note: stop using this file as a changelog/history dump.
   assigned wars exist and now opens a modal rather than copying immediately.
   The modal defaults all attacker alliances to selected, filters assignments by
   attacker alliance before TSV rendering, previews the exact copied text, and
-  keeps war type opt-in. Initial attacks are surfaced as unavailable because
-  the current assignment DTO has no initial-attack field.
+  keeps war type and initial attacks opt-in. The backend `BlitzAssignedWar`
+  response now carries `initialAttackTypeOrdinal` from the planner opening
+  evaluator; the TSV builder appends `|attack:<AttackType>` only when the user
+  enables the option and the ordinal is available, leaving unknown/manual-only
+  pairs blank instead of inventing data.
 - Removed redundant titles, obsolete prototype/war-finder links, idle lookup
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control. The obsolete reducer action that converted
@@ -186,6 +191,44 @@ Use note: stop using this file as a changelog/history dump.
   on `DataTable.tsx` / `DataTable.test.tsx` passed, `npm run typecheck` passed,
   `npm run build` passed with the existing sourcemap and chunk-size warnings,
   and `npm run build-dev` passed with existing sourcemap warnings.
+
+## Recent (2026-04-28 evening pass 10)
+
+- Copied TSV initial attacks: backend planner candidate metadata now survives
+  from `OpeningEvaluator` / `CandidateEdgeTable` through `BlitzAssignment` and
+  into the web `BlitzAssignedWar.initialAttackTypeOrdinal` field. `SimEndpoints`
+  fills the field for planner and accepted manual/fixed assignments when the
+  pair has candidate metadata, otherwise `-1` explicitly means unavailable.
+- Frontend TSV export now exposes an enabled `Initial attacks` checkbox when at
+  least one assignment has a non-negative attack ordinal. `buildBlitzSheetTsv`
+  keeps war type and initial attacks independently opt-in and renders attacker
+  cells like `=HYPERLINK(...)|type:Att|attack:Airstrike Aircraft` only when the
+  user asks for those suffixes.
+- Verification: backend `./gradlew.bat test --tests
+  "link.locutus.discord.web.commands.api.SimEndpointsContractTest"` passed in
+  `H:\Github\locutus3`; frontend focused `blitzState.test.ts` passed (22
+  tests), focused ESLint on touched blitz/table files passed, and `npm run
+  typecheck` passed.
+
+## Recent (2026-04-28 evening pass 11)
+
+- Exact military overrides: `BlitzBulkOverrideBand` now exposes typed `Integer`
+  `ArgInput` controls for per-unit unit count and buys-used overrides for the
+  six displayed war units. Soldier/tank/aircraft/ship still have MMR shortcuts,
+  but missiles/nukes are explicit exact inputs instead of being implied by MMR
+  or max-units behavior. Applying overrides dispatches through the existing
+  `set-nation-unit-field-bulk` reducer path, so the request still serializes
+  full `unitCountsByMilitaryUnitOrdinal` / `unitsBoughtTodayByMilitaryUnitOrdinal`
+  arrays without adding a new DTO shape.
+- Unit metadata: the display unit ordinals/emojis and uncapped missile/nuke
+  handling now live in `src/pages/war/blitz/blitzMilitaryUnits.ts`, derived from
+  generated `COMMANDS.options.MilitaryUnit`. Row details consume the same unit
+  metadata instead of carrying a second hard-coded `[0,1,2,3,5,6]` list.
+  Regression coverage asserts exact missile/nuke edits persist outside MMR
+  shortcuts and `Max units` does not write missile/nuke overrides.
+- Verification: focused `blitzState.test.ts` passed (23 tests), focused ESLint
+  on touched blitz files passed, `npm run typecheck` passed, and `npm run
+  build` passed with existing sourcemap/chunk-size warnings.
 
 ## Recent (2026-04-28 evening pass 8)
 
@@ -267,9 +310,9 @@ Use note: stop using this file as a changelog/history dump.
   `main` production preview cannot complete table bootstrap from localhost
   because the remote API rejects that origin.
 - Backend-required gaps remain out of frontend-only scope: objective chooser
-  options beyond damage, initial attacks in copied TSV, defender autonomous
-  counter-declarations, and non-participant slot-only existing wars need real
-  backend contracts before exposing working controls.
+  options beyond damage, defender autonomous counter-declarations, and
+  non-participant slot-only existing wars need real backend contracts before
+  exposing working controls.
 
 ## Recent (2026-04-28 evening pass 5)
 

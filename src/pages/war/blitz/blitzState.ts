@@ -8,6 +8,7 @@ import {
 } from "@/lib/utils";
 
 import {
+  ATTACK_TYPE_LABELS,
   WAR_TYPE_LABELS,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
@@ -144,6 +145,7 @@ export const BLITZ_SHEET_HEADER = [
 export type BlitzSheetTsvOptions = {
   attackerAllianceIds?: readonly number[];
   includeWarType?: boolean;
+  includeInitialAttacks?: boolean;
 };
 
 function nextManualWarId(): string {
@@ -706,7 +708,10 @@ function renderAssignmentCell(assignment: BlitzAssignedWar, nationById: Map<numb
   const warTypeSuffix = options.includeWarType
     ? `|type:${labelFromOrdinal(WAR_TYPE_LABELS, assignment.warTypeOrdinal, `Type ${assignment.warTypeOrdinal}`)}`
     : "";
-  return `${base}${warTypeSuffix}`;
+  const initialAttackSuffix = options.includeInitialAttacks && assignment.initialAttackTypeOrdinal >= 0
+    ? `|attack:${labelFromOrdinal(ATTACK_TYPE_LABELS, assignment.initialAttackTypeOrdinal, `Attack ${assignment.initialAttackTypeOrdinal}`)}`
+    : "";
+  return `${base}${warTypeSuffix}${initialAttackSuffix}`;
 }
 
 export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, options: BlitzSheetTsvOptions = {}): string {

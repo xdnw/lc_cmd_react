@@ -14,7 +14,6 @@ import {
 } from "@/lib/utils";
 
 import {
-  MILITARY_UNIT_LABELS,
   WAR_POLICY_LABELS,
   labelFromOrdinal,
   type BlitzNationRow,
@@ -33,20 +32,10 @@ import {
 } from "./blitzLegality";
 import { useBlitzRulesOrNull } from "./BlitzRulesContext";
 import { unitPercentStyle } from "./blitzNationStyles";
-
-const DETAIL_UNIT_ORDINALS = [0, 1, 2, 3, 5, 6] as const;
-const UNCAPPED_UNIT_ORDINALS = new Set<number>([5, 6]);
-const UNIT_EMOJI_BY_ORDINAL: Record<number, string> = {
-  0: "🪖",
-  1: "⚙️",
-  2: "✈️",
-  3: "🚢",
-  5: "🚀",
-  6: "☢️",
-};
+import { BLITZ_DISPLAY_UNITS, BLITZ_UNCAPPED_UNIT_ORDINALS } from "./blitzMilitaryUnits";
 
 function isCappedUnit(ordinal: number, cap: number): boolean {
-  return !UNCAPPED_UNIT_ORDINALS.has(ordinal) && Number.isFinite(cap) && cap > 0 && cap < 1_000_000_000;
+  return !BLITZ_UNCAPPED_UNIT_ORDINALS.has(ordinal) && Number.isFinite(cap) && cap > 0 && cap < 1_000_000_000;
 }
 
 function formatActivityPercent(value: number): string {
@@ -172,7 +161,8 @@ export function NationReadOnlyDetails({
       <div className="grid gap-x-2 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
         <div className="text-muted-foreground">Buy|Units</div>
         <div className="flex flex-wrap gap-1">
-          {DETAIL_UNIT_ORDINALS.map((ordinal) => {
+          {BLITZ_DISPLAY_UNITS.map((unit) => {
+            const ordinal = unit.ordinal;
             const unitCap = effectiveNation.unitCapsByMilitaryUnitOrdinal[ordinal] ?? 0;
             const buyCap = rules ? dailyBuyCapForMmr(nation.cities, effectiveNation.projectBits, effectiveNation.researchBits, ordinal, rules) : 0;
             const buyUsed = effectiveNation.unitsBoughtTodayByMilitaryUnitOrdinal[ordinal] ?? 0;
@@ -180,8 +170,8 @@ export function NationReadOnlyDetails({
             const buyPercent = percentOfCap(buyUsed, buyCap);
             const unitPercentValue = isCappedUnit(ordinal, unitCap) ? percentOfCap(units, unitCap) : null;
             return (
-              <span key={ordinal} className="inline-flex overflow-hidden rounded-sm border border-border text-[11px]" title={MILITARY_UNIT_LABELS[ordinal]}>
-                <span className="bg-muted/70 px-1 py-0">{UNIT_EMOJI_BY_ORDINAL[ordinal]}</span>
+              <span key={ordinal} className="inline-flex overflow-hidden rounded-sm border border-border text-[11px]" title={unit.label}>
+                <span className="bg-muted/70 px-1 py-0">{unit.emoji}</span>
                 <span className="border-l border-border px-1 py-0 text-muted-foreground" style={buyPercent == null ? undefined : unitPercentStyle(buyPercent)}>
                   {buyCap > 0 ? `${formatWholeNumber(buyUsed)}/${formatWholeNumber(buyCap)}` : formatWholeNumber(buyUsed)}
                 </span>

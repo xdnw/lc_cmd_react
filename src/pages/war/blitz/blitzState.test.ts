@@ -188,9 +188,9 @@ function createResponse(): BlitzPlanResponse {
     outsiderNations: [],
     legalEdges: [],
     assignments: [
-      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
-      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, sourceOrdinal: 0 },
-      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, sourceOrdinal: 0, initialAttackTypeOrdinal: 9 },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 10 },
     ],
     warnings: [],
     diagnostics: [],
@@ -276,7 +276,7 @@ describe("buildBlitzPlanRequest", () => {
       projectBitsClear: 0,
       researchBitsSet: 0,
       researchBitsClear: 0,
-      unitCounts: { 0: "12345", 7: "14" },
+      unitCounts: { 0: "12345", 5: "4", 6: "2" },
       unitsBoughtToday: { 2: "9" },
     };
     state.manualWars = [
@@ -303,7 +303,8 @@ describe("buildBlitzPlanRequest", () => {
       }),
     ]);
     expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[0]).toBe(12345);
-    expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[7]).toBe(14);
+    expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[5]).toBe(4);
+    expect(request.edits[0]?.unitCountsByMilitaryUnitOrdinal?.[6]).toBe(2);
     expect(request.edits[0]?.unitsBoughtTodayByMilitaryUnitOrdinal?.[2]).toBe(9);
   });
 
@@ -595,8 +596,38 @@ describe("blitzPlannerReducer", () => {
     expect(withVmClear.nationEditsById[101]?.clearBeige).toBe(true);
     expect(withVmClear.nationEditsById[201]?.clearVacationMode).toBe(true);
     expect(cleared.nationEditsById[101]?.unitCounts[0]).toBe("240000");
+    expect(cleared.nationEditsById[101]?.unitCounts[5]).toBeUndefined();
+    expect(cleared.nationEditsById[101]?.unitCounts[6]).toBeUndefined();
     expect(withInitialBuy.nationEditsById[201]?.unitsBoughtToday[2]).toBe("17");
     expect(cleared.nationEditsById[201]).toBeUndefined();
+  });
+
+  it("stores exact missile and nuke bulk overrides outside MMR shortcuts", () => {
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+
+    const withMissiles = blitzPlannerReducer(withPreview, {
+      type: "set-nation-unit-field-bulk",
+      nationIds: [101, 201],
+      bucket: "unitCounts",
+      ordinal: 5,
+      value: "4",
+    });
+    const withNukeBuys = blitzPlannerReducer(withMissiles, {
+      type: "set-nation-unit-field-bulk",
+      nationIds: [101, 201],
+      bucket: "unitsBoughtToday",
+      ordinal: 6,
+      value: "1",
+    });
+
+    expect(withNukeBuys.nationEditsById[101]?.unitCounts[5]).toBe("4");
+    expect(withNukeBuys.nationEditsById[201]?.unitCounts[5]).toBe("4");
+    expect(withNukeBuys.nationEditsById[101]?.unitsBoughtToday[6]).toBe("1");
+    expect(withNukeBuys.nationEditsById[201]?.unitsBoughtToday[6]).toBe("1");
   });
 
   it("stores exact project and research replacement diffs against the base row", () => {
@@ -693,6 +724,19 @@ describe("buildBlitzSheetTsv", () => {
     expect(tsv).not.toContain("|type:");
   });
 
+  it("includes initial attacks only when requested and available", () => {
+    const response = createResponse();
+
+    expect(buildBlitzSheetTsv(response)).not.toContain("|attack:");
+    expect(buildBlitzSheetTsv(response, { includeInitialAttacks: true })).toContain("|attack:Airstrike Aircraft");
+
+    response.assignments[0]!.initialAttackTypeOrdinal = -1;
+    const rows = buildBlitzSheetTsv(response, { includeInitialAttacks: true }).split("\n");
+
+    expect(rows[1]).not.toContain("Attack -1");
+    expect(rows[1]).toContain("|attack:Airstrike Aircraft");
+  });
+
   it("filters assignments by attacker alliance before rendering defender rows", () => {
     const response = createResponse();
     const bravo = response.nations.find((row) => row.nationId === 102)!;
@@ -726,11 +770,11 @@ describe("buildBlitzSheetTsv", () => {
       cities: 13,
     });
     response.assignments = [
-      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
-      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
-      { declarerNationId: 103, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
-      { declarerNationId: 104, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1 },
-      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1 },
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
+      { declarerNationId: 102, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
+      { declarerNationId: 103, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
+      { declarerNationId: 104, targetNationId: 201, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
     ];
 
     const rows = buildBlitzSheetTsv(response).split("\n");

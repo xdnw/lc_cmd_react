@@ -456,6 +456,16 @@ export default function BlitzPlannerPage() {
     if (values.buyMmr.trim()) {
       dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", value: values.buyMmr });
     }
+    Object.entries(values.unitCounts).forEach(([ordinal, value]) => {
+      if (value?.trim()) {
+        dispatch({ type: "set-nation-unit-field-bulk", nationIds: selectedNationIdList, bucket: "unitCounts", ordinal: Number(ordinal), value });
+      }
+    });
+    Object.entries(values.unitsBoughtToday).forEach(([ordinal, value]) => {
+      if (value?.trim()) {
+        dispatch({ type: "set-nation-unit-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", ordinal: Number(ordinal), value });
+      }
+    });
     if (values.clearBeige) {
       dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearBeige", value: true });
     }

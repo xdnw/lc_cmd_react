@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 
 import { BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
+import { BLITZ_DISPLAY_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
 import type { BlitzForceActiveValue } from "./blitzState";
 
 const NATION_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<DBNation>");
@@ -28,6 +29,8 @@ export type BulkOverrideValues = {
   research: string;
   unitMmr: string;
   buyMmr: string;
+  unitCounts: Partial<Record<number, string>>;
+  unitsBoughtToday: Partial<Record<number, string>>;
   clearBeige: boolean;
   clearVacationMode: boolean;
 };
@@ -37,6 +40,48 @@ function FieldShell({ label, children }: { label: string; children: React.ReactN
     <div className="space-y-1.5">
       <Label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</Label>
       {children}
+    </div>
+  );
+}
+
+function ExactUnitOverrideField({
+  unit,
+  unitValue,
+  buyValue,
+  onUnitChange,
+  onBuyChange,
+}: {
+  unit: BlitzMilitaryUnitMeta;
+  unitValue: string;
+  buyValue: string;
+  onUnitChange: (ordinal: number, value: string) => void;
+  onBuyChange: (ordinal: number, value: string) => void;
+}) {
+  const setUnitValue = useCallback((_key: string, value: string) => onUnitChange(unit.ordinal, value), [onUnitChange, unit.ordinal]);
+  const setBuyValue = useCallback((_key: string, value: string) => onBuyChange(unit.ordinal, value), [onBuyChange, unit.ordinal]);
+
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-center gap-1.5 font-medium" title={unit.label}>
+        <span aria-hidden="true">{unit.emoji}</span>
+        <span>{unit.label}</span>
+      </div>
+      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Units</span>
+      <ArgInput
+        argName={`unit-count-${unit.ordinal}`}
+        breakdown={INTEGER_BREAKDOWN}
+        initialValue={unitValue}
+        setOutputValue={setUnitValue}
+        displayMode="focus-pane"
+      />
+      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Buys used</span>
+      <ArgInput
+        argName={`unit-buy-${unit.ordinal}`}
+        breakdown={INTEGER_BREAKDOWN}
+        initialValue={buyValue}
+        setOutputValue={setBuyValue}
+        displayMode="focus-pane"
+      />
     </div>
   );
 }
@@ -97,6 +142,8 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   const [research, setResearch] = useState("");
   const [unitMmr, setUnitMmr] = useState("");
   const [buyMmr, setBuyMmr] = useState("");
+  const [unitCounts, setUnitCounts] = useState<Partial<Record<number, string>>>({});
+  const [unitsBoughtToday, setUnitsBoughtToday] = useState<Partial<Record<number, string>>>({});
   const [clearBeige, setClearBeige] = useState(false);
   const [clearVacationMode, setClearVacationMode] = useState(false);
 
@@ -116,8 +163,15 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   }, [props]);
 
   const handleApply = useCallback(() => {
-    props.onApply({ warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, clearBeige, clearVacationMode });
-  }, [props, warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, clearBeige, clearVacationMode]);
+    props.onApply({ warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, unitCounts, unitsBoughtToday, clearBeige, clearVacationMode });
+  }, [props, warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, unitCounts, unitsBoughtToday, clearBeige, clearVacationMode]);
+
+  const handleExactUnitChange = useCallback((ordinal: number, value: string) => {
+    setUnitCounts((current) => ({ ...current, [ordinal]: value }));
+  }, []);
+  const handleExactBuyChange = useCallback((ordinal: number, value: string) => {
+    setUnitsBoughtToday((current) => ({ ...current, [ordinal]: value }));
+  }, []);
 
   const noSelection = props.selectedCount === 0;
   return (
@@ -164,6 +218,23 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
         <FieldShell label="Set Buys Used MMR">
           <ArgInput argName="buy-mmr" breakdown={MMR_DOUBLE_BREAKDOWN} initialValue={buyMmr} setOutputValue={setBuyMmrValue} displayMode="focus-pane" />
         </FieldShell>
+
+        <div className="md:col-span-2 xl:col-span-4">
+          <FieldShell label="Exact military overrides">
+            <div className="grid gap-1.5 rounded-sm border border-border/70 bg-background/60 p-2 text-xs sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+              {BLITZ_DISPLAY_UNITS.map((unit) => (
+                <ExactUnitOverrideField
+                  key={unit.ordinal}
+                  unit={unit}
+                  unitValue={unitCounts[unit.ordinal] ?? ""}
+                  buyValue={unitsBoughtToday[unit.ordinal] ?? ""}
+                  onUnitChange={handleExactUnitChange}
+                  onBuyChange={handleExactBuyChange}
+                />
+              ))}
+            </div>
+          </FieldShell>
+        </div>
 
         <FieldShell label="State">
           <div className="flex flex-wrap gap-2">

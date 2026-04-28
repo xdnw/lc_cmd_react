@@ -357,6 +357,7 @@ export interface BlitzAssignedWar {
     targetNationId: number;
     warTypeOrdinal: number;
     sourceOrdinal: number;
+    initialAttackTypeOrdinal: number;
 }
 
 export interface BlitzDraftEdit {

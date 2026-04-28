@@ -28,9 +28,13 @@ Use note: stop using this file as a changelog/history dump.
   `getunitcap - getremainingunitbuy`. `BlitzNationRow` now carries
   `nationName` and `allianceName` populated server-side. Once tables exist,
   planner requests use those exact resolved attacker/defender nation ids rather
-  than re-resolving the original selector expressions. When `Include existing
-  wars` is unchecked, the backend planner already clears existing-war facts
-  and resets free slots to max offensive / 3 defensive (the client-side
+  than re-resolving the original selector expressions. Stage 1 remains limited
+  to the two selectors, the `Include existing wars` bootstrap toggle, and the
+  `Build tables` action; overlap rejection stays tied to the backend-resolved
+  population contract rather than a second frontend selector parser. When
+  `Include existing wars` is unchecked, the backend planner already clears
+  existing-war facts and resets free slots to max offensive / 3 defensive (the
+  client-side
   `normalizeBlitzResponseExistingWarMode` pass-through is gone).
   Changing that bootstrap toggle after tables have been built still
   invalidates the built planner state and reopens Stage 1.
@@ -171,6 +175,31 @@ Use note: stop using this file as a changelog/history dump.
   `Keep planner assignment` control. The obsolete reducer action that converted
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
+
+## Recent (2026-04-28 evening pass 16)
+
+- Placeholder seam cleanup: the blitz row matcher no longer hard-codes a raw
+  `"{getid}"` TABLE column. `index.tsx` now builds that DBNation placeholder
+  through `src/lib/placeholders.ts`, keeping the lookup tied to the shared
+  typed placeholder contract.
+- Verification: focused editor diagnostics for `index.tsx` were clean, focused
+  ESLint on the touched blitz files passed, and focused `index.test.tsx` +
+  `blitzApi.test.ts` still passed (6 tests).
+
+## Recent (2026-04-28 evening pass 15)
+
+- Stage 1 overlap ownership stays backend-side. `SimEndpoints` already rejects
+  overlapping resolved attacker/defender populations before any preview/run
+  response is built; the backend error now names the overlapping nation(s), and
+  the frontend simply surfaces that backend-owned message instead of re-parsing
+  `attackerNationIds` / `defenderNationIds` before `apply-response`.
+- Added focused regression coverage in backend
+  `SimEndpointsContractTest` for the named overlap error and in
+  `src/pages/war/blitz/index.test.tsx` for surfacing backend overlap failures
+  without rendering tables.
+- Verification: backend `SimEndpointsContractTest` passed in `H:\Github\locutus3`;
+  focused frontend `index.test.tsx` + `blitzApi.test.ts` passed (2 files, 4
+  tests).
 
 ## Recent (2026-04-28 evening pass 9)
 

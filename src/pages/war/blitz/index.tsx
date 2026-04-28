@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { useDialog } from "@/components/layout/DialogContext";
 import { BLITZPLAN, TABLE } from "@/lib/endpoints";
+import { placeholderColumns } from "@/lib/placeholders";
 import { bulkQueryOptions } from "@/lib/queries";
 import { COMMANDS } from "@/lib/commands";
 import type { TableRowId } from "@/pages/custom_table/grid/types";
@@ -399,7 +400,7 @@ export default function BlitzPlannerPage() {
       const result = await queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, {
         type: "DBNation",
         selection_str: selection,
-        columns: ["{getid}"],
+        columns: placeholderColumns("DBNation", ["getid"]),
       }, undefined, 10));
       const resolvedIds = new Set(parseNationIdTable(result.data));
       const visibleIds = new Set(nationRows.map((nation) => nation.nationId));

@@ -272,10 +272,16 @@ Required: No
   `/blitzplan?runAssignment=false` call and never re-uses
   `/pnw/table` cell scrapes or `/warsInvolving` for bootstrap.
 - [x] Stage 1 collapses after `Build tables`.
-- [ ] Stage 1 must not contain controls that belong to the post-build
+- [x] Stage 1 must not contain controls that belong to the post-build
   surface (no duplication of overrides, declarations, run settings).
-- [ ] `Build tables` must reject overlapping nations between sides
+  Done: `BlitzStage1Form` remains bootstrap-only: attacker selector,
+  defender selector, `Include existing wars`, and `Build tables`.
+- [x] `Build tables` must reject overlapping nations between sides
   before tables populate (overlap rejection lives backend-side).
+  Done: `SimEndpoints.buildBlitzPlanContext(...)` rejects overlapping resolved
+  attacker/defender populations before a preview or run response is built, the
+  backend error names the shared nation(s), and the page simply surfaces that
+  backend-owned error instead of re-parsing preview ids client-side.
 
 ### 2.2 Post-build control surface organization
 
@@ -571,6 +577,9 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [ ] All placeholder column lists go through
   `src/lib/placeholders.ts` typed builders (`dbn` / `dbwar`). No raw
   `"{getX}"` strings.
+  Progress: the blitz row-matcher TABLE lookup now uses the shared typed
+  placeholder builder for its `getid` column instead of a raw `"{getid}"`
+  string. Broader shared lookup / table audit remains open.
 - [ ] Audit shared lookup / table layers to fix the broader
   "placeholder text rendered as literal text" issue. Bare label strings
   must not round-trip as user-visible cell contents.

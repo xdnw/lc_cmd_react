@@ -95,6 +95,7 @@ function RankingEditor({
         endpoint={endpoint}
         showArguments={Object.keys(endpoint.endpoint.args)}
         default_values={defaultArgs}
+        includeDefaultArguments
         classes="bg-destructive"
         label="Run Ranking"
         handle_response={handleResponse}

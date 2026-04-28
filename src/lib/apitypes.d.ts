@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-28 13:42:18.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-28 18:52:08.
 
 export interface WebError {
     error: string;
@@ -389,13 +389,6 @@ export interface BlitzExistingWar {
     turnsLeft: number;
 }
 
-export interface BlitzPairLockout {
-    declarerNationId: number;
-    targetNationId: number;
-    warId: number;
-    active: boolean;
-}
-
 export interface BlitzLegalEdge {
     declarerNationId: number;
     targetNationId: number;
@@ -478,6 +471,13 @@ export interface BlitzObjectiveSummary {
     scoreP50: number;
     scoreP90: number;
     sampleCount: number;
+}
+
+export interface BlitzPairLockout {
+    declarerNationId: number;
+    targetNationId: number;
+    warId: number;
+    active: boolean;
 }
 
 export interface BlitzPlanRequest {
@@ -1100,6 +1100,8 @@ export type BlitzAssignedWarSource = "USER_PINNED" | "PLANNER";
 export type BlitzRebuyMode = "CURRENT_BUYS" | "FULL_REBUYS" | "NO_REBUYS";
 
 export type BlitzSideMode = "ATTACKERS_ONLY" | "DEFENDERS_ONLY" | "BOTH";
+
+export type Turn1DeclarePolicy = "ATTACKERS_OPEN_THEN_FREE_DEFENDERS_COUNTER" | "BOTH_FREE";
 
 export type BlitzWarningCode = "BELOW_WAR_RANGE" | "ABOVE_WAR_RANGE" | "UPDECLARE_TOO_STRONG" | "DEFENDER_SLOTTED" | "DEFENDER_SPY_SLOTTED" | "ATTACKER_INACTIVE" | "ATTACKER_VM" | "DEFENDER_INACTIVE" | "DEFENDER_VM" | "ATTACKER_AT_MAX_OFFENSIVES" | "UNKNOWN_NATION" | "DUPLICATE_NATION" | "NATION_ON_BOTH_SIDES" | "ACTIVE_PAIR_CONFLICT" | "BEIGE_DEFENDER" | "TREATY_BLOCKED" | "MANUAL_DECLARATION_REJECTED" | "MANUAL_DECLARATION_FORCED" | "OVERRIDE_INVALID" | "ALLIANCE_MISMATCH" | "TARGET_NOT_ENEMY" | "DUPLICATE_SHEET_COLUMN";
 

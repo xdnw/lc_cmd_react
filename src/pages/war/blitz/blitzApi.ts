@@ -91,14 +91,7 @@ export const WAR_STATUS_LABELS = titleCaseEnum("WarStatus");
 export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");
 // Color renderer keys off the enum NAME (uppercase), so do not title-case.
 export const NATION_COLOR_LABELS = enumNames("NationColor");
-
-// `BlitzSideMode` / `BlitzRebuyMode` / `BlitzAssignedWarSource` Java enums are
-// not yet exposed via COMMANDS.options (they aren't reachable from any
-// placeholder/argument binding). Until the backend registers them, these
-// short lists stay frontend-local — extend the binder rather than growing
-// these arrays.
-export const BLITZ_SIDE_MODE_LABELS = ["Attackers Only", "Defenders Only", "Both Sides"] as const;
-export const BLITZ_REBUY_MODE_LABELS = ["Current Buys", "Full Rebuys", "No Rebuy"] as const;
-export const BLITZ_ASSIGNED_SOURCE_LABELS = ["User Pinned", "Planner"] as const;
-export const ACTIVE_OVERRIDE_OPTION_LABELS = ["Force Active", "Force Inactive", "Auto"] as const;
-export const EDITABLE_MILITARY_UNIT_ORDINALS = [0, 1, 2, 3] as const;
+export const BLITZ_SIDE_MODE_LABELS = titleCaseEnum("BlitzSideMode");
+export const BLITZ_REBUY_MODE_LABELS = titleCaseEnum("BlitzRebuyMode");
+export const BLITZ_ASSIGNED_SOURCE_LABELS = titleCaseEnum("BlitzAssignedWarSource");
+export const TURN_1_DECLARE_POLICY_LABELS = titleCaseEnum("Turn1DeclarePolicy");

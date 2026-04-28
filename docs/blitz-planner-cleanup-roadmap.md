@@ -521,21 +521,27 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 4.2 Generated enum labels
 
-- [ ] Register the following backend enums in `build.gradle` so
+- [x] Register the following backend enums in `build.gradle` so
   `apitypes.d.ts` / `commands.ts` regenerate with their option metadata
   and the frontend reads `COMMANDS.options[...]` directly:
-  - [ ] `BlitzSideMode`
-  - [ ] `BlitzRebuyMode`
-  - [ ] `BlitzAssignedWarSource`
-  - [ ] `Turn1DeclarePolicy`
+  Done: `BlitzSideMode`, `BlitzRebuyMode`, and `BlitzAssignedWarSource`
+  were already in backend `generateTypeScript`; `Turn1DeclarePolicy` is now
+  registered there too. `CommandManager2.addManualEnumOptions` exports all four
+  enum option arrays into `commands.ts` even though they are not ordinary
+  command argument parsers.
+  - [x] `BlitzSideMode`
+  - [x] `BlitzRebuyMode`
+  - [x] `BlitzAssignedWarSource`
+  - [x] `Turn1DeclarePolicy`
   - [ ] (`PlannerDiagnostic.Reason` if practical)
-- [ ] Then delete the page-local `BLITZ_SIDE_MODE_LABELS`,
+- [x] Then delete the page-local `BLITZ_SIDE_MODE_LABELS`,
   `BLITZ_REBUY_MODE_LABELS`, `BLITZ_ASSIGNED_SOURCE_LABELS`,
   `ACTIVE_OVERRIDE_OPTION_LABELS`, and
   `EDITABLE_MILITARY_UNIT_ORDINALS` constants in `blitzApi.ts`.
-- [ ] If a given enum cannot be generated, leave a small frontend
+- [x] If a given enum cannot be generated, leave a small frontend
   constant with a comment naming the backend reason. (`@AutoRegister`
-  is irrelevant — these are generated classes.)
+  is irrelevant — these are generated classes.) No blitz enum fallback remains;
+  the page label helpers now title-case `COMMANDS.options[...]` values.
 
 ### 4.3 DTO typing
 

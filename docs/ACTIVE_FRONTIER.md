@@ -255,6 +255,25 @@ Use note: stop using this file as a changelog/history dump.
   `./gradlew.bat test --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest"`
   passed in `H:\Github\locutus3`.
 
+## Recent (2026-04-28 evening pass 14)
+
+- Generated blitz enum labels: backend command metadata now exports manual
+  enum option arrays for `BlitzAssignedWarSource`, `BlitzRebuyMode`,
+  `BlitzSideMode`, and `Turn1DeclarePolicy` through `CommandManager2`, so
+  `commands.ts` carries the same enum-name source used by other frontend enum
+  controls. `Turn1DeclarePolicy` was also added to backend `generateTypeScript`,
+  and `src/lib/apitypes.d.ts` now includes its union type.
+- Frontend cleanup: `blitzApi.ts` no longer carries page-local blitz mode/source
+  arrays or the unused active-override/editable-unit constants. The side-mode
+  and rebuy segmented controls read their labels from generated
+  `COMMANDS.options[...]` via the shared title-case helper. `blitzApi.test.ts`
+  pins both the generated command option arrays and the derived UI labels.
+- Verification: focused frontend `blitzApi.test.ts` passed, focused ESLint on
+  touched blitz files passed, `npm run typecheck` passed, `npm run build`
+  passed with the existing sourcemap/chunk-size warnings, and backend focused
+  `CommandManager2Test` + `TsEndpointGeneratorTest` passed in
+  `H:\Github\locutus3`.
+
 ## Recent (2026-04-28 evening pass 11)
 
 - Exact military overrides: `BlitzBulkOverrideBand` now exposes typed `Integer`

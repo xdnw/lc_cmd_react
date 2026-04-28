@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+
+import { COMMANDS } from "@/lib/commands";
+import {
+  BLITZ_ASSIGNED_SOURCE_LABELS,
+  BLITZ_REBUY_MODE_LABELS,
+  BLITZ_SIDE_MODE_LABELS,
+  TURN_1_DECLARE_POLICY_LABELS,
+} from "./blitzApi";
+
+type CommandOptionMap = Record<string, { options?: readonly string[] }>;
+
+const commandOptions = COMMANDS.options as CommandOptionMap;
+
+describe("blitz API enum labels", () => {
+  it("reads blitz enum options from generated command metadata", () => {
+    expect(commandOptions.BlitzSideMode?.options).toEqual(["ATTACKERS_ONLY", "DEFENDERS_ONLY", "BOTH"]);
+    expect(commandOptions.BlitzRebuyMode?.options).toEqual(["CURRENT_BUYS", "FULL_REBUYS", "NO_REBUYS"]);
+    expect(commandOptions.BlitzAssignedWarSource?.options).toEqual(["USER_PINNED", "PLANNER"]);
+    expect(commandOptions.Turn1DeclarePolicy?.options).toEqual(["ATTACKERS_OPEN_THEN_FREE_DEFENDERS_COUNTER", "BOTH_FREE"]);
+  });
+
+  it("derives UI labels from generated blitz enum options", () => {
+    expect(BLITZ_SIDE_MODE_LABELS).toEqual(["Attackers Only", "Defenders Only", "Both"]);
+    expect(BLITZ_REBUY_MODE_LABELS).toEqual(["Current Buys", "Full Rebuys", "No Rebuys"]);
+    expect(BLITZ_ASSIGNED_SOURCE_LABELS).toEqual(["User Pinned", "Planner"]);
+    expect(TURN_1_DECLARE_POLICY_LABELS).toEqual(["Attackers Open Then Free Defenders Counter", "Both Free"]);
+  });
+});

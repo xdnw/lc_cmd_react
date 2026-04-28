@@ -104,7 +104,13 @@ User noted issues:
   `NationTableSection`, `buildNationTableData`, and small pure helpers
   (effective color, slot accounting). Each module is testable in
   isolation.
-- [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
+- [x] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
+  Done for the blitz response contract without changing the shared frontend
+  mapper: `BlitzWarning` now serializes `codeOrdinal`, and
+  `PlannerDiagnostic` now serializes `codeOrdinal` / `severityOrdinal` /
+  `nationRoleOrdinal` while keeping backend enum constructors/accessors for
+  planner code and tests. The frontend labels those ordinals through
+  `COMMANDS.options` metadata instead of response enum strings.
 - [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
 Specifies how enums will be mapped. Supported values are:
 asUnion - creates type alias to union of string enum values
@@ -539,7 +545,10 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   - [x] `BlitzRebuyMode`
   - [x] `BlitzAssignedWarSource`
   - [x] `Turn1DeclarePolicy`
-  - [ ] (`PlannerDiagnostic.Reason` if practical)
+  - [x] `PlannerDiagnostic.Code` / `PlannerDiagnostic.Severity` /
+    `PlannerDiagnostic.NationRole` label metadata, plus `BlitzWarningCode`,
+    are exported through `CommandManager2.addManualEnumOptions`; the blitz UI
+    reads the option arrays as ordinal labels for warnings and diagnostics.
 - [x] Then delete the page-local `BLITZ_SIDE_MODE_LABELS`,
   `BLITZ_REBUY_MODE_LABELS`, `BLITZ_ASSIGNED_SOURCE_LABELS`,
   `ACTIVE_OVERRIDE_OPTION_LABELS`, and
@@ -691,11 +700,12 @@ user explicitly rejected.
   (`formatBlitzWarning`); the formatter no longer reads `warning.detail`
   on any path (every defined `BlitzWarningCode` reconstructs from
   primitives, and unknown codes fall back to the bare enum name).
-  Removing `BlitzWarning.detail` server-side cannot change rendered
-  text. Remaining followups (lower priority, backend-only): drop
-  `legalEdges` from the DTO + `apitypes.d.ts` + `BlitzPlanResponse.java`
-  since the frontend no longer reads it; drop `BlitzWarning.detail`
-  server-side now that the frontend formatter is fully independent.
+  The web payload now uses detail-free `BlitzPlanWarning` DTOs for
+  `BlitzPlanResponse.warnings` and `BlitzReplayTrace.warnings`; the internal
+  backend `BlitzWarning.detail()` remains only for non-web callers such as
+  legacy sheet/generator output. Remaining followup (lower priority,
+  backend-only): drop `legalEdges` from the DTO + `apitypes.d.ts` +
+  `BlitzPlanResponse.java` since the frontend no longer reads it.
 - [x] nations in beige can declare, they just cant be declared on. The new
   `computeLocalLegalEdges` helper records `target-beige` only; declarer beige
   is never a block reason.

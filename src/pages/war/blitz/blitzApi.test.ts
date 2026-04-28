@@ -5,6 +5,10 @@ import {
   BLITZ_ASSIGNED_SOURCE_LABELS,
   BLITZ_REBUY_MODE_LABELS,
   BLITZ_SIDE_MODE_LABELS,
+  BLITZ_WARNING_CODE_LABELS,
+  PLANNER_DIAGNOSTIC_CODE_LABELS,
+  PLANNER_DIAGNOSTIC_NATION_ROLE_LABELS,
+  PLANNER_DIAGNOSTIC_SEVERITY_LABELS,
   TURN_1_DECLARE_POLICY_LABELS,
 } from "./blitzApi";
 
@@ -18,6 +22,10 @@ describe("blitz API enum labels", () => {
     expect(commandOptions.BlitzRebuyMode?.options).toEqual(["CURRENT_BUYS", "FULL_REBUYS", "NO_REBUYS"]);
     expect(commandOptions.BlitzAssignedWarSource?.options).toEqual(["USER_PINNED", "PLANNER"]);
     expect(commandOptions.Turn1DeclarePolicy?.options).toEqual(["ATTACKERS_OPEN_THEN_FREE_DEFENDERS_COUNTER", "BOTH_FREE"]);
+    expect(commandOptions.BlitzWarningCode?.options?.slice(0, 3)).toEqual(["BELOW_WAR_RANGE", "ABOVE_WAR_RANGE", "UPDECLARE_TOO_STRONG"]);
+    expect(commandOptions.PlannerDiagnosticCode?.options).toEqual(["RESET_HOUR_FALLBACK"]);
+    expect(commandOptions.PlannerDiagnosticSeverity?.options).toEqual(["WARNING"]);
+    expect(commandOptions.PlannerDiagnosticNationRole?.options).toEqual(["ATTACKER", "DEFENDER"]);
   });
 
   it("derives UI labels from generated blitz enum options", () => {
@@ -25,5 +33,9 @@ describe("blitz API enum labels", () => {
     expect(BLITZ_REBUY_MODE_LABELS).toEqual(["Current Buys", "Full Rebuys", "No Rebuys"]);
     expect(BLITZ_ASSIGNED_SOURCE_LABELS).toEqual(["User Pinned", "Planner"]);
     expect(TURN_1_DECLARE_POLICY_LABELS).toEqual(["Attackers Open Then Free Defenders Counter", "Both Free"]);
+    expect(BLITZ_WARNING_CODE_LABELS.slice(0, 3)).toEqual(["BELOW_WAR_RANGE", "ABOVE_WAR_RANGE", "UPDECLARE_TOO_STRONG"]);
+    expect(PLANNER_DIAGNOSTIC_CODE_LABELS).toEqual(["RESET_HOUR_FALLBACK"]);
+    expect(PLANNER_DIAGNOSTIC_SEVERITY_LABELS).toEqual(["Warning"]);
+    expect(PLANNER_DIAGNOSTIC_NATION_ROLE_LABELS).toEqual(["Attacker", "Defender"]);
   });
 });

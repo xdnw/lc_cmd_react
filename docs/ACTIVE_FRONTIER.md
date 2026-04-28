@@ -176,6 +176,56 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-28 evening pass 18)
+
+- Warning detail is now removed from the `/war/blitz` web payload without
+  deleting the backend domain detail used by non-web callers. `BlitzPlanResponse`
+  and `BlitzReplayTrace` expose detail-free `BlitzPlanWarning[]`; `SimEndpoints`
+  maps internal `BlitzWarning[]` to that DTO at the response boundary.
+- `build.gradle generateTypeScript` now exports `BlitzPlanWarning` instead of
+  the internal `BlitzWarning`, and `src/lib/apitypes.d.ts` reflects
+  `warnings: BlitzPlanWarning[]` with no `detail` field. The frontend
+  `BlitzWarning` alias points at `ApiTypes.BlitzPlanWarning`, while warning
+  labels still come from generated `COMMANDS.options.BlitzWarningCode`.
+- Added focused regression coverage for the split:
+  `BlitzPlanWarningTest` covers internal-to-web warning mapping and ordinal
+  validation, while `blitzWarningFormat.test.ts` covers detail-free frontend
+  formatting and unknown ordinal fallback.
+- Verification: backend `generateTypeScript` passed and regenerated
+  `apitypes.d.ts`; focused frontend blitz API/state/warning-format tests passed
+  (27 tests), focused ESLint on touched blitz files passed, full frontend
+  `npm run typecheck` passed, focused backend `CommandManager2Test` +
+  `BlitzPlanWarningTest` + `BlitzValidatorTest` + `SimEndpointsContractTest`
+  passed, and a Playwright CLI smoke loaded the roadmap URL and found the
+  Stage 1 `Build tables` control. A direct live-backend Stage 1 `/blitzplan`
+  smoke for the roadmap selectors decoded a 200 response with 346 nations,
+  0 warnings, 0 diagnostics, and 29,848 legal edges.
+
+## Recent (2026-04-28 evening pass 17)
+
+- Blitz response enum contract cleanup: backend `BlitzWarning` now exposes
+  `codeOrdinal` as its record field, and `PlannerDiagnostic` exposes
+  `codeOrdinal` / `severityOrdinal` / `nationRoleOrdinal` while preserving
+  enum-based constructors and accessors for planner code. This avoids changing
+  the shared frontend MessagePack mapper and keeps the `/war/blitz` wire shape
+  ordinal-based like the existing request fields.
+- The web response no longer exports the backend-only warning detail string:
+  `BlitzPlanResponse.warnings` and `BlitzReplayTrace.warnings` now use
+  `BlitzPlanWarning` (`codeOrdinal + attackerNationId + defenderNationId +
+  warId`). Internal `BlitzWarning.detail()` remains in the backend domain for
+  legacy sheet/generator callers such as `BlitzGenerator`.
+- `CommandManager2.addManualEnumOptions` now exports `BlitzWarningCode`,
+  `PlannerDiagnosticCode`, `PlannerDiagnosticSeverity`, and
+  `PlannerDiagnosticNationRole`; the checked-in `COMMANDS.options` snapshot
+  carries those arrays, and `BlitzWarningDisclosure` /
+  `formatBlitzWarning` label warning and diagnostic ordinals through that
+  generated metadata.
+- Verification: backend `generateTypeScript` passed and regenerated
+  `apitypes.d.ts`; focused frontend blitz API/state tests passed (25 tests),
+  focused ESLint on the touched blitz files passed, full frontend
+  `npm run typecheck` passed, and focused backend `CommandManager2Test` +
+  `BlitzValidatorTest` + `SimEndpointsContractTest` passed.
+
 ## Recent (2026-04-28 evening pass 16)
 
 - Placeholder seam cleanup: the blitz row matcher no longer hard-codes a raw
@@ -441,7 +491,7 @@ Use note: stop using this file as a changelog/history dump.
 - `formatBlitzWarning` no longer reads `warning.detail` even on the
   unknown-code fallback path. Every defined `BlitzWarningCode` is
   reconstructed from primitives, and an unrecognized code falls back to
-  the bare enum name. Removing `BlitzWarning.detail` server-side cannot
+  the bare enum name. Removing warning detail from the web payload cannot
   change rendered text; the frontend dependency is fully gone.
 - File sizes: `index.tsx` 774 → 686. New: `BlitzResultTables.tsx` (~95),
   `useBlitzDerivedData.ts` (~165).
@@ -472,13 +522,13 @@ Use note: stop using this file as a changelog/history dump.
   when the sorted opponent ids didn't change. Without this, a single-nation
   override edit would recompute every row's `legalIds` array with a fresh ref
   and defeat the per-row tuple cache above.
-- `BlitzWarning.detail` is no longer required for human-readable text.
+- `BlitzWarning.detail` is no longer required for human-readable web text.
   `blitzWarningFormat.ts` (`formatBlitzWarning`) reconstructs the message
   per `BlitzWarningCode` from `attackerNationId + defenderNationId +
   warId + nation labels`. `BlitzWarningDisclosure.tsx` calls the formatter
-  instead of reading `warning.detail`. The backend `detail` field is now
-  only used as a last-resort fallback for codes the frontend doesn't yet
-  recognize, so dropping it server-side is straightforward.
+  instead of reading `warning.detail`. The web DTO is now detail-free via
+  `BlitzPlanWarning`; the internal backend `BlitzWarning.detail()` remains
+  for non-web callers that still emit legacy sheet messages.
 
 ## Recent (2026-04-28 evening pass 2)
 
@@ -595,8 +645,8 @@ Use note: stop using this file as a changelog/history dump.
   live only on `BlitzLegalEdge.blockedReasonOrdinals` now. The 46899-warning
   explosion at 200×200 is resolved. Remaining (lower priority): drop the
   legal-edge slice of `BlitzPlanResponse` / `apitypes.d.ts` since nothing
-  reads it; drop `BlitzWarning.detail` when the payload is reconstructable
-  from primitives.
+  reads it. Warning detail has already been removed from the web payload via
+  `BlitzPlanWarning`; the internal backend field remains for non-web callers.
 - Effective score is now recomputed when overrides change projects /
   research / military / infra. `BlitzNationRow.score` was dropped from the
   DTO. `BlitzMilitaryRules` ships score coefficients, the frontend's
@@ -739,6 +789,18 @@ Use note: stop using this file as a changelog/history dump.
 - `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29, BUILD SUCCESSFUL after BlitzNationRow gained `nationName` and `allianceName`)
 - `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-29, BUILD SUCCESSFUL)
 - `runTests: src/pages/custom_table/DataTable.test.tsx` (2026-04-26)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28 evening pass 17, BUILD SUCCESSFUL after BlitzWarning/PlannerDiagnostic ordinal response fields)
+- `runTests: src/pages/war/blitz/blitzApi.test.ts + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 17, 25 pass)
+- `npx eslint src/pages/war/blitz/blitzApi.ts src/pages/war/blitz/blitzApi.test.ts src/pages/war/blitz/blitzWarningFormat.ts src/pages/war/blitz/BlitzWarningDisclosure.tsx src/lib/apitypes.d.ts --max-warnings 0 --quiet` (2026-04-28 evening pass 17, exit 0)
+- `npm run typecheck` (2026-04-28 evening pass 17, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.commands.manager.v2.impl.pw.CommandManager2Test --tests link.locutus.discord.util.battle.BlitzValidatorTest --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-28 evening pass 17, BUILD SUCCESSFUL)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28 evening pass 18, BUILD SUCCESSFUL after `BlitzPlanWarning` web DTO split)
+- `runTests: src/pages/war/blitz/blitzApi.test.ts + src/pages/war/blitz/blitzWarningFormat.test.ts + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 18, 27 pass)
+- `npx eslint src/pages/war/blitz/blitzApi.ts src/pages/war/blitz/blitzApi.test.ts src/pages/war/blitz/blitzWarningFormat.ts src/pages/war/blitz/blitzWarningFormat.test.ts src/pages/war/blitz/BlitzWarningDisclosure.tsx src/lib/apitypes.d.ts --max-warnings 0 --quiet` (2026-04-28 evening pass 18, exit 0)
+- `npm run typecheck` (2026-04-28 evening pass 18, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat test --tests link.locutus.discord.commands.manager.v2.impl.pw.CommandManager2Test --tests link.locutus.discord.web.commands.binding.value_types.BlitzPlanWarningTest --tests link.locutus.discord.util.battle.BlitzValidatorTest --tests link.locutus.discord.web.commands.api.SimEndpointsContractTest` (2026-04-28 evening pass 18, BUILD SUCCESSFUL)
+- `npx playwright screenshot --wait-for-selector "text=Build tables" "http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Rose%2C%23ismember&includeExistingWars=false" test-results/blitz-smoke-stage1.png` (2026-04-28 evening pass 18, loaded Stage 1; temporary screenshot removed)
+- `node -e "... fetch('http://localhost:8080/api/blitzplan', Stage 1 request) ... msgpackr.unpack(...)"` (2026-04-28 evening pass 18, status 200; 346 nations, 0 warnings, 0 diagnostics, 29,848 legal edges)
 
 ## Recent Structural Dedup
 

@@ -1,27 +1,24 @@
-import type { BlitzWarning, BlitzWarningCode } from "./blitzApi";
+import { BLITZ_WARNING_CODE_LABELS, labelFromOrdinal, type BlitzWarning, type BlitzWarningCode } from "./blitzApi";
 import { formatNationLabel, type BlitzNationLabel } from "./blitzLegality";
 
 /**
  * Human-readable formatter for `BlitzWarning`. The frontend reconstructs
- * the message from `code + attackerNationId + defenderNationId + warId`
- * so the wire format does not need to ship a `detail` string at all
- * (roadmap §4 — "drop BlitzWarning.detail when the payload is
- * reconstructable from primitives"). The backend-supplied `detail`
- * field is intentionally NOT read here: every defined `BlitzWarningCode`
- * has a case below, and an unknown code falls back to its enum name so
- * removing `detail` server-side never silently drops information from
- * the UI.
+ * the message from `code + attackerNationId + defenderNationId + warId`.
+ * The wire warning DTO intentionally omits the backend-only `detail` string:
+ * every defined `BlitzWarningCode` has a case below, and an unknown code falls
+ * back to its enum name so the UI does not depend on server-authored prose.
  */
 export function formatBlitzWarning(
   warning: BlitzWarning,
   lookupByNationId: Map<number, BlitzNationLabel>,
 ): string {
+  const code = labelFromOrdinal(BLITZ_WARNING_CODE_LABELS, warning.codeOrdinal, `Code ${warning.codeOrdinal}`) as BlitzWarningCode;
   const attacker = warning.attackerNationId > 0 ? formatNationLabel(warning.attackerNationId, lookupByNationId) : "";
   const defender = warning.defenderNationId > 0 ? formatNationLabel(warning.defenderNationId, lookupByNationId) : "";
   const pair = attacker && defender ? `${attacker} → ${defender}` : attacker || defender;
   const warSuffix = warning.warId > 0 ? ` (war #${warning.warId})` : "";
 
-  switch (warning.code as BlitzWarningCode) {
+  switch (code) {
     case "BELOW_WAR_RANGE":
       return `${pair}: defender below offensive war range${warSuffix}`;
     case "ABOVE_WAR_RANGE":
@@ -65,9 +62,7 @@ export function formatBlitzWarning(
     case "TARGET_NOT_ENEMY":
       return `${pair}: target is not on the opposing side${warSuffix}`;
     default:
-      // Unknown code: fall back to the bare enum name. We deliberately do
-      // not read warning.detail so dropping the field server-side cannot
-      // change the rendered text.
-      return warning.code;
+      // Unknown code: fall back to the bare enum name.
+      return code;
   }
 }

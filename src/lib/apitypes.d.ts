@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-28 20:48:36.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-28 21:14:45.
 
 export interface WebError {
     error: string;
@@ -508,11 +508,18 @@ export interface BlitzPlanResponse {
     pairLockouts: BlitzPairLockout[];
     legalEdges: BlitzLegalEdge[];
     assignments: BlitzAssignedWar[];
-    warnings: BlitzWarning[];
+    warnings: BlitzPlanWarning[];
     diagnostics: PlannerDiagnostic[];
     objective: BlitzObjectiveSummary;
     trace: BlitzReplayTrace;
     rules: BlitzMilitaryRules;
+}
+
+export interface BlitzPlanWarning {
+    codeOrdinal: number;
+    attackerNationId: number;
+    defenderNationId: number;
+    warId: number;
 }
 
 export interface BlitzPlannedWar {
@@ -561,7 +568,7 @@ export interface BlitzNationReplayState {
 export interface BlitzReplayTrace {
     initialFrame: BlitzReplayFrame;
     deltas: BlitzReplayDelta[];
-    warnings: BlitzWarning[];
+    warnings: BlitzPlanWarning[];
 }
 
 export interface BlitzWarReplayState {
@@ -579,14 +586,6 @@ export interface BlitzWarReplayState {
     blockadeOwnerOrdinal: number;
     attackerFortified: boolean;
     defenderFortified: boolean;
-}
-
-export interface BlitzWarning {
-    codeOrdinal: number;
-    attackerNationId: number;
-    defenderNationId: number;
-    warId: number;
-    detail: string;
 }
 
 export interface WebTransferResult {

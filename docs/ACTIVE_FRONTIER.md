@@ -42,7 +42,11 @@ Use note: stop using this file as a changelog/history dump.
   bulk overrides, and trace state all operate on those same two tables from one
   post-build control surface. The control surface is organized as full-width
   operator bands rather than side-by-side cards, with distinct visual priority
-  for row selection, overrides, run settings, and declarations.
+  for row selection, overrides, run settings, and declarations. The row
+  selection band owns select-visible, clear-selected, select-matches, selected
+  count, and expand/collapse rows. The override band keeps one commit action at
+  the bottom, and the execute band labels each clear action with the current
+  directed draft-war count.
 - Dismissing existing active wars records their war ids in the next planner
   request as excluded-war context, so the backend filters those active pairs
   out of both displayed `existingWars` and legality blocking.
@@ -56,12 +60,15 @@ Use note: stop using this file as a changelog/history dump.
   labels include outside opponents loaded through the shared lookup path. When a
   trace frame past Turn 0 is active, the same row now swaps to trace-derived
   active war facts so post-blitz declarations and conclusions are visible in the
-  table instead of leaving the replay looking empty.
+  table instead of leaving the replay looking empty. The activity chip is
+  labeled, and reset hour displays as `+N UTC` with the full label in hover text.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
   `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, max-units,
   bulk `Clear beige` / `Clear VM` toggles, and reset controls. One visually
-  distinct apply action commits filled override fields. MMR is UI-only
+  distinct apply action commits filled override fields from the bottom of the
+  band. Shared single-select `ArgInput` controls now expose a root clear action,
+  so War Policy is clearable without a blitz-only side button. MMR is UI-only
   convenience that expands into exact unit and buy arrays in reducer state
   before requests are built.
 - Backend draft snapshots and legality now honor the same edit contract the UI
@@ -104,7 +111,9 @@ Use note: stop using this file as a changelog/history dump.
   uncapped unit caps, and the row background renders as a full-row
   militarization progress bar whose color smoothly interpolates red (0%, weak)
   through yellow to green (100%, strong); the per-cell unit-% badges and the
-  expander buy/unit chips use the same red→green scale.
+  expander buy/unit chips use the same red→green scale. The compact table path
+  now uses tighter shared-table density, narrower fixed column widths, and hover
+  titles for emoji headers.
   Hovering a row dims unrelated rows and uses
   distinct left-border treatments for offensive fighting, defensive fighting,
   both fighting, both-range, offensive-range, and defensive-range rows while
@@ -123,7 +132,9 @@ Use note: stop using this file as a changelog/history dump.
   receive only the nation-edit slice rather than the whole planner state, so
   unrelated control edits no longer invalidate table rendering, and the blitz
   page now opts those tables into the virtualized path even for smaller result
-  sets to keep hover/expand interactions off the full-table fallback.
+  sets to keep hover/expand interactions off the full-table fallback. Expanded
+  row ids are scoped per side before they reach each table, so toggling an
+  attacker detail row does not replace the defender table's expansion props.
 - Trace capture is opt-in after tables exist; trace navigation appears only
   after the planner returns trace frames. The frontend trace now renders a
   relative timeline starting at Turn 0 while preserving the backend absolute
@@ -144,6 +155,47 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-28 evening pass 6)
+
+- Frontend UX cleanup: Select rows now owns expand/collapse rows, selected
+  counts, select-visible, clear-selected, and select-matches in one grid; Apply
+  overrides moved to the bottom of the override band; run settings is labeled
+  `Plan run settings`; execute clear buttons now include the current directed
+  attacker/defender off/def war count; the blitz page wrapper no longer caps
+  width; and the execute band includes the short declaration/planner hint
+  requested in the roadmap.
+- Compact table pass: `DataTable` / `InMemoryDataTable` gained opt-in compact
+  density, blitz nation tables opt into compact + virtualized rendering, column
+  widths were tightened, soldier/tank headers now use the roadmap icons, and
+  shared column metadata exposes hover titles for emoji headers. Shared table
+  hot-path header/detail handlers were also extracted to keep touched-file ESLint
+  clean.
+- Shared input/root-layer fix: single-select `ListComponent` controls now expose
+  a clear button, so the blitz War Policy `ArgInput` is clearable without a
+  page-local workaround. `Badge` now passes standard span attributes so compact
+  row-detail chips can carry hover labels.
+- Browser smoke at
+  `http://127.0.0.1:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Rose%2C%23ismember&includeExistingWars=false`
+  after `Build tables`: 345 rows loaded; main width/scroll width both 1103px;
+  first table width/scroll width 634/632px; hover dispatch measured ~3.6ms;
+  single-row expand/collapse improved from ~354/359ms before scoped expansion to
+  ~186/184ms in the dev build. Trace stepping was not measured because no trace
+  frame was generated in this smoke pass.
+
+## Next
+
+- Performance next pass: expand/collapse still misses the sub-100ms target in
+  the dev smoke (~184-186ms). Profile the row-detail toggle path in production
+  or React DevTools, then reduce the remaining virtual-row/detail render cost.
+  Also capture trace-frame stepping numbers from a planner run with trace enabled.
+- Copy TSV next pass: replace direct clipboard copy with a modal that filters by
+  attacker alliance and exposes war-type / initial-attack inclusion options;
+  surface any backend data gap for initial attacks instead of inventing fields.
+- Backend-required gaps remain out of frontend-only scope: objective chooser
+  options beyond damage, defender autonomous counter-declarations, and
+  non-participant slot-only existing wars need real backend contracts before
+  exposing new controls.
+
 ## Recent (2026-04-28 evening pass 5)
 
 - Manual-draft clearing now targets either directed endpoint. The execute band
@@ -161,22 +213,6 @@ Use note: stop using this file as a changelog/history dump.
   refs during render, `useBlitzRowHover` updates its latest-input ref in an
   effect, and checkbox handlers in `BlitzControlBands` are stable callbacks.
   Targeted ESLint for the touched blitz files is green.
-
-## Next
-
-- Frontend-local next pass: run the browser smoke/profile loop at the roadmap
-  example URL and record hover, expand/collapse, and trace-frame stepping
-  timings before changing more performance code. The code path already uses
-  virtualized tables, row-owned expansion state, imperative hover classes,
-  stable row tuple/opponent caches, and deferred trace frame selection; the
-  remaining question is measured residual lag.
-- Shared-input next pass: verify whether the shared `WarPolicy` `ArgInput`
-  option is genuinely clearable. If it is not, fix the shared command input
-  behavior rather than adding a blitz-only clear control.
-- Backend-required gaps remain out of frontend-only scope: objective chooser
-  options beyond damage, defender autonomous counter-declarations, and
-  non-participant slot-only existing wars need real backend contracts before
-  exposing new controls.
 
 ## Recent (2026-04-28 evening pass 4)
 

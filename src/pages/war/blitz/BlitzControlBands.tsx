@@ -44,24 +44,32 @@ function FieldShell({ label, children }: { label: string; children: React.ReactN
 export type BlitzSelectRowsBandProps = {
   visibleCount: number;
   selectedCount: number;
+  allRowsExpanded: boolean;
   rowMatchQuery: string;
   onRowMatchQueryChange: (value: string) => void;
   onSelectVisible: () => void;
   onClearSelected: () => void;
   onSelectMatched: () => void;
+  onToggleAllRowsExpanded: () => void;
 };
 
 export function BlitzSelectRowsBand(props: BlitzSelectRowsBandProps) {
   const setMatch = useCallback((_key: string, value: string) => props.onRowMatchQueryChange(value), [props]);
   return (
     <div className="border-l-2 border-l-sky-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">Select rows</div>
-      <div className="flex flex-wrap items-end gap-1.5">
-        <div className="inline-flex overflow-hidden rounded-sm border border-border/70">
-          <Button size="sm" variant="ghost" className="rounded-none px-2.5" onClick={props.onSelectVisible} disabled={props.visibleCount === 0}>Select all</Button>
-          <Button size="sm" variant="ghost" className="rounded-none border-l border-border/70 px-2.5" onClick={props.onClearSelected} disabled={props.selectedCount === 0}>Clear</Button>
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">Select rows</div>
+        <div className="text-[11px] text-muted-foreground">{props.selectedCount}/{props.visibleCount} selected</div>
+      </div>
+      <div className="grid items-end gap-2 lg:grid-cols-[auto_minmax(18rem,1fr)_auto]">
+        <div className="flex flex-wrap gap-1.5">
+          <div className="inline-flex overflow-hidden rounded-sm border border-border/70">
+            <Button size="sm" variant="ghost" className="rounded-none px-2.5" onClick={props.onSelectVisible} disabled={props.visibleCount === 0}>Select visible</Button>
+            <Button size="sm" variant="ghost" className="rounded-none border-l border-border/70 px-2.5" onClick={props.onClearSelected} disabled={props.selectedCount === 0}>Clear selected</Button>
+          </div>
+          <Button size="sm" variant="outline" onClick={props.onToggleAllRowsExpanded} disabled={props.visibleCount === 0}>{props.allRowsExpanded ? "Collapse rows" : "Expand rows"}</Button>
         </div>
-        <div className="min-w-[18rem] flex-1">
+        <div className="min-w-0">
           <FieldShell label="Nation / alliance / id">
             <ArgInput argName="match" breakdown={NATION_SET_BREAKDOWN} initialValue={props.rowMatchQuery} setOutputValue={setMatch} displayMode="focus-pane" forceMountAll />
           </FieldShell>
@@ -114,11 +122,8 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   const noSelection = props.selectedCount === 0;
   return (
     <div className="border-l-2 border-l-amber-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
-        <Button size="sm" onClick={handleApply} disabled={noSelection || props.editLocked}>Apply overrides</Button>
-      </div>
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <FieldShell label="Activity">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -140,7 +145,7 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
           <ArgInput argName="infra" breakdown={DOUBLE_BREAKDOWN} initialValue={avgInfra} setOutputValue={setAvgInfraValue} displayMode="focus-pane" />
         </FieldShell>
 
-        <FieldShell label="Reset Hour">
+        <FieldShell label="Reset Hour (UTC)">
           <ArgInput argName="reset-hour" breakdown={INTEGER_BREAKDOWN} initialValue={resetHour} setOutputValue={setResetHourValue} displayMode="focus-pane" />
         </FieldShell>
 
@@ -173,9 +178,12 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
           </div>
         </FieldShell>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="outline" onClick={props.onMaxUnits} disabled={noSelection || props.editLocked}>Max units</Button>
-        <Button size="sm" variant="outline" onClick={props.onResetSelectedOverrides} disabled={noSelection || props.editLocked}>Reset selected overrides</Button>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" variant="outline" onClick={props.onMaxUnits} disabled={noSelection || props.editLocked}>Max units</Button>
+          <Button size="sm" variant="outline" onClick={props.onResetSelectedOverrides} disabled={noSelection || props.editLocked}>Reset selected overrides</Button>
+        </div>
+        <Button size="sm" onClick={handleApply} disabled={noSelection || props.editLocked}>Apply overrides</Button>
       </div>
     </div>
   );
@@ -200,7 +208,7 @@ export type BlitzPlanRunSettingsBandProps = {
 export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
   return (
     <div className="border-l-2 border-l-violet-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Simulation settings</div>
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Plan run settings</div>
       <div className="grid gap-2 md:grid-cols-3">
         <FieldShell label="Side Mode">
           <CompactSegmentedControl ariaLabel="Blitz side mode" value={String(props.sideModeOrdinal)} options={SIDE_MODE_CONTROL_OPTIONS} onChange={props.onSideModeChange} />
@@ -232,8 +240,6 @@ export type BlitzExecuteBandProps = {
   attackerIncomingWarCount: number;
   defenderOutgoingWarCount: number;
   defenderIncomingWarCount: number;
-  visibleNationsCount: number;
-  allRowsExpanded: boolean;
   running: boolean;
   showCopyTsv: boolean;
   tsvText: string;
@@ -243,9 +249,12 @@ export type BlitzExecuteBandProps = {
   onClearAttackerDefWars: () => void;
   onClearDefenderOffWars: () => void;
   onClearDefenderDefWars: () => void;
-  onToggleAllRowsExpanded: () => void;
   onRunPlanner: () => void;
 };
+
+function clearWarButtonLabel(count: number, side: "attacker" | "defender", direction: "off" | "def"): string {
+  return `Clear ${count} ${side} ${direction} ${count === 1 ? "war" : "wars"}`;
+}
 
 export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
   const handleDeclareMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -257,7 +266,10 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
   }, [props]);
   return (
     <div className="border-l-2 border-l-emerald-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Add or Simulate declarations</div>
+      <div className="mb-1.5">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Add or simulate declarations</div>
+        <div className="mt-0.5 text-xs text-muted-foreground">Check nations on both sides, then declare, or run the planner to assign wars.</div>
+      </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -268,11 +280,10 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
             <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>Clear attacker off</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearAttackerDefWars} disabled={props.editLocked || props.attackerIncomingWarCount === 0}>Clear attacker def</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>Clear defender off</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearDefenderDefWars} disabled={props.editLocked || props.defenderIncomingWarCount === 0}>Clear defender def</Button>
-        <Button size="sm" variant="outline" onClick={props.onToggleAllRowsExpanded} disabled={props.visibleNationsCount === 0}>{props.allRowsExpanded ? "Collapse rows" : "Expand rows"}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>{clearWarButtonLabel(props.attackerOutgoingWarCount, "attacker", "off")}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerDefWars} disabled={props.editLocked || props.attackerIncomingWarCount === 0}>{clearWarButtonLabel(props.attackerIncomingWarCount, "attacker", "def")}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>{clearWarButtonLabel(props.defenderOutgoingWarCount, "defender", "off")}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderDefWars} disabled={props.editLocked || props.defenderIncomingWarCount === 0}>{clearWarButtonLabel(props.defenderIncomingWarCount, "defender", "def")}</Button>
         <Button size="sm" onClick={props.onRunPlanner} disabled={props.running}>{props.running ? "Running..." : "Run planner"}</Button>
         {props.showCopyTsv ? <CopyToClipboard text="Copy TSV" copy={props.tsvText} /> : null}
       </div>

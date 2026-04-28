@@ -51,7 +51,16 @@ function isCappedUnit(ordinal: number, cap: number): boolean {
 
 function formatActivityPercent(value: number): string {
   const formatted = formatActivityBp(value);
-  return formatted ? `${formatted}%` : "unknown";
+  return formatted ? `Activity ${formatted}%` : "Activity unknown";
+}
+
+function formatUtcHour(value: number | string): string {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return `${String(value).trim()} UTC`;
+  }
+
+  return `+${Math.trunc(parsed)} UTC`;
 }
 
 function formatActivityOverrideLabel(edit: BlitzNationEditMathView | undefined, baseActivityBp: number): string | null {
@@ -65,8 +74,8 @@ function formatActivityOverrideLabel(edit: BlitzNationEditMathView | undefined, 
 
 function formatResetLabel(nation: BlitzNationRow, edit: BlitzNationEditMathView | undefined): string {
   const edited = edit?.resetHour.trim();
-  const base = nation.resetHourUtcFallback ? "unknown" : `${nation.resetHourUtc} UTC`;
-  return edited ? `${edited} UTC (base ${base})` : base;
+  const base = nation.resetHourUtcFallback ? "unknown" : formatUtcHour(nation.resetHourUtc);
+  return edited ? `${formatUtcHour(edited)} (base ${base})` : base;
 }
 
 export function NationReadOnlyDetails({
@@ -126,7 +135,7 @@ export function NationReadOnlyDetails({
   return (
     <div className="space-y-2 text-[12px]">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="outline" className="rounded-sm border-sky-300/60 bg-sky-500/5 px-1.5 py-0 text-[11px]">
+        <Badge variant="outline" className="rounded-sm border-sky-300/60 bg-sky-500/5 px-1.5 py-0 text-[11px]" title="Activity chance">
           {formatActivityPercent(nation.activityBp)}
         </Badge>
         {activityOverrideLabel ? (
@@ -143,8 +152,8 @@ export function NationReadOnlyDetails({
         <Badge variant="outline" className="rounded-sm border-emerald-300/60 bg-emerald-500/5 px-1.5 py-0 text-[11px]">
           🏗️ {formatDecimal(effectiveNation.avgInfraCents / 100)}
         </Badge>
-        <Badge variant="outline" className="rounded-sm border-orange-300/60 bg-orange-500/5 px-1.5 py-0 text-[11px]">
-          Reset {formatResetLabel(nation, edit)}
+        <Badge variant="outline" className="rounded-sm border-orange-300/60 bg-orange-500/5 px-1.5 py-0 text-[11px]" title="Reset hour (UTC)">
+          {formatResetLabel(nation, edit)}
         </Badge>
         {projects.map((project) => (
           <span key={project} title={titleCaseFromIdentifier(project)}>

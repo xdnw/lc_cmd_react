@@ -742,6 +742,15 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
         closePopup();
     }, [allowCustomOption, closePopup, options, showDialog, syncOutput, setValue, value?.value]);
 
+    const clearSelection = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        setValue(null);
+        syncOutput(null);
+        clearSearch();
+        setIsOpen(false);
+        inputRef.current?.focus();
+    }, [clearSearch, inputRef, setIsOpen, setValue, syncOutput]);
+
     const handleKeyDown = usePopupListInputKeyDown({
         isOpen,
         itemCount: filteredOptions.length,
@@ -838,6 +847,20 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
                     placeholder={placeholderText}
                     className="min-w-24 flex-1 bg-transparent px-1 py-0.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 />
+                {value ? (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tabIndex={-1}
+                        aria-label="Clear selected option."
+                        title="Clear selection"
+                        onClick={clearSelection}
+                        className="ml-auto h-5 border-l border-border/60 px-1.5 text-[10px]"
+                    >
+                        Clear
+                    </Button>
+                ) : null}
             </div>
 
             <DropdownPanel

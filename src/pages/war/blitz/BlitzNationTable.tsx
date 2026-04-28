@@ -382,6 +382,8 @@ export const NationTableSection = React.memo(function NationTableSection({
           data={tableData}
           getRowId={getRowId}
           rowSelection={rowSelection}
+          density="compact"
+          preferVirtualized
           shortTableRowThreshold={BLITZ_FULL_TABLE_ROW_THRESHOLD}
           showExports
           expandedRowIds={expandedRowIds}

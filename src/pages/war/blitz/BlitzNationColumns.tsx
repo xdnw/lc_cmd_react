@@ -34,7 +34,7 @@ export const NATION_COLUMNS: ConfigColumns[] = [
     index: 0,
     sortable: true,
     draggable: true,
-    width: 160,
+    width: 132,
     customCellRenderers: {
       "blitz-nation-link": (props) => {
         const nationId = Number(props.nationId);
@@ -62,7 +62,7 @@ export const NATION_COLUMNS: ConfigColumns[] = [
       "blitz-unit-percent": (props) => {
         const value = clamp(Number(props.value), 0, 100);
         return (
-          <span className="inline-flex min-w-11 justify-center rounded-sm border px-1.5 py-0.5 text-[11px] font-semibold" style={unitPercentStyle(value)}>
+          <span className="inline-flex min-w-9 justify-center rounded-sm border px-1 py-0 text-[10px] font-semibold" style={unitPercentStyle(value)}>
             {String(props.text)}
           </span>
         );
@@ -95,13 +95,14 @@ export const NATION_COLUMNS: ConfigColumns[] = [
       exportText: String(value),
     }),
   },
-  { title: "🏙️", index: 1, sortable: true, draggable: true, type: "number", width: 56, headerCellClassName: "text-center", cellClassName: "text-center" },
+  { title: "🏙️", headerTitle: "Cities", index: 1, sortable: true, draggable: true, type: "number", width: 42, headerCellClassName: "text-center", cellClassName: "text-center" },
   {
     title: "🎨",
+    headerTitle: "Color",
     index: 17,
     sortable: true,
     draggable: true,
-    width: 40,
+    width: 32,
     headerCellClassName: "text-center",
     cellClassName: "text-center",
     cell: (value, context) => ({
@@ -120,10 +121,11 @@ export const NATION_COLUMNS: ConfigColumns[] = [
   },
   {
     title: "🏗️",
+    headerTitle: "Average infrastructure",
     index: 2,
     sortable: true,
     draggable: true,
-    width: 70,
+    width: 54,
     headerCellClassName: "text-center",
     cellClassName: "text-center",
     cell: (value, context) => ({
@@ -141,16 +143,17 @@ export const NATION_COLUMNS: ConfigColumns[] = [
       exportText: String(value),
     }),
   },
-  { title: "🪖", index: 3, sortable: true, draggable: true, type: "number", width: 64, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 0) },
-  { title: "⚙️", index: 4, sortable: true, draggable: true, type: "number", width: 64, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 1) },
-  { title: "✈️", index: 5, sortable: true, draggable: true, type: "number", width: 64, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 2) },
-  { title: "🚢", index: 6, sortable: true, draggable: true, type: "number", width: 64, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 3) },
+  { title: "💂", headerTitle: "Soldier percentage", index: 3, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 0) },
+  { title: "🛡️", headerTitle: "Tank percentage", index: 4, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 1) },
+  { title: "✈️", headerTitle: "Aircraft percentage", index: 5, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 2) },
+  { title: "🚢", headerTitle: "Ship percentage", index: 6, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 3) },
   {
     title: "🚀|☢️",
+    headerTitle: "Missiles | Nukes",
     index: 7,
     sortable: true,
     draggable: true,
-    width: 72,
+    width: 58,
     headerCellClassName: "text-center",
     cellClassName: "text-center",
     cell: (value, context) => ({
@@ -168,5 +171,5 @@ export const NATION_COLUMNS: ConfigColumns[] = [
       exportText: String(value),
     }),
   },
-  { title: "⚔️|🛡️", index: 8, sortable: true, draggable: true, width: 72, headerCellClassName: "text-center", cellClassName: "text-center" },
+  { title: "⚔️|🛡️", headerTitle: "Offensive slots | defensive slots", index: 8, sortable: true, draggable: true, width: 62, headerCellClassName: "text-center", cellClassName: "text-center" },
 ];

@@ -642,7 +642,7 @@ export default function BlitzPlannerPage() {
 
   return (
     <BlitzRulesContext.Provider value={rules}>
-    <div className="mx-auto flex w-full max-w-384 flex-col gap-3 px-3 pb-6 pt-3 sm:px-4">
+    <div className="flex w-full flex-col gap-3 px-3 pb-6 pt-3 sm:px-4">
       <BlitzStage1Form
         open={initialStageOpen}
         attackersDraft={selectorDrafts.attackers}
@@ -663,11 +663,13 @@ export default function BlitzPlannerPage() {
             <BlitzSelectRowsBand
               visibleCount={nationRows.length}
               selectedCount={selectedNationIds.size}
+              allRowsExpanded={allRowsExpanded}
               rowMatchQuery={rowMatchQuery}
               onRowMatchQueryChange={setRowMatchQuery}
               onSelectVisible={selectVisibleNationRows}
               onClearSelected={clearSelectedNationRows}
               onSelectMatched={selectMatchedNationRows}
+              onToggleAllRowsExpanded={toggleAllRowsExpanded}
             />
             <BlitzBulkOverrideBand
               selectedCount={selectedNationIds.size}
@@ -695,8 +697,6 @@ export default function BlitzPlannerPage() {
               attackerIncomingWarCount={draftWarCounts.attackerIncoming}
               defenderOutgoingWarCount={draftWarCounts.defenderOutgoing}
               defenderIncomingWarCount={draftWarCounts.defenderIncoming}
-              visibleNationsCount={nationRows.length}
-              allRowsExpanded={allRowsExpanded}
               running={requestStatus !== "idle"}
               showCopyTsv={assignments.length > 0}
               tsvText={tsvText}
@@ -706,7 +706,6 @@ export default function BlitzPlannerPage() {
               onClearAttackerDefWars={clearAttackerDefWars}
               onClearDefenderOffWars={clearDefenderOffWars}
               onClearDefenderDefWars={clearDefenderDefWars}
-              onToggleAllRowsExpanded={toggleAllRowsExpanded}
               onRunPlanner={runPlanner}
             />
           </div>

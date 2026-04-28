@@ -14,6 +14,7 @@ export function areConfigColumnsEquivalent(left: readonly ConfigColumns[], right
     const other = right[index];
     return getStableConfigColumnId(column) === getStableConfigColumnId(other)
       && column.title === other.title
+      && column.headerTitle === other.headerTitle
       && column.index === other.index
       && column.key === other.key
       && column.source === other.source

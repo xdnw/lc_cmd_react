@@ -133,6 +133,27 @@ describe("ListComponent keyboard contract", () => {
     expect(removeButtons.every((button) => button.getAttribute("tabindex") === "-1")).toBe(true);
   });
 
+  it("lets single-select inputs clear a selected value", () => {
+    const setOutputValue = vi.fn();
+
+    render(
+      <ListComponent
+        argName="policy"
+        options={[
+          { label: "Attrition", value: "attrition" },
+          { label: "Turtle", value: "turtle" },
+        ]}
+        isMulti={false}
+        initialValue="attrition"
+        setOutputValue={setOutputValue}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /clear selected option/i }));
+
+    expect(setOutputValue).toHaveBeenLastCalledWith("policy", "");
+  });
+
   it("keeps Tab as focus traversal instead of selecting the highlighted option", () => {
     const setOutputValue = vi.fn();
 

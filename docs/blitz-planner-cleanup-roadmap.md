@@ -34,8 +34,15 @@ User noted issues:
   ref-stable cache so a one-nation edit doesn't replace every row's
   `legalIds` array with a fresh reference and defeat the row tuple
   cache. Net effect: editing one override now only rebuilds that one
-  row tuple, not all ~200. Live browser profiling of the residual
-  (warFacts-rebuild, expanded-row detail render) is still pending.
+  row tuple, not all ~200. The compact table pass now opts blitz tables
+  into shared compact density + virtualization and scopes expanded row ids
+  per side before they reach `NationTableSection`, so toggling an attacker
+  detail row does not replace defender table expansion props. Browser smoke
+  at the roadmap URL after `Build tables` loaded 345 rows with no main
+  horizontal overflow, measured hover dispatch at ~3.6ms, and measured
+  single-row expand/collapse at ~186/~184ms in the dev build. Residual
+  row-detail toggle cost and trace stepping still need production/React
+  profile passes.
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`,
@@ -87,17 +94,17 @@ Default value is asUnion.
 See also nonConstEnums parameter.
 Type: cz.habarta.typescript.generator.EnumMapping
 Required: No
-- [ ] The layout of the controls in `select rows` is a bit haphazard.
-- [ ] `Apply overrides` button should probably be in bottom instead of top for UX purposes.
-- [ ] Expand rows should be in `Select rows`
-- [ ] `Clear attacker off wars` should say `Clear X attacker off wars` (where X is number of wars) and should be disabled out when no wars (same thing for defender button) (also just to remind you that the clear off/def buttons are still not useable and always disabled even when there are existing wars)
-- [ ] Change `Reset Hour` to say e.g. `Reset Hour (UTC)` (and other useability tweaks. Avoid overly performative language or leaking commentary or implementation details that just add cognitive load to the user)
-- [ ] Change `Reset 4 UTC` to just say e.g. `+4 UTC` also the `X%` chip in the expander should have something to indicate what it is.
-- [ ] Columns are too wide e.g. cities is just a 1-2 digit number, color is just a square but the columns are much wider than that and causes the tables to have scrollbars unnecessarily.
-- [ ] The blitz page should not use a container, it should be full width.
-- [ ] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
+- [x] The layout of the controls in `select rows` is a bit haphazard.
+- [x] `Apply overrides` button should probably be in bottom instead of top for UX purposes.
+- [x] Expand rows should be in `Select rows`
+- [x] `Clear attacker off wars` should say `Clear X attacker off wars` (where X is number of wars) and should be disabled out when no wars (same thing for defender button) (also just to remind you that the clear off/def buttons are still not useable and always disabled even when there are existing wars)
+- [x] Change `Reset Hour` to say e.g. `Reset Hour (UTC)` (and other useability tweaks. Avoid overly performative language or leaking commentary or implementation details that just add cognitive load to the user)
+- [x] Change `Reset 4 UTC` to just say e.g. `+4 UTC` also the `X%` chip in the expander should have something to indicate what it is.
+- [x] Columns are too wide e.g. cities is just a 1-2 digit number, color is just a square but the columns are much wider than that and causes the tables to have scrollbars unnecessarily.
+- [x] The blitz page should not use a container, it should be full width.
+- [x] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
 > Check the nations on both sides you want to assign a war to and use the `declare` OR use `Run planner` to auto assign all wars.
-- [ ] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
+- [x] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
 - [ ] Copy TSV should open a modal that e.g.
 - Lets you select the attacker alliances you want to include (default to ALL)
 - Lets you specify if war type and initial attacks are included (default to not include those)
@@ -255,17 +262,17 @@ Required: No
 
 ### 2.2 Post-build control surface organization
 
-- [ ] Replace uniform card layout with grouped operator bands of distinct
+- [x] Replace uniform card layout with grouped operator bands of distinct
   visual priority. Buttons must look like buttons.
-- [ ] Group titles must be intent-named, not category-named: e.g.
+- [x] Group titles must be intent-named, not category-named: e.g.
   `Select rows`, `Plan run settings`, `Override selected rows`,
   `Execute declarations` (or better wording). Each band is one job.
-- [ ] No side-by-side cards stacked into a card sea. Use spacing,
+- [x] No side-by-side cards stacked into a card sea. Use spacing,
   dividers, or band background separation instead of nested padding /
   rounding.
-- [ ] Consolidate `Apply` to a single button that commits all pending
+- [x] Consolidate `Apply` to a single button that commits all pending
   override fields, visually distinct from non-commit controls.
-- [ ] Remove redundant controls; do not duplicate the same toggle in
+- [x] Remove redundant controls; do not duplicate the same toggle in
   Stage 1 and the post-build band.
 
 ### 2.3 Compact nation tables
@@ -273,40 +280,40 @@ Required: No
 Visible columns only (use emoji where listed, alt text on hover for full
 name):
 
-- [ ] Nation (web URL link)
-- [ ] 🏙 Cities
-- [ ] Color (existing `Color` renderer — do NOT reimplement; render via
+- [x] Nation (web URL link)
+- [x] 🏙 Cities
+- [x] Color (existing `Color` renderer — do NOT reimplement; render via
   `{getcolor}` placeholder ordinal so beige turns surface in the swatch)
-- [ ] 🏗 Avg infra
-- [ ] 💂 Soldier %
-- [ ] 🛡 Tank %
-- [ ] ✈ Aircraft %
-- [ ] 🚢 Ship %
-- [ ] 🚀 Missiles | ☢ Nukes
-- [ ] ⚔ Off | 🛡 Def
+- [x] 🏗 Avg infra
+- [x] 💂 Soldier %
+- [x] 🛡 Tank %
+- [x] ✈ Aircraft %
+- [x] 🚢 Ship %
+- [x] 🚀 Missiles | ☢ Nukes
+- [x] ⚔ Off | 🛡 Def
 
 Styling rules:
 
-- [ ] Flat row background (no weird cell dividers).
-- [ ] Row background acts as a militarization progress bar: smooth
+- [x] Flat row background (no weird cell dividers).
+- [x] Row background acts as a militarization progress bar: smooth
   blue-free red→yellow→green scale (red = weak / 0%, green = strong /
   100%), bar width = ground+air militarization %. 0% must NOT render as
   blue.
-- [ ] Cell unit % chips are colored badges using the same red→green
+- [x] Cell unit % chips are colored badges using the same red→green
   scale. Text uses the same hue but different contrast for readability.
-- [ ] If a nation is modified, mark the nation name with `*` and put the
+- [x] If a nation is modified, mark the nation name with `*` and put the
   original value in the alt text. Same for MMR / missile / nuke /
   avg_infra cells when modified.
-- [ ] Off|Def column: `slotsUsed/maxSlots` semantics. 5/5 means 5 used
+- [x] Off|Def column: `slotsUsed/maxSlots` semantics. 5/5 means 5 used
   out of 5; 0/5 means 0 used.
 - [x] When the nation is in VM, show `VM:N` in the off|def cell instead
   of the slot fraction.
-- [ ] Assigning wars must update the off|def column immediately, before
+- [x] Assigning wars must update the off|def column immediately, before
   any planner re-run.
-- [ ] When `Include existing wars` is unchecked: off|def column must
+- [x] When `Include existing wars` is unchecked: off|def column must
   read `0/N` style (slots free), and the row expander must list zero
   existing wars.
-- [ ] When `Include existing wars` is checked: off|def matches existing
+- [x] When `Include existing wars` is checked: off|def matches existing
   wars; all existing wars (including those with non-participant
   opponents) appear in the row expander, dismissable. Row must NOT say
   "Wars: None" when there are existing wars.
@@ -316,53 +323,53 @@ Styling rules:
 For the hovered row, mark related rows with distinct left-border
 treatments. Matched rows stay opaque; unrelated rows dim:
 
-- [ ] Solid border — nations fighting offensively against the hovered
+- [x] Solid border — nations fighting offensively against the hovered
   nation.
-- [ ] Solid border (different style) — nations fighting defensively
+- [x] Solid border (different style) — nations fighting defensively
   against the hovered nation.
-- [ ] Both-fighting style — nations fighting both offensively and
+- [x] Both-fighting style — nations fighting both offensively and
   defensively.
-- [ ] Solid border — nations in BOTH offensive and defensive war range.
-- [ ] Solid border — nations only in offensive war range.
-- [ ] Solid border — nations only in defensive war range.
-- [ ] Dashed border — in war range but not currently fighting.
-- [ ] One compact legend documents the meanings.
-- [ ] Hover detection must clear cleanly on row leave / unmount /
+- [x] Solid border — nations in BOTH offensive and defensive war range.
+- [x] Solid border — nations only in offensive war range.
+- [x] Solid border — nations only in defensive war range.
+- [x] Dashed border — in war range but not currently fighting.
+- [x] One compact legend documents the meanings.
+- [x] Hover detection must clear cleanly on row leave / unmount /
   section escape; no stale hover state.
 
 ### 2.5 Row expander (no controls inside)
 
-- [ ] No cards inside the expander.
-- [ ] No re-mention of nation name or info already in the row.
-- [ ] One compact `info` line for activity, war policy, avg infra,
+- [x] No cards inside the expander.
+- [x] No re-mention of nation name or info already in the row.
+- [x] One compact `info` line for activity, war policy, avg infra,
   reset hour, projects, research. Use distinct styling per item so they
   remain differentiable; only infra needs the emoji to be self-explanatory.
-- [ ] Projects: only military-relevant projects, shown as acronyms with
+- [x] Projects: only military-relevant projects, shown as acronyms with
   full-name alt text. Non-military projects must NOT be displayed in the
   expander.
-- [ ] Combine units and buys into one `Buy|Units` row using emoji per
+- [x] Combine units and buys into one `Buy|Units` row using emoji per
   unit. Each chip is split: one half buy/buy-cap, other half
   units/unit-cap. Each side color-coded with the same red→green % scale.
-- [ ] Missile and nuke chips MUST omit the unit cap (no "2147483647").
-- [ ] Active wars / planner assignments / manual drafts go directly into
+- [x] Missile and nuke chips MUST omit the unit cap (no "2147483647").
+- [x] Active wars / planner assignments / manual drafts go directly into
   the expander as compact entries (NOT card sections). Use distinct styles
   per source. Each is removable via an `x` button while the trace is at
   Turn 0.
-- [ ] Existing wars are listed inline with the same compact treatment,
+- [x] Existing wars are listed inline with the same compact treatment,
   not as their own section.
-- [ ] No controls (toggles, inputs, dropdowns) in the expander other than
+- [x] No controls (toggles, inputs, dropdowns) in the expander other than
   the per-war remove `x`.
 
 ### 2.6 Inputs — reuse, do not reinvent
 
-- [ ] Use existing `ArgInput` for every typed input. The blitz page must
+- [x] Use existing `ArgInput` for every typed input. The blitz page must
   NOT carry bespoke number / select / multi-select widgets.
-- [ ] `Set<Project>` input — existing.
-- [ ] `Map<Research, Integer>` input — existing.
-- [ ] MMR input — prefer the double MMR input; do NOT use raw int.
-- [ ] War policy input — must be clearable (this is a root-level fix in
+- [x] `Set<Project>` input — existing.
+- [x] `Map<Research, Integer>` input — existing.
+- [x] MMR input — prefer the double MMR input; do NOT use raw int.
+- [x] War policy input — must be clearable (this is a root-level fix in
   the shared War Policy input, not a blitz-only patch).
-- [ ] Avg infra input — double input, NOT cents at the UI layer.
+- [x] Avg infra input — double input, NOT cents at the UI layer.
   Snapshot translation already converts to cents server-side.
 - [ ] Per-unit unit-count and buys-used inputs — existing typed inputs.
 - [ ] Missile and nuke counts must have explicit inputs since they are
@@ -427,18 +434,19 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   UX unusable.
 - [ ] Profile under React DevTools / browser performance tab and record
   baseline + post-fix numbers in `docs/ACTIVE_FRONTIER.md`.
-- [ ] Confirm blitz table sections continue to receive only the
+- [x] Confirm blitz table sections continue to receive only the
   nation-edit slice (not the whole planner state). Unrelated control
   edits must not invalidate table rendering.
-- [ ] Confirm shared table keeps virtualized viewport queries when row
+- [x] Confirm shared table keeps virtualized viewport queries when row
   details are enabled, gives Virtuoso a dynamic-row default height when
   details are expanded, and loads expanded details only for rows
   currently in the viewport.
-- [ ] Defer hover style updates with rAF / scheduling so pointer move
-  does not trigger sync re-render of the whole row set.
-- [ ] Memoize per-row derivations (war fact index lookup, militarization
+- [x] Keep hover style updates out of React render; delegated row hover
+  handlers apply classes imperatively so pointer movement does not trigger
+  a sync re-render of the whole row set.
+- [x] Memoize per-row derivations (war fact index lookup, militarization
   bar width, edited-marker decoration) so row rerenders stay cheap.
-- [ ] Avoid re-computing the directed war-fact index on unrelated state
+- [x] Avoid re-computing the directed war-fact index on unrelated state
   changes; key the memo by existing-wars + assignments + manual-drafts
   identity.
 - [ ] Ensure trace frame application reuses a stable row-key model and

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import type { JSONValue } from "@/lib/internaltypes";
 
-import { DataTable, type ConfigColumns, type DataTableHandle, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
+import { DataTable, type ConfigColumns, type DataTableDensity, type DataTableHandle, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type OrderIdx, type TableRowSelection } from "./DataTable";
 import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
 import type { TableRowId } from "./grid/types";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
@@ -60,6 +60,7 @@ export function InMemoryDataTable({
   showCustomize = showExports,
   toolbarLeadingActions,
   fillAvailableHeight = false,
+  density,
   preferVirtualized = false,
   shortTableRowThreshold,
   renderRowDetails,
@@ -86,6 +87,7 @@ export function InMemoryDataTable({
   showCustomize?: boolean;
   toolbarLeadingActions?: ReactNode;
   fillAvailableHeight?: boolean;
+  density?: DataTableDensity;
   preferVirtualized?: boolean;
   shortTableRowThreshold?: number;
   renderRowDetails?: (context: DataTableRowDetailsRenderContext) => ReactNode;
@@ -175,6 +177,7 @@ export function InMemoryDataTable({
       model={model}
       sort={sortState}
       tableHeight={fillAvailableHeight ? "100%" : undefined}
+      density={density}
       preferVirtualized={preferVirtualized}
       shortTableRowThreshold={shortTableRowThreshold}
       searchSet={searchSet}

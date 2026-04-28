@@ -47,6 +47,7 @@ export type TableSelectionCopyConfig<IdT extends TableRowSelectionId = TableRowS
 
 export type ConfigColumns = {
   title: string;
+  headerTitle?: string;
   index: number;
   key?: string;
   columnId?: string;
@@ -88,6 +89,7 @@ export interface ObjectColumnRender<T = JSONValue> {
 export type ClientColumnOverlay = {
   id: string;
   title: string;
+  headerTitle?: string;
   value?: (row: JSONValue[], rowIdx: number) => JSONValue;
   cell?: TableCellModelFactory;
   customCellRenderers?: TableCustomCellRenderers;
@@ -154,11 +156,15 @@ export type DataTableRowDetailsRenderContext = {
   model: TableRenderModel;
 };
 
+export type DataTableDensity = "default" | "compact";
+
 const INITIAL_VIEWPORT = { start: 0, end: 41 } as const;
 const SHORT_TABLE_ROW_THRESHOLD = INITIAL_VIEWPORT.end;
 const DEFAULT_TABLE_MAX_HEIGHT = "70vh";
-const ROW_HEIGHT = 28;
-const ROW_DETAILS_TOGGLE_WIDTH = 34;
+const DEFAULT_ROW_HEIGHT = 28;
+const COMPACT_ROW_HEIGHT = 24;
+const DEFAULT_ROW_DETAILS_TOGGLE_WIDTH = 34;
+const COMPACT_ROW_DETAILS_TOGGLE_WIDTH = 28;
 const VIRTUAL_QUERY_LEADING_ROWS = 48;
 const VIRTUAL_QUERY_TRAILING_ROWS = 96;
 const VIRTUAL_QUERY_EDGE_MARGIN_ROWS = 16;
@@ -179,7 +185,7 @@ const VirtuosoScroller = React.forwardRef<HTMLDivElement, React.HTMLAttributes<H
 });
 
 const VirtuosoTableRow = ({ className, style, ...props }: React.HTMLAttributes<HTMLTableRowElement>) => (
-  <tr {...props} className={cn("h-7", className)} style={{ ...style, height: ROW_HEIGHT }} />
+  <tr {...props} className={cn("h-7", className)} style={{ ...style, height: DEFAULT_ROW_HEIGHT }} />
 );
 
 const VIRTUOSO_COMPONENTS = {
@@ -315,6 +321,98 @@ function SelectionIndexCell({
   );
 }
 
+function TableHeaderColumnCell({
+  column,
+  columnKey,
+  isCompact,
+  isDragged,
+  sortIndicator,
+  onHeaderDragStart,
+  onHeaderDragEnd,
+  onHeaderDrop,
+  onSortToggle,
+}: {
+  column: ConfigColumns;
+  columnKey: string;
+  isCompact: boolean;
+  isDragged: boolean;
+  sortIndicator: string;
+  onHeaderDragStart: (columnKey: string) => void;
+  onHeaderDragEnd: () => void;
+  onHeaderDrop: (targetColumnKey: string) => void;
+  onSortToggle: (columnKey: string) => void;
+}) {
+  const handleDragStart = useCallback(() => {
+    onHeaderDragStart(columnKey);
+  }, [columnKey, onHeaderDragStart]);
+  const handleDragOver = useCallback((event: React.DragEvent<HTMLTableCellElement>) => {
+    event.preventDefault();
+  }, []);
+  const handleDrop = useCallback((event: React.DragEvent<HTMLTableCellElement>) => {
+    event.preventDefault();
+    onHeaderDrop(columnKey);
+  }, [columnKey, onHeaderDrop]);
+  const handleSortClick = useCallback(() => {
+    onSortToggle(columnKey);
+  }, [columnKey, onSortToggle]);
+
+  return (
+    <th
+      draggable={column.draggable !== false}
+      onDragStart={handleDragStart}
+      onDragEnd={onHeaderDragEnd}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      className={cn(
+        "border-b border-border bg-muted text-left font-medium text-foreground",
+        isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs",
+        column.headerCellClassName,
+        isDragged ? "opacity-60" : undefined,
+      )}
+      style={column.width ? { width: column.width } : undefined}
+    >
+      <button
+        type="button"
+        title={column.headerTitle}
+        className={cn("flex w-full items-center justify-between text-left", isCompact ? "gap-1" : "gap-2")}
+        onClick={handleSortClick}
+        disabled={column.sortable === false}
+      >
+        <span className="truncate">{column.title}</span>
+        <span className={cn("shrink-0 text-muted-foreground", isCompact ? "text-[9px]" : "text-[10px]")}>{sortIndicator}</span>
+      </button>
+    </th>
+  );
+}
+
+function RowDetailsToggleButton({
+  rowId,
+  expanded,
+  compact,
+  onToggle,
+}: {
+  rowId: TableRowId;
+  expanded: boolean;
+  compact: boolean;
+  onToggle: (rowId: TableRowId) => void;
+}) {
+  const handleClick = useCallback(() => {
+    onToggle(rowId);
+  }, [onToggle, rowId]);
+
+  return (
+    <button
+      type="button"
+      className={cn("flex items-center justify-center rounded border border-border bg-background font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", compact ? "h-4 w-4 text-[9px]" : "h-5 w-5 text-[10px]")}
+      aria-expanded={expanded}
+      aria-label={`${expanded ? "Hide" : "Show"} details for ${rowId}`}
+      onClick={handleClick}
+    >
+      {expanded ? "-" : "+"}
+    </button>
+  );
+}
+
 function toRequestedSort(sort: OrderIdx | OrderIdx[] | undefined, model: TableRenderModel): TableSort | null {
   const firstSort = Array.isArray(sort) ? sort[0] : sort;
   if (!firstSort) {
@@ -414,6 +512,7 @@ export function DataTable({
   model,
   sort,
   tableHeight,
+  density = "default",
   preferVirtualized = false,
   shortTableRowThreshold,
   searchSet,
@@ -438,6 +537,7 @@ export function DataTable({
   model: TableRenderModel;
   sort?: OrderIdx | OrderIdx[];
   tableHeight?: string;
+  density?: DataTableDensity;
   preferVirtualized?: boolean;
   shortTableRowThreshold?: number;
   searchSet: Set<number>;
@@ -471,9 +571,12 @@ export function DataTable({
   const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
   const [rowDetailsById, setRowDetailsById] = useState<Map<TableRowId, LoadedRowDetailsEntry>>(() => new Map());
   const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
-  const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection?.selectedIds]);
+  const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection]);
   const controlledExpandedRowIdsKey = useMemo(() => controlledExpandedRowIds?.join("\u0000") ?? "", [controlledExpandedRowIds]);
   const isMobile = viewportWidth < 768;
+  const isCompact = density === "compact";
+  const rowHeight = isCompact ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT;
+  const rowDetailsToggleWidth = isCompact ? COMPACT_ROW_DETAILS_TOGGLE_WIDTH : DEFAULT_ROW_DETAILS_TOGGLE_WIDTH;
   const shortTableRowThresholdValue = shortTableRowThreshold ?? SHORT_TABLE_ROW_THRESHOLD;
   const effectiveShortTableRowThreshold = Number.isFinite(shortTableRowThresholdValue)
     ? Math.max(0, Math.trunc(shortTableRowThresholdValue))
@@ -515,12 +618,11 @@ export function DataTable({
     rowDetailsByIdRef.current = rowDetailsById;
   }, [rowDetailsById]);
 
-  useEffect(() => {
-    table.current = { element: rootRef.current };
-    return () => {
-      table.current = { element: null };
-    };
-  }, [table]);
+  React.useImperativeHandle(table, () => ({
+    get element() {
+      return rootRef.current;
+    },
+  }), []);
 
   useEffect(() => {
     setHasResolvedQuery(false);
@@ -731,7 +833,7 @@ export function DataTable({
   const controllerExpandedRowIds = controllerState?.expandedRowIds;
   const expandedRowIds = useMemo(
     () => controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerExpandedRowIds ?? []),
-    [controlledExpandedRowIdsKey, controllerExpandedRowIds],
+    [controlledExpandedRowIds, controllerExpandedRowIds],
   );
   const expandedRowIdsKey = useMemo(() => expandedRowIds.join("\u0000"), [expandedRowIds]);
   const expandedRowIdSet = useMemo(() => new Set<TableRowId>(expandedRowIds), [expandedRowIds]);
@@ -747,7 +849,7 @@ export function DataTable({
       }
     });
     return expandedRowIds.filter((rowId) => loadedIds.has(rowId));
-  }, [expandedRowIdSet, expandedRowIds, expandedRowIdsKey, loadedRowsByIndex, rowDetailsEnabled]);
+  }, [expandedRowIdSet, expandedRowIds, loadedRowsByIndex, rowDetailsEnabled]);
   const loadedExpandedRowIdsKey = useMemo(() => loadedExpandedRowIds.join("\u0000"), [loadedExpandedRowIds]);
 
   useEffect(() => {
@@ -918,6 +1020,13 @@ export function DataTable({
     setDraggedColumnKey(null);
   }, []);
 
+  const handleHeaderDrop = useCallback((targetColumnKey: string) => {
+    if (draggedColumnKey) {
+      handleColumnReorder(draggedColumnKey, targetColumnKey);
+    }
+    handleHeaderDragEnd();
+  }, [draggedColumnKey, handleColumnReorder, handleHeaderDragEnd]);
+
   const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
   const loadedRows = useMemo(
     () => Array.from({ length: filteredRowCount }, (_, index) => loadedRowsByIndex.get(index)).filter((row): row is TablePageRow => Boolean(row)),
@@ -940,7 +1049,7 @@ export function DataTable({
     };
   }, [canRenderFullTable, tableHeight]);
   const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
-  const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? 28 : 36;
+  const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? (isCompact ? 24 : 28) : (isCompact ? 32 : 36);
   const totalColumnCount = (rowDetailsEnabled ? 1 : 0)
     + (showIndexColumn ? 1 : 0)
     + visibleColumnsInfo.length
@@ -973,8 +1082,8 @@ export function DataTable({
     <tr>
       {rowDetailsEnabled ? (
         <th
-          style={{ width: ROW_DETAILS_TOGGLE_WIDTH }}
-          className="border-b border-border bg-muted px-1 py-1 text-left text-xs font-medium text-foreground"
+          style={{ width: rowDetailsToggleWidth }}
+          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs")}
         >
           <span className="sr-only">Details</span>
         </th>
@@ -982,7 +1091,7 @@ export function DataTable({
       {showIndexColumn ? (
         <th
           style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
-          className={cn("border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground", isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
+          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
         >
           {isCheckboxOnlyIndexColumn ? "" : "#"}
         </th>
@@ -992,49 +1101,31 @@ export function DataTable({
         const isSorted = controllerState?.sort?.key === columnKey;
         const sortIndicator = isSorted ? (controllerState?.sort?.dir === "asc" ? "↑" : "↓") : "";
         return (
-          <th
+          <TableHeaderColumnCell
             key={columnKey}
-            draggable={column.draggable !== false}
-            onDragStart={() => handleHeaderDragStart(columnKey)}
-            onDragEnd={handleHeaderDragEnd}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              if (draggedColumnKey) {
-                handleColumnReorder(draggedColumnKey, columnKey);
-              }
-              handleHeaderDragEnd();
-            }}
-            className={cn(
-              "border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground",
-              column.headerCellClassName,
-              draggedColumnKey === columnKey ? "opacity-60" : undefined,
-            )}
-            style={column.width ? { width: column.width } : undefined}
-          >
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 text-left"
-              onClick={() => handleSortToggle(columnKey)}
-              disabled={column.sortable === false}
-            >
-              <span className="truncate">{column.title}</span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{sortIndicator}</span>
-            </button>
-          </th>
+            column={column}
+            columnKey={columnKey}
+            isCompact={isCompact}
+            isDragged={draggedColumnKey === columnKey}
+            sortIndicator={sortIndicator}
+            onHeaderDragStart={handleHeaderDragStart}
+            onHeaderDragEnd={handleHeaderDragEnd}
+            onHeaderDrop={handleHeaderDrop}
+            onSortToggle={handleSortToggle}
+          />
         );
       })}
       {isMobile && hiddenColumnsInfo.length > 0 ? (
-        <th className="border-b border-border bg-muted px-2 py-1 text-left text-xs font-medium text-foreground">More</th>
+        <th className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs")}>More</th>
       ) : null}
     </tr>
-  ), [controllerState?.sort?.dir, controllerState?.sort?.key, defaultIndexColumnWidth, draggedColumnKey, handleColumnReorder, handleHeaderDragEnd, handleHeaderDragStart, handleSortToggle, hiddenColumnsInfo.length, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, model, rowDetailsEnabled, showIndexColumn, visibleColumnsInfo]);
+  ), [controllerState?.sort?.dir, controllerState?.sort?.key, defaultIndexColumnWidth, draggedColumnKey, handleHeaderDragEnd, handleHeaderDragStart, handleHeaderDrop, handleSortToggle, hiddenColumnsInfo.length, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, isMobile, model, rowDetailsEnabled, rowDetailsToggleWidth, showIndexColumn, visibleColumnsInfo]);
 
   const renderRowCells = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
     const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
     if (!row) {
       return (
-        <td className="h-7 border-b border-border px-2 py-1 text-xs text-muted-foreground" colSpan={totalColumnCount}>
+        <td className={cn("border-b border-border text-muted-foreground", isCompact ? "h-6 px-1 py-0.5 text-[11px]" : "h-7 px-2 py-1 text-xs")} colSpan={totalColumnCount}>
           Loading...
         </td>
       );
@@ -1057,21 +1148,13 @@ export function DataTable({
     return (
       <>
         {rowDetailsEnabled ? (
-          <td className={cn("border-b border-border px-1 py-1 align-top text-xs", currentRowClassName)} style={{ width: ROW_DETAILS_TOGGLE_WIDTH }}>
-            <button
-              type="button"
-              className="flex h-5 w-5 items-center justify-center rounded border border-border bg-background text-[10px] font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              aria-expanded={expandedRowIdSet.has(row.id)}
-              aria-label={`${expandedRowIdSet.has(row.id) ? "Hide" : "Show"} details for ${row.id}`}
-              onClick={() => handleRowDetailsToggle(row.id)}
-            >
-              {expandedRowIdSet.has(row.id) ? "-" : "+"}
-            </button>
+          <td className={cn("border-b border-border align-top", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs", currentRowClassName)} style={{ width: rowDetailsToggleWidth }}>
+            <RowDetailsToggleButton rowId={row.id} expanded={expandedRowIdSet.has(row.id)} compact={isCompact} onToggle={handleRowDetailsToggle} />
           </td>
         ) : null}
         {showIndexColumn ? (
           <td
-            className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName, isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
+            className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName, isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
             style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
           >
             {indexCellRenderer ? indexCellRenderer({ row: rawRow, rowIdx: absoluteIndex, rowNumber }) : rowSelection ? (
@@ -1090,7 +1173,7 @@ export function DataTable({
           return (
             <td
               key={`${row.id}-${model.getColumnKey(column)}`}
-              className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName, column.cellClassName)}
+              className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName, column.cellClassName)}
               style={column.width ? { width: column.width } : undefined}
             >
               {cell ? renderCellModel(cell, model) : <span className="text-muted-foreground">-</span>}
@@ -1098,11 +1181,11 @@ export function DataTable({
           );
         })}
         {isMobile && hiddenColumnsInfo.length > 0 ? (
-          <td className={cn("border-b border-border px-2 py-1 align-top text-xs", currentRowClassName)}>{renderMoreCell(row)}</td>
+          <td className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName)}>{renderMoreCell(row)}</td>
         ) : null}
       </>
     );
-  }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
+  }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo.length, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowDetailsToggleWidth, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
 
   const getRowContainerClass = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
     const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
@@ -1148,7 +1231,7 @@ export function DataTable({
 
     return (
       <tr key={`${row.id}-details`} className="bg-muted/15">
-        <td className="border-b border-border px-3 py-3" colSpan={totalColumnCount}>
+        <td className={cn("border-b border-border", isCompact ? "px-2 py-1.5" : "px-3 py-3")} colSpan={totalColumnCount}>
           {renderRowDetails({
             row,
             rowIndex: absoluteIndex,
@@ -1162,7 +1245,7 @@ export function DataTable({
         </td>
       </tr>
     );
-  }, [expandedRowIdSet, hiddenColumnsInfo, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
+  }, [expandedRowIdSet, hiddenColumnsInfo, isCompact, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
 
   const virtualComponents = useMemo(() => ({
     ...VIRTUOSO_COMPONENTS,
@@ -1184,14 +1267,16 @@ export function DataTable({
             {...props}
             {...containerProps}
             ref={ref}
-            className={cn("h-7", className, containerClass)}
-            style={{ ...style, height: ROW_HEIGHT, ...containerStyle }}
+            className={cn(isCompact ? "h-6" : "h-7", className, containerClass)}
+            style={{ ...style, height: rowHeight, ...containerStyle }}
           />
           {row ? renderExpandedRow(row, absoluteIndex) : null}
         </>
       );
     }),
-  }), [getRowContainerClass, getRowContainerProps, getRowContainerStyle, loadedRowsByIndex, renderExpandedRow]);
+  }), [getRowContainerClass, getRowContainerProps, getRowContainerStyle, isCompact, loadedRowsByIndex, renderExpandedRow, rowHeight]);
+
+  const renderVirtualRowCells = useCallback((absoluteIndex: number) => renderRowCells(absoluteIndex), [renderRowCells]);
 
   const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
   const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !hasResolvedQuery);
@@ -1246,13 +1331,13 @@ export function DataTable({
         <TableVirtuoso
           style={{ height: defaultHeight }}
           totalCount={filteredRowCount}
-          fixedItemHeight={expandedRowIds.length === 0 ? ROW_HEIGHT : undefined}
-          defaultItemHeight={expandedRowIds.length === 0 ? ROW_HEIGHT : ROW_HEIGHT * 3}
+          fixedItemHeight={expandedRowIds.length === 0 ? rowHeight : undefined}
+          defaultItemHeight={expandedRowIds.length === 0 ? rowHeight : rowHeight * 3}
           overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
           increaseViewportBy={WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT}
           fixedHeaderContent={renderHeader}
           rangeChanged={handleRangeChanged}
-          itemContent={(absoluteIndex) => renderRowCells(absoluteIndex)}
+          itemContent={renderVirtualRowCells}
           components={virtualComponents}
         />
       )}

@@ -18,7 +18,6 @@ import {
 
 import {
   WAR_POLICY_LABELS,
-  type BlitzExistingWar,
   type BlitzNationRow,
   type BlitzPlanRequest,
   type BlitzPlanResponse,
@@ -158,7 +157,6 @@ export default function BlitzPlannerPage() {
   const [rowMatchQuery, setRowMatchQuery] = useState("");
   const [initialStageOpen, setInitialStageOpen] = useState(true);
   const [expandedNationIds, setExpandedNationIds] = useState<TableRowId[]>([]);
-  const [knownActiveWars, setKnownActiveWars] = useState<BlitzExistingWar[]>([]);
   const [removedExistingWarIds, setRemovedExistingWarIds] = useState<Set<number>>(new Set());
   const [removedAssignmentKeys, setRemovedAssignmentKeys] = useState<Set<string>>(new Set());
   const [requestStatus, setRequestStatus] = useState<"idle" | "loading-tables" | "running">("idle");
@@ -293,7 +291,6 @@ export default function BlitzPlannerPage() {
         throw new Error("Initial planner response was empty");
       }
 
-      setKnownActiveWars(result.data.existingWars);
       setTraceFrameIndex(0);
       setExpandedNationIds([]);
       setRemovedExistingWarIds(new Set());
@@ -518,7 +515,6 @@ export default function BlitzPlannerPage() {
     legalOpponentIdsByNationId,
   } = useBlitzDerivedData({
     activeResponse,
-    knownActiveWars,
     removedExistingWarIds,
     removedAssignmentKeys,
     manualWars: state.manualWars,

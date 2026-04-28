@@ -2,8 +2,8 @@ import type { BlitzMilitaryRules } from "@/lib/apitypes";
 import { formatDecimal } from "@/lib/utils";
 
 import type {
-  BlitzExistingWar,
   BlitzNationRow,
+  BlitzPairLockout,
 } from "./blitzApi";
 import type { BlitzEffectiveNationMathView } from "./blitzNationMath";
 
@@ -38,6 +38,7 @@ export type LegalEdgeBlockReason =
   | "declarer-inactive"
   | "target-inactive"
   | "active-war-pair"
+  | "recent-war-pair"
   | "declarer-no-offensive-slot"
   | "target-no-defensive-slot"
   | "side-mode";
@@ -58,7 +59,7 @@ type LegalEdgeCacheEntry = {
   targetView: BlitzEffectiveNationMathView;
   declarerSlotsRemaining: number;
   targetSlotsRemaining: number;
-  hasActivePairConflict: boolean;
+  pairLockoutActive: boolean | null;
   sideModeOrdinal: number;
   rules: BlitzMilitaryRules;
   reasons: LegalEdgeBlockReason[];
@@ -112,7 +113,7 @@ function evaluatePairLegality(options: {
   sideModeOrdinal: number;
   declarerSlotsRemaining: number;
   targetSlotsRemaining: number;
-  hasActivePairConflict: boolean;
+  pairLockoutActive: boolean | null;
 }): LegalEdgeBlockReason[] {
   const reasons: LegalEdgeBlockReason[] = [];
   if (!isPairLegalForSideMode(options.sideModeOrdinal, options.declarerOnAttackerSide)) {
@@ -138,8 +139,10 @@ function evaluatePairLegality(options: {
   if (options.targetEffective.activeOrdinal === 1) {
     reasons.push("target-inactive");
   }
-  if (options.hasActivePairConflict) {
+  if (options.pairLockoutActive === true) {
     reasons.push("active-war-pair");
+  } else if (options.pairLockoutActive === false) {
+    reasons.push("recent-war-pair");
   }
   if (options.declarerSlotsRemaining <= 0) {
     reasons.push("declarer-no-offensive-slot");
@@ -155,7 +158,7 @@ export function computeLocalLegalEdges(options: {
   defenderRows: readonly BlitzNationRow[];
   effectiveNationById: Map<number, BlitzEffectiveNationMathView>;
   warFacts: readonly DirectedWarFact[];
-  activePairConflictWars: readonly BlitzExistingWar[];
+  pairLockouts: readonly BlitzPairLockout[];
   rules: BlitzMilitaryRules;
   sideModeOrdinal: number;
   passthroughEffective: (row: BlitzNationRow) => BlitzEffectiveNationMathView;
@@ -170,10 +173,9 @@ export function computeLocalLegalEdges(options: {
   const effectiveFor = (row: BlitzNationRow): BlitzEffectiveNationMathView =>
     options.effectiveNationById.get(row.nationId) ?? options.passthroughEffective(row);
 
-  const activePairKeys = new Set<string>();
-  options.activePairConflictWars.forEach((war) => {
-    activePairKeys.add(directedWarKey(war.attackerNationId, war.defenderNationId));
-    activePairKeys.add(directedWarKey(war.defenderNationId, war.attackerNationId));
+  const pairLockoutByKey = new Map<string, BlitzPairLockout>();
+  options.pairLockouts.forEach((lockout) => {
+    pairLockoutByKey.set(directedWarKey(lockout.declarerNationId, lockout.targetNationId), lockout);
   });
 
   // Slot accounting matches `countDraftSlotUse` in BlitzNationTable so the
@@ -205,7 +207,7 @@ export function computeLocalLegalEdges(options: {
     const targetEffective = effectiveFor(target);
     const declarerSlots = slotsRemaining(declarer);
     const targetSlots = slotsRemaining(target);
-    const hasActivePairConflict = activePairKeys.has(key);
+    const pairLockoutActive = pairLockoutByKey.get(key)?.active ?? null;
 
     let reasons: LegalEdgeBlockReason[] | undefined;
     const cached = cacheEntries?.get(key);
@@ -215,7 +217,7 @@ export function computeLocalLegalEdges(options: {
       && cached.targetView === targetEffective
       && cached.declarerSlotsRemaining === declarerSlots.offensive
       && cached.targetSlotsRemaining === targetSlots.defensive
-      && cached.hasActivePairConflict === hasActivePairConflict
+      && cached.pairLockoutActive === pairLockoutActive
       && cached.sideModeOrdinal === options.sideModeOrdinal
       && cached.rules === options.rules
     ) {
@@ -231,14 +233,14 @@ export function computeLocalLegalEdges(options: {
         sideModeOrdinal: options.sideModeOrdinal,
         declarerSlotsRemaining: declarerSlots.offensive,
         targetSlotsRemaining: targetSlots.defensive,
-        hasActivePairConflict,
+        pairLockoutActive,
       });
       cacheEntries?.set(key, {
         declarerView: declarerEffective,
         targetView: targetEffective,
         declarerSlotsRemaining: declarerSlots.offensive,
         targetSlotsRemaining: targetSlots.defensive,
-        hasActivePairConflict,
+        pairLockoutActive,
         sideModeOrdinal: options.sideModeOrdinal,
         rules: options.rules,
         reasons,
@@ -277,7 +279,8 @@ const LOCAL_BLOCK_REASON_LABELS: Record<LegalEdgeBlockReason, string> = {
   "target-beige": "target on beige",
   "declarer-inactive": "declarer forced inactive",
   "target-inactive": "target forced inactive",
-  "active-war-pair": "active or recent war on same opponent pair",
+  "active-war-pair": "active war on same opponent pair",
+  "recent-war-pair": "war on same opponent pair within the lockout window",
   "declarer-no-offensive-slot": "declarer has no free offensive slot",
   "target-no-defensive-slot": "target has no free defensive slot",
   "side-mode": "not allowed by current side mode",
@@ -320,6 +323,14 @@ export function formatLocalBlockReason(
     case "target-inactive":
       return target
         ? `${formatNationLabel(target.nationId, lookupByNationId)} is forced inactive`
+        : LOCAL_BLOCK_REASON_LABELS[reason];
+    case "active-war-pair":
+      return declarer && target
+        ? `${formatNationLabel(declarer.nationId, lookupByNationId)} and ${formatNationLabel(target.nationId, lookupByNationId)} already have an active war`
+        : LOCAL_BLOCK_REASON_LABELS[reason];
+    case "recent-war-pair":
+      return declarer && target
+        ? `${formatNationLabel(declarer.nationId, lookupByNationId)} and ${formatNationLabel(target.nationId, lookupByNationId)} fought within the last ${rules.sameOpponentLockoutTurns} turns`
         : LOCAL_BLOCK_REASON_LABELS[reason];
     case "declarer-no-offensive-slot":
       return declarer

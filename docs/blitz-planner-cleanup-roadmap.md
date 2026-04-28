@@ -162,11 +162,20 @@ Required: No
 
 ### 1.2 12-turn / active-war lockout
 
-- [ ] Manual decls must reject any nation that had a war in the past 12
-  turns or has any active war involving the proposed pair.
-- [ ] Reuse the existing same-opponent active/recent lockout that already
+- [x] Manual decls must reject any nation that had a war in the past 12
+  turns or has any active war involving the proposed pair. Done: backend
+  `SimEndpoints` now emits directed `BlitzPairLockout[]` entries on every
+  `BlitzPlanResponse`, independent of `includeExistingWars`; active wars are
+  lockouts regardless of age, and recent ended wars are lockouts only inside
+  `WarSlotRules.sameOpponentLockoutTurns()` (12 turns). The same response field
+  feeds backend legal edges and frontend local legality.
+- [x] Reuse the existing same-opponent active/recent lockout that already
   runs independently of `includeExistingWars`; do not invent a parallel
-  client-side check.
+  client-side check. Done: frontend `computeLocalLegalEdges` consumes backend
+  `pairLockouts` directly, filters dismissed war ids in `useBlitzDerivedData`,
+  and produces distinct active vs recent block reasons for hover/manual-declare
+  validation without reading stale `legalEdges` or deriving timing from visible
+  `existingWars`.
 
 ### 1.3 Beige enforcement and toggle
 
@@ -409,11 +418,15 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [x] Reasons must be precise (name the nation missing the slot, the
   exact war range bound missed, etc.). Avoid wordy vague phrasing like
   "Invalid Declaration".
-- [ ] Reject reasons MUST cover: outside war range
+- [x] Reject reasons MUST cover: outside war range
   (`0.75`–`2.5`), updeclare, no free off / def slot for the named side,
   active or recent (12-turn) war on the same opponent pair, VM, beige,
   duplicate or reciprocal manual draft, planner-blocked edges from the
   legal-edge graph.
+  Done: active/recent same-opponent reasons now come from backend
+  `pairLockouts` and format as either active-war or last-12-turn lockout
+  messages using `rules.sameOpponentLockoutTurns`; the other reasons remain in
+  the shared local legality/manual-declare validator path.
 - [x] Per-side `Clear all offensive wars` and `Clear all defensive
   wars` buttons must be enabled in the initial planning state and clear
   the corresponding manual + assigned drafts. Today they appear always
@@ -714,3 +727,7 @@ user explicitly rejected.
   opt-in `Initial attacks`. Initial attacks are sourced from the backend
   `BlitzAssignedWar.initialAttackTypeOrdinal` field and are not generated in the
   frontend.
+- [x] Manual declares against active/recent same-opponent pairs reject without
+  requiring visible existing-war rows. Backend emits directed `pairLockouts`,
+  frontend local legality consumes them, and hidden existing-war mode still
+  blocks the pair while leaving display `existingWars[]` empty.

@@ -389,6 +389,13 @@ export interface BlitzExistingWar {
     turnsLeft: number;
 }
 
+export interface BlitzPairLockout {
+    declarerNationId: number;
+    targetNationId: number;
+    warId: number;
+    active: boolean;
+}
+
 export interface BlitzLegalEdge {
     declarerNationId: number;
     targetNationId: number;
@@ -401,6 +408,7 @@ export interface BlitzMilitaryRules {
     warRangeMax: number;
     defensiveSlotCap: number;
     baseOffensiveSlotCap: number;
+    sameOpponentLockoutTurns: number;
     researchMaxLevel: number;
     bitsPerResearchSlot: number;
     mmrUnitOrdinals: number[];
@@ -497,6 +505,7 @@ export interface BlitzPlanResponse {
     nations: BlitzNationRow[];
     outsiderNations: BlitzOutsiderNation[];
     existingWars: BlitzExistingWar[];
+    pairLockouts: BlitzPairLockout[];
     legalEdges: BlitzLegalEdge[];
     assignments: BlitzAssignedWar[];
     warnings: BlitzWarning[];

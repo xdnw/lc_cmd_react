@@ -6,6 +6,7 @@ import type {
   BlitzAssignedWar,
   BlitzExistingWar,
   BlitzNationRow,
+  BlitzPairLockout,
   BlitzPlanResponse,
   BlitzWarReplayState,
 } from "./blitzApi";
@@ -82,7 +83,6 @@ function createLegalOpponentIdsCache(): LegalOpponentIdsCache {
 
 export type BlitzDerivedDataInput = {
   activeResponse: BlitzPlanResponse | null;
-  knownActiveWars: readonly BlitzExistingWar[];
   removedExistingWarIds: ReadonlySet<number>;
   removedAssignmentKeys: ReadonlySet<string>;
   manualWars: readonly BlitzManualWarDraft[];
@@ -98,7 +98,7 @@ export type BlitzDerivedDataInput = {
 export type BlitzDerivedData = {
   assignments: BlitzAssignedWar[];
   existingWars: BlitzExistingWar[];
-  activePairConflictWars: BlitzExistingWar[];
+  pairLockouts: BlitzPairLockout[];
   warFacts: DirectedWarFact[];
   visibleWarFacts: DirectedWarFact[];
   warFactsByNationId: Map<number, DirectedWarFact[]>;
@@ -119,7 +119,7 @@ export type BlitzDerivedData = {
  */
 export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedData {
   const {
-    activeResponse, knownActiveWars, removedExistingWarIds, removedAssignmentKeys,
+    activeResponse, removedExistingWarIds, removedAssignmentKeys,
     manualWars, attackerRows, defenderRows, effectiveNationById, rules,
     sideModeOrdinal, canRemoveWarFacts, traceFrameWars,
   } = input;
@@ -132,14 +132,10 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
     () => (activeResponse?.existingWars ?? []).filter((war) => !removedExistingWarIds.has(war.warId)),
     [activeResponse?.existingWars, removedExistingWarIds],
   );
-  const activePairConflictWars = useMemo(() => {
-    const byWarId = new Map<number, BlitzExistingWar>();
-    knownActiveWars.forEach((war) => {
-      if (!removedExistingWarIds.has(war.warId)) byWarId.set(war.warId, war);
-    });
-    existingWars.forEach((war) => byWarId.set(war.warId, war));
-    return Array.from(byWarId.values());
-  }, [existingWars, knownActiveWars, removedExistingWarIds]);
+  const pairLockouts = useMemo(
+    () => (activeResponse?.pairLockouts ?? []).filter((lockout) => !removedExistingWarIds.has(lockout.warId)),
+    [activeResponse?.pairLockouts, removedExistingWarIds],
+  );
 
   const warFacts = useMemo(
     () => buildDirectedWarFacts({ existingWars, assignments, manualWars }),
@@ -167,13 +163,13 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
       defenderRows,
       effectiveNationById,
       warFacts,
-      activePairConflictWars,
+      pairLockouts,
       rules,
       sideModeOrdinal,
       passthroughEffective: passthroughEffectiveNation,
       cache: localLegalEdgesCache,
     });
-  }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, localLegalEdgesCache, rules, sideModeOrdinal, warFacts]);
+  }, [attackerRows, defenderRows, effectiveNationById, localLegalEdgesCache, pairLockouts, rules, sideModeOrdinal, warFacts]);
 
   // Per-nation opponent-id arrays. Held by a stable cache object so unchanged
   // buckets keep their array identity across renders even when
@@ -199,7 +195,7 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
   return {
     assignments,
     existingWars,
-    activePairConflictWars,
+    pairLockouts,
     warFacts,
     visibleWarFacts,
     warFactsByNationId,

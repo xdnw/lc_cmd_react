@@ -94,13 +94,15 @@ Use note: stop using this file as a changelog/history dump.
   the exact nation missing an offensive/defensive slot, planner-blocked edges
   when a legal-edge graph exists, score-range misses using the backend war
   range constants (`0.75` to `2.5`), forced-inactive overrides, either side
-  being in vacation mode (`VM:N`), and beige targets. Local manual validation
-  reconciles edit-sensitive blocked reasons from stale preview `legalEdges`
-  against the effective edited draft state, so `Force active`, `Clear beige`,
-  and `Clear VM` take effect before a planner rerun. Backend legal edges still
-  keep same-opponent active/recent lockout separate from existing-war
-  slot/display mode, so `includeExistingWars=false` does not make impossible
-  same-pair declarations legal during planner runs.
+  being in vacation mode (`VM:N`), beige targets, active same-opponent wars,
+  and recent same-opponent wars inside the backend-supplied 12-turn lockout
+  window. Local manual validation consumes backend-directed
+  `BlitzPairLockout[]` from the latest response instead of deriving pair
+  conflicts from visible `existingWars`, so hidden existing-war mode still
+  blocks active/recent same-pair declarations while keeping `existingWars[]`
+  empty. Edit-sensitive blocked reasons still come from the effective edited
+  draft state, so `Force active`, `Clear beige`, and `Clear VM` take effect
+  before a planner rerun.
 - Compact nation tables expose only nation, cities, color (rendered with the
   shared `Color` renderer using the `{getcolor}` placeholder ordinal so beige
   turns are surfaced inside the swatch), average infra, soldier %, tank %,
@@ -233,6 +235,25 @@ Use note: stop using this file as a changelog/history dump.
   `blitzState.test.ts` passed (26 tests), focused ESLint on touched UI/blitz
   files passed, `npm run typecheck` passed, and `npm run build` passed with the
   existing sourcemap/chunk-size warnings.
+
+## Recent (2026-04-28 evening pass 13)
+
+- Same-opponent lockout contract: backend `SimEndpoints` now emits directed
+  `BlitzPairLockout[]` on `BlitzPlanResponse`, registered in the TypeScript
+  generator class list and represented in `src/lib/apitypes.d.ts`. Active wars
+  are lockouts regardless of visible existing-war mode; ended wars are lockouts
+  only inside `WarSlotRules.sameOpponentLockoutTurns()` (12 turns). The sim
+  participation index now reads the same public rule constant.
+- Frontend legality now consumes `pairLockouts` in `computeLocalLegalEdges`
+  instead of deriving active/recent pair conflicts from `existingWars`. The hook
+  filters dismissed war ids before passing pair lockouts into the local graph,
+  and manual-declare messages distinguish active same-pair wars from recent
+  12-turn lockouts using `rules.sameOpponentLockoutTurns`.
+- Verification: focused frontend `blitzLegality.test.ts` +
+  `blitzState.test.ts` passed (25 tests), focused ESLint on touched blitz/API
+  type files passed, `npm run typecheck` passed, and backend
+  `./gradlew.bat test --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest"`
+  passed in `H:\Github\locutus3`.
 
 ## Recent (2026-04-28 evening pass 11)
 
@@ -645,6 +666,10 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzLegality.test.ts + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 13, 25 pass)
+- `npx eslint src/pages/war/blitz/blitzLegality.ts src/pages/war/blitz/blitzLegality.test.ts src/pages/war/blitz/useBlitzDerivedData.ts src/pages/war/blitz/index.tsx src/pages/war/blitz/blitzApi.ts src/pages/war/blitz/blitzState.test.ts src/lib/apitypes.d.ts --max-warnings 0 --quiet` (2026-04-28 evening pass 13, exit 0)
+- `npm run typecheck` (2026-04-28 evening pass 13, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat test --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest"` (2026-04-28 evening pass 13, BUILD SUCCESSFUL)
 - `runTests: src/components/ui/dropdown-action-button.test.tsx + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 12, 26 pass)
 - `npx eslint src/components/ui/dropdown-action-button.tsx src/components/ui/dropdown-action-button.test.tsx src/lib/searchParams.ts src/pages/war/blitz/BlitzControlBands.tsx src/pages/war/blitz/blitzState.ts src/pages/war/blitz/blitzState.test.ts src/pages/war/blitz/index.tsx --max-warnings 0` (2026-04-28 evening pass 12, exit 0)
 - `npm run typecheck` (2026-04-28 evening pass 12, exit 0)

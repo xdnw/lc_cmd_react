@@ -21,6 +21,7 @@ const MOCK_BLITZ_MILITARY_RULES: BlitzMilitaryRules = {
   warRangeMax: 2.5,
   defensiveSlotCap: 3,
   baseOffensiveSlotCap: 5,
+  sameOpponentLockoutTurns: 12,
   researchMaxLevel: 20,
   bitsPerResearchSlot: 5,
   mmrUnitOrdinals: [0, 1, 2, 3],
@@ -185,6 +186,7 @@ function createResponse(): BlitzPlanResponse {
       },
     ],
     existingWars: [],
+    pairLockouts: [],
     outsiderNations: [],
     legalEdges: [],
     assignments: [

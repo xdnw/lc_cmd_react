@@ -56,6 +56,7 @@ export type BlitzPlanResponse = Omit<ApiTypes.BlitzPlanResponse, "objective" | "
 export type BlitzPlannedWar = ApiTypes.BlitzPlannedWar;
 export type BlitzNationRow = ApiTypes.BlitzNationRow;
 export type BlitzExistingWar = ApiTypes.BlitzExistingWar;
+export type BlitzPairLockout = ApiTypes.BlitzPairLockout;
 export type BlitzLegalEdge = ApiTypes.BlitzLegalEdge;
 export type BlitzAssignedWar = ApiTypes.BlitzAssignedWar;
 export type BlitzWarning = ApiTypes.BlitzWarning;

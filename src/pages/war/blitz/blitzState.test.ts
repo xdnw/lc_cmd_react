@@ -674,7 +674,7 @@ describe("buildBlitzSheetTsv", () => {
   it("emits defender-row output with sorted defenders and attacker cells", () => {
     const response = createResponse();
 
-    const tsv = buildBlitzSheetTsv(response);
+    const tsv = buildBlitzSheetTsv(response, { includeWarType: true });
     const rows = tsv.split("\n");
 
     expect(rows[0]).toBe("alliance\tnation\tcities\tinfra\tsoldiers\ttanks\tplanes\tships\tscore\tbeige\tinactive\tlogin_chance\tweekly_activity\tatt1\tatt2\tatt3");
@@ -683,6 +683,29 @@ describe("buildBlitzSheetTsv", () => {
     expect(rows[1]).toContain("Alpha");
     expect(rows[1]).toContain("|type:Att");
     expect(rows[2]).toContain("Target Two");
+  });
+
+  it("omits war types by default", () => {
+    const response = createResponse();
+
+    const tsv = buildBlitzSheetTsv(response);
+
+    expect(tsv).not.toContain("|type:");
+  });
+
+  it("filters assignments by attacker alliance before rendering defender rows", () => {
+    const response = createResponse();
+    const bravo = response.nations.find((row) => row.nationId === 102)!;
+    bravo.allianceId = 4;
+    bravo.allianceName = "A2";
+
+    const rows = buildBlitzSheetTsv(response, { attackerAllianceIds: [4] }).split("\n");
+
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toContain("Target One");
+    expect(rows[1]).toContain("Bravo");
+    expect(rows[1]).not.toContain("Alpha");
+    expect(rows.join("\n")).not.toContain("Target Two");
   });
 
   it("escapes formulas, preserves empty attacker cells, and caps each defender at three attackers", () => {

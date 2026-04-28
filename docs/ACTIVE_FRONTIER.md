@@ -148,12 +148,30 @@ Use note: stop using this file as a changelog/history dump.
   matching manual drafts and current planner-assignment draft facts without
   touching existing wars.
 - Warnings/diagnostics render only when non-empty. `Copy TSV` renders only when
-  assigned wars exist.
+  assigned wars exist and now opens a modal rather than copying immediately.
+  The modal defaults all attacker alliances to selected, filters assignments by
+  attacker alliance before TSV rendering, previews the exact copied text, and
+  keeps war type opt-in. Initial attacks are surfaced as unavailable because
+  the current assignment DTO has no initial-attack field.
 - Removed redundant titles, obsolete prototype/war-finder links, idle lookup
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control. The obsolete reducer action that converted
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
+
+## Recent (2026-04-28 evening pass 7)
+
+- Copy TSV pass: replaced the direct clipboard action with
+  `BlitzCopyTsvDialog`, following the existing dialog/preview/copy pattern.
+  `buildBlitzSheetTsv` now accepts export options, filters assignments by
+  attacker alliance before defender rows are rendered, and omits war-type
+  suffixes unless explicitly requested. The modal defaults to all attacker
+  alliances, exposes All/None controls, previews the TSV, and disables the
+  initial-attacks option with the backend data gap visible instead of adding a
+  fake column.
+- Verification: targeted `blitzState.test.ts` passed (21 tests), focused
+  ESLint on the touched blitz files was clean, `npm run typecheck` passed, and
+  `npm run build` passed with the existing chunk-size/sourcemap warnings.
 
 ## Recent (2026-04-28 evening pass 6)
 
@@ -188,13 +206,10 @@ Use note: stop using this file as a changelog/history dump.
   the dev smoke (~184-186ms). Profile the row-detail toggle path in production
   or React DevTools, then reduce the remaining virtual-row/detail render cost.
   Also capture trace-frame stepping numbers from a planner run with trace enabled.
-- Copy TSV next pass: replace direct clipboard copy with a modal that filters by
-  attacker alliance and exposes war-type / initial-attack inclusion options;
-  surface any backend data gap for initial attacks instead of inventing fields.
 - Backend-required gaps remain out of frontend-only scope: objective chooser
-  options beyond damage, defender autonomous counter-declarations, and
-  non-participant slot-only existing wars need real backend contracts before
-  exposing new controls.
+  options beyond damage, initial attacks in copied TSV, defender autonomous
+  counter-declarations, and non-participant slot-only existing wars need real
+  backend contracts before exposing working controls.
 
 ## Recent (2026-04-28 evening pass 5)
 

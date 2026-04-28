@@ -105,9 +105,14 @@ Required: No
 - [x] `Add or Simulate declarations` should have a short quote beneath the label e.g. (consider what works best)
 > Check the nations on both sides you want to assign a war to and use the `declare` OR use `Run planner` to auto assign all wars.
 - [x] Reduce table font size and row/chip padding and row height so more rows can be visible at a time
-- [ ] Copy TSV should open a modal that e.g.
+- [x] Copy TSV should open a modal that e.g.
 - Lets you select the attacker alliances you want to include (default to ALL)
 - Lets you specify if war type and initial attacks are included (default to not include those)
+  Done frontend-side: `Copy TSV` now opens a modal with attacker-alliance
+  filters defaulting to all included alliances, a read-only TSV preview, and an
+  opt-in `War type` toggle. `Initial attacks` is displayed as unavailable
+  because the current `BlitzAssignedWar` DTO only carries declarer, target, war
+  type, and source ordinals; the frontend does not invent that column.
 
 ## 0. Working Principles (non-negotiable)
 
@@ -589,6 +594,9 @@ user explicitly rejected.
 - [ ] War-goal chooser renders only when at least two
   `TeamScoreObjective` impls exist, and all rendered options have real
   solver coverage.
+- [ ] Initial attacks can be included in copied TSV only after the backend
+  response carries initial-attack data per assignment; the current frontend
+  modal surfaces the missing field instead of generating placeholders.
 - [ ] Defender post-blitz declarations appear in the trace under
   Attackers Only when configured, sourced from a real autonomous actor,
   not from manual edges.

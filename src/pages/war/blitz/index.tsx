@@ -26,7 +26,6 @@ import {
 import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
-  buildBlitzSheetTsv,
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
   getActiveBlitzResponse,
@@ -57,6 +56,7 @@ import {
   passthroughEffectiveNation,
 } from "./BlitzNationTable";
 import { BlitzResultTables } from "./BlitzResultTables";
+import { BlitzCopyTsvDialog } from "./BlitzCopyTsvDialog";
 
 const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const WAR_POLICY_OPTIONS = COMMANDS.options.WarPolicy?.options ?? WAR_POLICY_LABELS;
@@ -174,6 +174,7 @@ export default function BlitzPlannerPage() {
   const [requestStatus, setRequestStatus] = useState<"idle" | "loading-tables" | "running">("idle");
   const [requestError, setRequestError] = useState<string | null>(null);
   const [traceFrameIndex, setTraceFrameIndex] = useState(0);
+  const [copyTsvOpen, setCopyTsvOpen] = useState(false);
   const [selectorDrafts, setSelectorDrafts] = useState<{ attackers: string; defenders: string }>(() => ({
     attackers: state.attackers,
     defenders: state.defenders,
@@ -541,7 +542,6 @@ export default function BlitzPlannerPage() {
     legalDefensiveByTarget: localLegalEdges.legalDefensiveByTarget,
   }, hasTables);
   const tsvResponse = useMemo(() => activeResponse ? { ...activeResponse, assignments } : null, [activeResponse, assignments]);
-  const tsvText = useMemo(() => buildBlitzSheetTsv(tsvResponse), [tsvResponse]);
   const selectedAttackers = useMemo(() => selectedSideIds(selectedNationIds, attackerRows), [attackerRows, selectedNationIds]);
   const selectedDefenders = useMemo(() => selectedSideIds(selectedNationIds, defenderRows), [defenderRows, selectedNationIds]);
   const attackerNationIds = useMemo(() => attackerRows.map((row) => row.nationId), [attackerRows]);
@@ -639,6 +639,13 @@ export default function BlitzPlannerPage() {
   }, [addManualWars, editLockedByTrace, effectiveNationById, localLegalEdges, lookupByNationId, nationRows, rules, selectedAttackers, selectedDefenders, showDialog, warFacts]);
   const declareOffensive = useCallback(() => declareSelectedManualWars("offensive"), [declareSelectedManualWars]);
   const declareDefensive = useCallback(() => declareSelectedManualWars("defensive"), [declareSelectedManualWars]);
+  const openCopyTsvDialog = useCallback(() => setCopyTsvOpen(true), []);
+
+  useEffect(() => {
+    if (assignments.length === 0) {
+      setCopyTsvOpen(false);
+    }
+  }, [assignments.length]);
 
   return (
     <BlitzRulesContext.Provider value={rules}>
@@ -699,7 +706,6 @@ export default function BlitzPlannerPage() {
               defenderIncomingWarCount={draftWarCounts.defenderIncoming}
               running={requestStatus !== "idle"}
               showCopyTsv={assignments.length > 0}
-              tsvText={tsvText}
               onDeclareOffensive={declareOffensive}
               onDeclareDefensive={declareDefensive}
               onClearAttackerOffWars={clearAttackerOffWars}
@@ -707,6 +713,7 @@ export default function BlitzPlannerPage() {
               onClearDefenderOffWars={clearDefenderOffWars}
               onClearDefenderDefWars={clearDefenderDefWars}
               onRunPlanner={runPlanner}
+              onOpenCopyTsv={openCopyTsvDialog}
             />
           </div>
         </section>
@@ -748,6 +755,7 @@ export default function BlitzPlannerPage() {
           diagnostics={activeResponse?.diagnostics ?? []}
         />
       ) : null}
+      <BlitzCopyTsvDialog open={copyTsvOpen} response={tsvResponse} onOpenChange={setCopyTsvOpen} />
     </div>
     </BlitzRulesContext.Provider>
   );

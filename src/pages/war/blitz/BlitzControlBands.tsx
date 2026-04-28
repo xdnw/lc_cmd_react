@@ -1,9 +1,9 @@
 import React, { useCallback, useState } from "react";
+import { Copy } from "lucide-react";
 
 import ArgInput from "@/components/cmd/ArgInput";
 import { Button } from "@/components/ui/button";
 import { CompactSegmentedControl } from "@/components/ui/compact-segmented-control";
-import CopyToClipboard from "@/components/ui/copytoclipboard";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -242,7 +242,6 @@ export type BlitzExecuteBandProps = {
   defenderIncomingWarCount: number;
   running: boolean;
   showCopyTsv: boolean;
-  tsvText: string;
   onDeclareOffensive: () => void;
   onDeclareDefensive: () => void;
   onClearAttackerOffWars: () => void;
@@ -250,6 +249,7 @@ export type BlitzExecuteBandProps = {
   onClearDefenderOffWars: () => void;
   onClearDefenderDefWars: () => void;
   onRunPlanner: () => void;
+  onOpenCopyTsv: () => void;
 };
 
 function clearWarButtonLabel(count: number, side: "attacker" | "defender", direction: "off" | "def"): string {
@@ -285,7 +285,12 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
         <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>{clearWarButtonLabel(props.defenderOutgoingWarCount, "defender", "off")}</Button>
         <Button size="sm" variant="outline" onClick={props.onClearDefenderDefWars} disabled={props.editLocked || props.defenderIncomingWarCount === 0}>{clearWarButtonLabel(props.defenderIncomingWarCount, "defender", "def")}</Button>
         <Button size="sm" onClick={props.onRunPlanner} disabled={props.running}>{props.running ? "Running..." : "Run planner"}</Button>
-        {props.showCopyTsv ? <CopyToClipboard text="Copy TSV" copy={props.tsvText} /> : null}
+        {props.showCopyTsv ? (
+          <Button size="sm" variant="outline" onClick={props.onOpenCopyTsv}>
+            <Copy className="h-3.5 w-3.5 shrink-0" />
+            Copy TSV
+          </Button>
+        ) : null}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
         <span className="border-l-4 border-l-red-500 pl-1">off war</span>

@@ -141,6 +141,11 @@ export const BLITZ_SHEET_HEADER = [
   "att3",
 ] as const;
 
+export type BlitzSheetTsvOptions = {
+  attackerAllianceIds?: readonly number[];
+  includeWarType?: boolean;
+};
+
 function nextManualWarId(): string {
   manualWarCounter += 1;
   return `manual-war-${manualWarCounter}`;
@@ -694,25 +699,32 @@ function hyperlinkFormula(url: string, label: string): string {
 // formatDecimal / formatInactiveMinutes / formatActivityBp now come from
 // @/lib/utils so the duplicates in this file have been removed.
 
-function renderAssignmentCell(assignment: BlitzAssignedWar, nationById: Map<number, BlitzNationRow>): string {
+function renderAssignmentCell(assignment: BlitzAssignedWar, nationById: Map<number, BlitzNationRow>, options: BlitzSheetTsvOptions): string {
   const declarer = nationById.get(assignment.declarerNationId);
   const label = declarer?.nationName || `Nation ${assignment.declarerNationId}`;
   const base = hyperlinkFormula(nationUrl(assignment.declarerNationId), label);
-  const warTypeSuffix = assignment.warTypeOrdinal === 1
-    ? ""
-    : `|type:${labelFromOrdinal(WAR_TYPE_LABELS, assignment.warTypeOrdinal, `Type ${assignment.warTypeOrdinal}`)}`;
+  const warTypeSuffix = options.includeWarType
+    ? `|type:${labelFromOrdinal(WAR_TYPE_LABELS, assignment.warTypeOrdinal, `Type ${assignment.warTypeOrdinal}`)}`
+    : "";
   return `${base}${warTypeSuffix}`;
 }
 
-export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
+export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, options: BlitzSheetTsvOptions = {}): string {
   if (!response || response.assignments.length === 0) {
     return BLITZ_SHEET_HEADER.join("\t");
   }
 
   const nationById = new Map(response.nations.map((row) => [row.nationId, row]));
   const assignmentsByDefender = new Map<number, BlitzAssignedWar[]>();
+  const includedAttackerAllianceIds = options.attackerAllianceIds
+    ? new Set(options.attackerAllianceIds)
+    : null;
 
   response.assignments.forEach((assignment) => {
+    if (includedAttackerAllianceIds && !includedAttackerAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)) {
+      return;
+    }
+
     const bucket = assignmentsByDefender.get(assignment.targetNationId) ?? [];
     bucket.push(assignment);
     assignmentsByDefender.set(assignment.targetNationId, bucket);
@@ -729,7 +741,7 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null): string {
     const assignmentCells = [...(assignmentsByDefender.get(defender.nationId) ?? [])]
       .sort((left, right) => compareAssignments(left, right, nationById))
       .slice(0, 3)
-      .map((assignment) => renderAssignmentCell(assignment, nationById));
+      .map((assignment) => renderAssignmentCell(assignment, nationById, options));
 
     while (assignmentCells.length < 3) {
       assignmentCells.push("");

@@ -52,10 +52,18 @@ User noted issues (these are where you have violated instructions):
   hasActivePairConflict, sideModeOrdinal, rules) are all unchanged. Editing
   one nation now only invalidates the O(N) pairs touching that nation
   instead of the full O(N²) attacker×defender grid. Pure-function semantics
-  preserved (no cache yields the same result as a hit). Remaining cost:
-  `createNationTableData` still rebuilds the row array on every
-  effective-map ref change, and live browser profiling of the residual lag
-  is still pending. (User note: Not fixed. Unchecked. Better but still slow.)
+  preserved (no cache yields the same result as a hit). The row-tuple
+  cache landed too: `buildNationTableData` (in `BlitzNationTable.tsx`)
+  now keeps a per-section `NationRowCache` and reuses the same row tuple
+  by reference when (nation, edit, effective view, trace, fighting/legal
+  opponent id arrays, draft slot counts, rules, label map) are all
+  unchanged. `legalOpponentIdsByNationId` is also held in a page-level
+  ref-stable cache so a one-nation edit doesn't replace every row's
+  `legalIds` array with a fresh reference and defeat the row tuple
+  cache. Net effect: editing one override now only rebuilds that one
+  row tuple, not all ~200. Live browser profiling of the residual
+  (warFacts-rebuild, expanded-row detail render) is still pending.
+  (User note: Not fixed. Unchecked. Better but still slow.)
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`,
@@ -70,14 +78,27 @@ User noted issues (these are where you have violated instructions):
   the bulk band owns its own draft state and emits a single
   `BulkOverrideValues` payload, replacing nine parent-held draft
   `useState` hooks); the Stage 1 selectors form lives in
-  `src/pages/war/blitz/BlitzStage1Form.tsx`; the nation table lives in
-  `src/pages/war/blitz/BlitzNationTable.tsx`; the warnings disclosure
-  lives in `src/pages/war/blitz/BlitzWarningDisclosure.tsx`. `index.tsx`
-  is down from 1813 → 1059 → 801 lines (page composition + reducer
-  wiring + manual-declare orchestration only). Further decomposition pass
-  pending: `BlitzNationTable.tsx` (784 lines) — column definitions, row
-  details, war-fact builders are co-located but each is independently
-  extractable. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
+  `src/pages/war/blitz/BlitzStage1Form.tsx`; the nation table column
+  defs and cell renderers live in
+  `src/pages/war/blitz/BlitzNationColumns.tsx` (172); the read-only
+  expander lives in `src/pages/war/blitz/BlitzNationRowDetails.tsx`
+  (227); the militarization/unit-percent style helpers live in
+  `src/pages/war/blitz/blitzNationStyles.ts` (34); the rules React
+  context lives in `src/pages/war/blitz/BlitzRulesContext.tsx` (9);
+  war-fact builders (`buildDirectedWarFacts`,
+  `buildTraceDirectedWarFacts`) live in
+  `src/pages/war/blitz/blitzWarFacts.ts` (77); the shared
+  `BlitzWarning` formatter (`formatBlitzWarning`) lives in
+  `src/pages/war/blitz/blitzWarningFormat.ts` so
+  `BlitzWarningDisclosure.tsx` no longer reads `warning.detail`. The
+  warnings disclosure component itself stays in
+  `src/pages/war/blitz/BlitzWarningDisclosure.tsx`. `index.tsx` is
+  down from 1813 → 1059 → 801 lines (page composition + reducer
+  wiring + manual-declare orchestration only). `BlitzNationTable.tsx`
+  is down from 784 → 402 lines and now contains only
+  `NationTableSection`, `buildNationTableData`, and small pure helpers
+  (effective color, slot accounting). Each module is testable in
+  isolation. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
 - [ ] Warning and edge explosion. The frontend already migrated off
   `BlitzPlanResponse.legalEdges`. The backend now also stops fanning per-edge
   `BlitzValidator` rejections and `ACTIVE_PAIR_CONFLICT` markers into the
@@ -87,10 +108,17 @@ User noted issues (these are where you have violated instructions):
   diagnostics, fixed-edge violations). Regression guard:
   `SimEndpointsContractTest` now asserts that an impossible UPDECLARE edge
   marks the edge as illegal but does NOT appear in `response.warnings()`.
+  Frontend now reconstructs human-readable warning text from
+  `code + nation ids + warId` via
+  `src/pages/war/blitz/blitzWarningFormat.ts`
+  (`formatBlitzWarning`); `BlitzWarningDisclosure.tsx` no longer reads
+  `warning.detail`, so dropping the field server-side is safe.
   Remaining followups (lower priority): drop `legalEdges` from the DTO +
   `apitypes.d.ts` + `BlitzPlanResponse.java` since the frontend no longer
-  reads it; drop `BlitzWarning.detail` when the payload is reconstructable
-  from `code + attackerNationId + defenderNationId + warId`. (User note: Not fixed. You do not take meaningfull steps to avoid blitz warning detail construction)
+  reads it; drop `BlitzWarning.detail` server-side now that the frontend
+  formatter handles every defined `BlitzWarningCode`. (User note: Not
+  fixed. You do not take meaningfull steps to avoid blitz warning detail
+  construction)
 - [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
 - [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
 Specifies how enums will be mapped. Supported values are:

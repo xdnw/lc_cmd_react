@@ -562,6 +562,12 @@ export default function BlitzPlannerPage() {
       cache: localLegalEdgesCacheRef.current,
     });
   }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, rules, state.sideModeOrdinal, warFacts]);
+  // Per-nation opponent-id arrays. Held by ref so unchanged buckets keep
+  // their array identity across renders even when `localLegalEdges`
+  // recomputes — the row-tuple cache in BlitzNationTable depends on this
+  // referential stability to avoid rebuilding every row whenever any one
+  // nation's overrides change.
+  const legalOpponentIdsCacheRef = useRef<Map<number, number[]>>(new Map());
   const legalOpponentIdsByNationId = useMemo(() => {
     const merged = new Map<number, Set<number>>();
     localLegalEdges.legalOffensiveByDeclarer.forEach((targets, declarerId) => {
@@ -574,7 +580,19 @@ export default function BlitzPlannerPage() {
       declarers.forEach((declarerId) => bucket.add(declarerId));
       merged.set(targetId, bucket);
     });
-    return new Map(Array.from(merged.entries()).map(([nationId, opponents]) => [nationId, Array.from(opponents).sort((left, right) => left - right)] as const));
+    const cache = legalOpponentIdsCacheRef.current;
+    const next = new Map<number, number[]>();
+    merged.forEach((opponents, nationId) => {
+      const sorted = Array.from(opponents).sort((left, right) => left - right);
+      const cached = cache.get(nationId);
+      if (cached && cached.length === sorted.length && cached.every((value, index) => value === sorted[index])) {
+        next.set(nationId, cached);
+      } else {
+        next.set(nationId, sorted);
+      }
+    });
+    legalOpponentIdsCacheRef.current = next;
+    return next;
   }, [localLegalEdges.legalDefensiveByTarget, localLegalEdges.legalOffensiveByDeclarer]);
   // useBlitzRowHover applies hover styling imperatively against the section
   // refs, so the React tree is not re-rendered on pointer enter/leave. The

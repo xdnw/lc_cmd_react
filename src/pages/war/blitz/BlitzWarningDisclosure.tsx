@@ -3,6 +3,7 @@ import {
   type PlannerDiagnostic,
 } from "./blitzApi";
 import { formatNationLabel, type BlitzNationLabel } from "./blitzLegality";
+import { formatBlitzWarning } from "./blitzWarningFormat";
 
 export function WarningDisclosure({
   warnings,
@@ -26,7 +27,7 @@ export function WarningDisclosure({
             {warnings.map((warning, index) => (
               <div key={`${warning.code}-${index}`} className="rounded-md border border-amber-300/25 bg-amber-50/70 px-4 py-3 text-sm text-stone-800">
                 <div className="font-semibold text-stone-900">{warning.code}</div>
-                <div className="mt-1 text-stone-700">{warning.detail}</div>
+                <div className="mt-1 text-stone-700">{formatBlitzWarning(warning, lookupByNationId)}</div>
                 <div className="mt-2 flex flex-wrap gap-2 text-xs text-stone-600">
                   {warning.attackerNationId > 0 ? <span>Attacker: {formatNationLabel(warning.attackerNationId, lookupByNationId)}</span> : null}
                   {warning.defenderNationId > 0 ? <span>Defender: {formatNationLabel(warning.defenderNationId, lookupByNationId)}</span> : null}

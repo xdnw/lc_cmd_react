@@ -59,6 +59,7 @@ export type BlitzExistingWar = ApiTypes.BlitzExistingWar;
 export type BlitzLegalEdge = ApiTypes.BlitzLegalEdge;
 export type BlitzAssignedWar = ApiTypes.BlitzAssignedWar;
 export type BlitzWarning = ApiTypes.BlitzWarning;
+export type BlitzWarningCode = ApiTypes.BlitzWarningCode;
 export type PlannerDiagnostic = ApiTypes.PlannerDiagnostic;
 export type BlitzObjectiveSummary = ApiTypes.BlitzObjectiveSummary;
 export type BlitzNationReplayState = ApiTypes.BlitzNationReplayState;

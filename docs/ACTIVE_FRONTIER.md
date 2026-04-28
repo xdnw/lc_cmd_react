@@ -140,6 +140,40 @@ Use note: stop using this file as a changelog/history dump.
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control.
 
+## Recent (2026-04-28 evening pass 3)
+
+- `BlitzNationTable.tsx` decomposed into focused modules. `index.tsx` /
+  `BlitzNationTable.tsx` no longer carry the column defs, expander markup,
+  shared style helpers, war-fact builders, or rules context:
+  `BlitzNationColumns.tsx` (172) owns `NATION_COLUMNS` plus the cell
+  renderers; `BlitzNationRowDetails.tsx` (227) owns
+  `NationReadOnlyDetails`; `blitzNationStyles.ts` (34) owns
+  `unitPercentStyle` / `buildMilitarizationProgressStyle`;
+  `blitzWarFacts.ts` (77) owns `buildDirectedWarFacts` /
+  `buildTraceDirectedWarFacts`; `BlitzRulesContext.tsx` (9) owns the rules
+  React context. `BlitzNationTable.tsx` is now 402 lines and re-exports
+  the rules context plus war-fact builders so existing import sites
+  (`index.tsx`, tests) keep working without churn.
+- Per-row tuple cache: `buildNationTableData` (in `BlitzNationTable.tsx`)
+  now takes a `NationRowCache` and reuses the same row tuple by reference
+  when (nation, edit, effective view, trace, fightingIds, legalIds, draft
+  slot counts, rules, label map) are all referentially unchanged. Each
+  `NationTableSection` owns one `rowCacheRef`. Editing one override only
+  rebuilds that one tuple — the other ~199 keep stable identity, which
+  lets the virtualized renderer skip them.
+- Stable `legalOpponentIdsByNationId`: a `legalOpponentIdsCacheRef` in
+  `index.tsx` reuses the previous `number[]` for a nation when the sorted
+  opponent ids didn't change. Without this, a single-nation override edit
+  would recompute every row's `legalIds` array with a fresh ref and
+  defeat the per-row tuple cache above.
+- `BlitzWarning.detail` is no longer required for human-readable text.
+  `blitzWarningFormat.ts` (`formatBlitzWarning`) reconstructs the message
+  per `BlitzWarningCode` from `attackerNationId + defenderNationId +
+  warId + nation labels`. `BlitzWarningDisclosure.tsx` calls the formatter
+  instead of reading `warning.detail`. The backend `detail` field is now
+  only used as a last-resort fallback for codes the frontend doesn't yet
+  recognize, so dropping it server-side is straightforward.
+
 ## Recent (2026-04-28 evening pass 2)
 
 - Incremental local legality cache: `blitzLegality.ts` exports

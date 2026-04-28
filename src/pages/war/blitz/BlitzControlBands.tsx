@@ -198,7 +198,7 @@ export type BlitzPlanRunSettingsBandProps = {
 export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
   return (
     <div className="border-l-2 border-l-violet-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Plan run settings</div>
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Simulation settings</div>
       <div className="grid gap-2 md:grid-cols-3">
         <FieldShell label="Side Mode">
           <CompactSegmentedControl ariaLabel="Blitz side mode" value={String(props.sideModeOrdinal)} options={SIDE_MODE_CONTROL_OPTIONS} onChange={props.onSideModeChange} />
@@ -251,7 +251,7 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
   }, [props]);
   return (
     <div className="border-l-2 border-l-emerald-500 bg-muted/10 px-2 py-1.5">
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Execute declarations</div>
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Add or Simulate declarations</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

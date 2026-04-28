@@ -596,7 +596,7 @@ user explicitly rejected.
   solver coverage.
 - [ ] Initial attacks can be included in copied TSV only after the backend
   response carries initial-attack data per assignment; the current frontend
-  modal surfaces the missing field instead of generating placeholders.
+  modal surfaces the missing field instead of generating placeholders. (user note: editing the backend is within scope.)
 - [ ] Defender post-blitz declarations appear in the trace under
   Attackers Only when configured, sourced from a real autonomous actor,
   not from manual edges.

@@ -1,6 +1,6 @@
 /* tslint:disable */
 /* eslint-disable */
-// Generated using typescript-generator version 3.2.1263 on 2026-04-28 18:52:08.
+// Generated using typescript-generator version 3.2.1263 on 2026-04-28 20:48:36.
 
 export interface WebError {
     error: string;
@@ -582,7 +582,7 @@ export interface BlitzWarReplayState {
 }
 
 export interface BlitzWarning {
-    code: BlitzWarningCode;
+    codeOrdinal: number;
     attackerNationId: number;
     defenderNationId: number;
     warId: number;
@@ -992,9 +992,9 @@ export interface WebTaxBracket {
 }
 
 export interface PlannerDiagnostic {
-    code: Code;
-    severity: Severity;
-    nationRole: NationRole;
+    codeOrdinal: number;
+    severityOrdinal: number;
+    nationRoleOrdinal: number;
     nationId: number;
 }
 
@@ -1128,12 +1128,6 @@ export type AutoNickOption = "FALSE" | "LEADER" | "NATION" | "DISCORD" | "NICKNA
 export type AutoRoleOption = "FALSE" | "ALL" | "ALLIES";
 
 export type Rank = "LEADER" | "HEIR" | "OFFICER" | "MEMBER" | "APPLICANT" | "REMOVE" | "BAN" | "UNBAN" | "INVITE" | "UNINVITE";
-
-export type Code = "RESET_HOUR_FALLBACK";
-
-export type Severity = "WARNING";
-
-export type NationRole = "ATTACKER" | "DEFENDER";
 
 export type RankingValueKind = "PRIMARY" | "AMOUNT" | "PRICE_PER_UNIT";
 

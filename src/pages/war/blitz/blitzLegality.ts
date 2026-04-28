@@ -48,6 +48,28 @@ export type LocalLegalEdges = {
   blockReasonsByKey: Map<string, LegalEdgeBlockReason[]>;
 };
 
+// Per-directed-pair cache reused across calls so unchanged pairs skip the
+// `evaluatePairLegality` allocation. Hand a stable cache object in via
+// `computeLocalLegalEdges({ cache })`; the function mutates entries in
+// place. For a 200×200 population, editing one nation only invalidates the
+// O(N) pairs that touch it; the remaining O(N²) pairs reuse cached reasons.
+type LegalEdgeCacheEntry = {
+  declarerView: BlitzEffectiveNationMathView;
+  targetView: BlitzEffectiveNationMathView;
+  declarerSlotsRemaining: number;
+  targetSlotsRemaining: number;
+  hasActivePairConflict: boolean;
+  sideModeOrdinal: number;
+  rules: BlitzMilitaryRules;
+  reasons: LegalEdgeBlockReason[];
+};
+export type LocalLegalEdgesCache = {
+  entries: Map<string, LegalEdgeCacheEntry>;
+};
+export function createLocalLegalEdgesCache(): LocalLegalEdgesCache {
+  return { entries: new Map() };
+}
+
 export type BlitzNationLabel = Pick<BlitzNationRow, "nationName" | "allianceId" | "allianceName">;
 
 const SIDE_MODE_ATTACKERS_ONLY = 0;
@@ -137,10 +159,13 @@ export function computeLocalLegalEdges(options: {
   rules: BlitzMilitaryRules;
   sideModeOrdinal: number;
   passthroughEffective: (row: BlitzNationRow) => BlitzEffectiveNationMathView;
+  cache?: LocalLegalEdgesCache;
 }): LocalLegalEdges {
   const legalOffensiveByDeclarer = new Map<number, Set<number>>();
   const legalDefensiveByTarget = new Map<number, Set<number>>();
   const blockReasonsByKey = new Map<string, LegalEdgeBlockReason[]>();
+  const cacheEntries = options.cache?.entries;
+  const seenKeys = cacheEntries ? new Set<string>() : null;
 
   const effectiveFor = (row: BlitzNationRow): BlitzEffectiveNationMathView =>
     options.effectiveNationById.get(row.nationId) ?? options.passthroughEffective(row);
@@ -180,18 +205,47 @@ export function computeLocalLegalEdges(options: {
     const targetEffective = effectiveFor(target);
     const declarerSlots = slotsRemaining(declarer);
     const targetSlots = slotsRemaining(target);
-    const reasons = evaluatePairLegality({
-      declarer,
-      target,
-      declarerEffective,
-      targetEffective,
-      declarerOnAttackerSide,
-      rules: options.rules,
-      sideModeOrdinal: options.sideModeOrdinal,
-      declarerSlotsRemaining: declarerSlots.offensive,
-      targetSlotsRemaining: targetSlots.defensive,
-      hasActivePairConflict: activePairKeys.has(key),
-    });
+    const hasActivePairConflict = activePairKeys.has(key);
+
+    let reasons: LegalEdgeBlockReason[] | undefined;
+    const cached = cacheEntries?.get(key);
+    if (
+      cached
+      && cached.declarerView === declarerEffective
+      && cached.targetView === targetEffective
+      && cached.declarerSlotsRemaining === declarerSlots.offensive
+      && cached.targetSlotsRemaining === targetSlots.defensive
+      && cached.hasActivePairConflict === hasActivePairConflict
+      && cached.sideModeOrdinal === options.sideModeOrdinal
+      && cached.rules === options.rules
+    ) {
+      reasons = cached.reasons;
+    } else {
+      reasons = evaluatePairLegality({
+        declarer,
+        target,
+        declarerEffective,
+        targetEffective,
+        declarerOnAttackerSide,
+        rules: options.rules,
+        sideModeOrdinal: options.sideModeOrdinal,
+        declarerSlotsRemaining: declarerSlots.offensive,
+        targetSlotsRemaining: targetSlots.defensive,
+        hasActivePairConflict,
+      });
+      cacheEntries?.set(key, {
+        declarerView: declarerEffective,
+        targetView: targetEffective,
+        declarerSlotsRemaining: declarerSlots.offensive,
+        targetSlotsRemaining: targetSlots.defensive,
+        hasActivePairConflict,
+        sideModeOrdinal: options.sideModeOrdinal,
+        rules: options.rules,
+        reasons,
+      });
+    }
+    seenKeys?.add(key);
+
     if (reasons.length === 0) {
       recordLegal(legalOffensiveByDeclarer, declarer.nationId, target.nationId);
       recordLegal(legalDefensiveByTarget, target.nationId, declarer.nationId);
@@ -205,6 +259,13 @@ export function computeLocalLegalEdges(options: {
       evaluate(defender, attacker, false);
     });
   });
+
+  // Drop cache entries for pairs that no longer exist (population changes).
+  if (cacheEntries && seenKeys) {
+    for (const key of Array.from(cacheEntries.keys())) {
+      if (!seenKeys.has(key)) cacheEntries.delete(key);
+    }
+  }
 
   return { legalOffensiveByDeclarer, legalDefensiveByTarget, blockReasonsByKey };
 }

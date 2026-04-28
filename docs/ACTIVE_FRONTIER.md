@@ -140,7 +140,37 @@ Use note: stop using this file as a changelog/history dump.
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control.
 
-## Recent (2026-04-28 evening)
+## Recent (2026-04-28 evening pass 2)
+
+- Incremental local legality cache: `blitzLegality.ts` exports
+  `LocalLegalEdgesCache` / `createLocalLegalEdgesCache()`. The hover/manual-
+  declare path in `index.tsx` keeps a `localLegalEdgesCacheRef` and feeds it
+  into `computeLocalLegalEdges`. Cache key per directed pair is
+  `(declarerView ref, targetView ref, declarerSlotsRemaining,
+  targetSlotsRemaining, hasActivePairConflict, sideModeOrdinal, rules)`.
+  Editing one nation invalidates only the O(N) pairs touching it; all other
+  pairs reuse cached `LegalEdgeBlockReason[]` arrays. The pure function
+  signature stays referentially transparent — a missing cache yields the
+  same result as a cache hit.
+- Manual-declare validation extracted into pure
+  `src/pages/war/blitz/blitzManualDeclare.ts` (`validateManualDeclarations`),
+  consuming the shared `LocalLegalEdges`, `BlitzNationLabel` map, and slot
+  accounting. Returns `{drafts, invalidMessages}` with no React/dialog deps.
+- Operator bands extracted into `src/pages/war/blitz/BlitzControlBands.tsx`
+  (`BlitzSelectRowsBand`, `BlitzBulkOverrideBand`, `BlitzPlanRunSettingsBand`,
+  `BlitzExecuteBand`, `BlitzTraceSlider`). The bulk override band owns its
+  own draft state and emits `BulkOverrideValues` to a single
+  `applyBulkOverrides` reducer-dispatcher; the parent page no longer holds
+  nine bulk draft `useState` hooks or eight per-field setters.
+- Stage 1 form extracted into `src/pages/war/blitz/BlitzStage1Form.tsx`
+  (selectors + include-existing-wars toggle + Build tables button).
+- File sizes: `index.tsx` 1059 → 801. New: `BlitzControlBands.tsx` (312),
+  `blitzManualDeclare.ts` (131), `BlitzStage1Form.tsx` (60). Pending:
+  `BlitzNationTable.tsx` (784) further decomposition (column defs, row
+  details, war-fact builders are co-located but each is independently
+  extractable).
+
+
 
 - Score recomputation: `BlitzMilitaryRules` gained `researchScoreByOrdinal`,
   `projectScore`, `unitScoreByOrdinal`, and `unitScoreCappedAt50ByOrdinal`
@@ -344,6 +374,8 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 2, decomposition + incremental legality cache, 19 pass)
+- `npx tsc --noEmit -p tsconfig.json` (2026-04-28 evening pass 2, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 score-recompute pass, 19 pass)
 - `npx tsc --noEmit -p tsconfig.json` (2026-04-28 score-recompute pass, exit 0)
 - `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-28, BUILD SUCCESSFUL after BlitzMilitaryRules gained score coefficients and BlitzNationRow lost `score`)

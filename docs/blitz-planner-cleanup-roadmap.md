@@ -43,23 +43,41 @@ User noted issues (these are where you have violated instructions):
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
   reuses cached `applyBlitzNationEdit` views when row/edit/rules refs are
   unchanged. Editing one override no longer rebuilds 200 effective views.
-  The reducer already keeps unchanged edit refs stable. Remaining cost: the
-  pair scan in `computeLocalLegalEdges` still walks attacker × defender on
-  every edit (O(N²)) and `createNationTableData` still rebuilds the row
-  array on every effective-map ref change. Live browser profiling of the
-  remaining lag is still pending. (User note: Not fixed. Unchecked. Better but still slow.)
+  The reducer already keeps unchanged edit refs stable. The pair-scan in
+  `computeLocalLegalEdges` is now also incremental: a
+  `LocalLegalEdgesCache` (`createLocalLegalEdgesCache()` in
+  `blitzLegality.ts`) is held by `index.tsx` via
+  `localLegalEdgesCacheRef` and reuses cached `LegalEdgeBlockReason[]` per
+  directed pair when (declarerView ref, targetView ref, slotsRemaining,
+  hasActivePairConflict, sideModeOrdinal, rules) are all unchanged. Editing
+  one nation now only invalidates the O(N) pairs touching that nation
+  instead of the full O(N²) attacker×defender grid. Pure-function semantics
+  preserved (no cache yields the same result as a hit). Remaining cost:
+  `createNationTableData` still rebuilds the row array on every
+  effective-map ref change, and live browser profiling of the residual lag
+  is still pending. (User note: Not fixed. Unchecked. Better but still slow.)
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
-  `evaluatePairLegality`, `formatLocalBlockReason`) lives in
-  `src/pages/war/blitz/blitzLegality.ts`; the nation table
-  (`NationTableSection`, `NationReadOnlyDetails`, `NATION_COLUMNS`,
-  war-fact builders, `BlitzRulesContext`, effective-color helper) lives in
+  `evaluatePairLegality`, `formatLocalBlockReason`,
+  `LocalLegalEdgesCache`) lives in
+  `src/pages/war/blitz/blitzLegality.ts`; manual-declare validation
+  (`validateManualDeclarations`) is a pure function in
+  `src/pages/war/blitz/blitzManualDeclare.ts`; the four operator bands
+  plus the trace slider live in
+  `src/pages/war/blitz/BlitzControlBands.tsx`
+  (`BlitzSelectRowsBand`, `BlitzBulkOverrideBand`,
+  `BlitzPlanRunSettingsBand`, `BlitzExecuteBand`, `BlitzTraceSlider` —
+  the bulk band owns its own draft state and emits a single
+  `BulkOverrideValues` payload, replacing nine parent-held draft
+  `useState` hooks); the Stage 1 selectors form lives in
+  `src/pages/war/blitz/BlitzStage1Form.tsx`; the nation table lives in
   `src/pages/war/blitz/BlitzNationTable.tsx`; the warnings disclosure
   lives in `src/pages/war/blitz/BlitzWarningDisclosure.tsx`. `index.tsx`
-  is down from 1813 → 1047 lines and is now page-composition + reducer
-  wiring + bulk-override controls. Further decomposition (bulk-override
-  band into its own module) is possible but not required to pass the
-  "no gigantic file" gate. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
+  is down from 1813 → 1059 → 801 lines (page composition + reducer
+  wiring + manual-declare orchestration only). Further decomposition pass
+  pending: `BlitzNationTable.tsx` (784 lines) — column definitions, row
+  details, war-fact builders are co-located but each is independently
+  extractable. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
 - [ ] Warning and edge explosion. The frontend already migrated off
   `BlitzPlanResponse.legalEdges`. The backend now also stops fanning per-edge
   `BlitzValidator` rejections and `ACTIVE_PAIR_CONFLICT` markers into the
@@ -95,7 +113,7 @@ Required: No
   `src/lib/placeholders.ts`, `src/lib/endpoints.ts`, `src/lib/utils.ts`,
   `src/lib/commands.ts`) or extend them in shared code, not in the blitz
   folder.
-- [ ] No frontend reimplementation of game mechanics or P&W constants
+- [ ] No frontend reimplementation of game mechanics (unless it avoids a roundtrip, and if so, do it in a way that best avoids a maintenance burden) or P&W constants
   (war range, unit caps, daily buy caps, MMR ordinals, project bits,
   research bits, slot caps, color/beige semantics). Generated constants
   alongside `apitypes.d.ts` / `commands.ts`, or pre-computed `BlitzNationRow`

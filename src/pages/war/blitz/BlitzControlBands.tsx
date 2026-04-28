@@ -1,0 +1,312 @@
+import React, { useCallback, useState } from "react";
+
+import ArgInput from "@/components/cmd/ArgInput";
+import { Button } from "@/components/ui/button";
+import { CompactSegmentedControl } from "@/components/ui/compact-segmented-control";
+import CopyToClipboard from "@/components/ui/copytoclipboard";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { CM, getTypeBreakdown } from "@/utils/Command";
+
+import { BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
+import type { BlitzForceActiveValue } from "./blitzState";
+
+const NATION_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<DBNation>");
+const PROJECT_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<Project>");
+const RESEARCH_MAP_BREAKDOWN = getTypeBreakdown(CM, "Map<Research,Integer>");
+const DOUBLE_BREAKDOWN = getTypeBreakdown(CM, "double");
+const INTEGER_BREAKDOWN = getTypeBreakdown(CM, "Integer");
+const MMR_DOUBLE_BREAKDOWN = getTypeBreakdown(CM, "MMRDouble");
+const WAR_POLICY_BREAKDOWN = getTypeBreakdown(CM, "WarPolicy");
+
+export type BulkOverrideValues = {
+  warPolicy: string;
+  avgInfra: string;
+  resetHour: string;
+  projects: string;
+  research: string;
+  unitMmr: string;
+  buyMmr: string;
+  clearBeige: boolean;
+  clearVacationMode: boolean;
+};
+
+function FieldShell({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+export type BlitzSelectRowsBandProps = {
+  visibleCount: number;
+  selectedCount: number;
+  rowMatchQuery: string;
+  onRowMatchQueryChange: (value: string) => void;
+  onSelectVisible: () => void;
+  onClearSelected: () => void;
+  onSelectMatched: () => void;
+};
+
+export function BlitzSelectRowsBand(props: BlitzSelectRowsBandProps) {
+  const setMatch = useCallback((_key: string, value: string) => props.onRowMatchQueryChange(value), [props]);
+  return (
+    <div className="border-l-2 border-l-sky-500 bg-muted/10 px-2 py-1.5">
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">Select rows</div>
+      <div className="flex flex-wrap items-end gap-1.5">
+        <div className="inline-flex overflow-hidden rounded-sm border border-border/70">
+          <Button size="sm" variant="ghost" className="rounded-none px-2.5" onClick={props.onSelectVisible} disabled={props.visibleCount === 0}>Select all</Button>
+          <Button size="sm" variant="ghost" className="rounded-none border-l border-border/70 px-2.5" onClick={props.onClearSelected} disabled={props.selectedCount === 0}>Clear</Button>
+        </div>
+        <div className="min-w-[18rem] flex-1">
+          <FieldShell label="Nation / alliance / id">
+            <ArgInput argName="match" breakdown={NATION_SET_BREAKDOWN} initialValue={props.rowMatchQuery} setOutputValue={setMatch} displayMode="focus-pane" forceMountAll />
+          </FieldShell>
+        </div>
+        <Button size="sm" variant="outline" onClick={props.onSelectMatched} disabled={props.visibleCount === 0}>Select matches</Button>
+      </div>
+    </div>
+  );
+}
+
+export type BlitzBulkOverrideBandProps = {
+  selectedCount: number;
+  editLocked: boolean;
+  onApply: (values: BulkOverrideValues) => void;
+  onForceActive: (value: BlitzForceActiveValue) => void;
+  onMaxUnits: () => void;
+  onResetSelectedOverrides: () => void;
+};
+
+export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
+  const [warPolicy, setWarPolicy] = useState("");
+  const [avgInfra, setAvgInfra] = useState("");
+  const [resetHour, setResetHour] = useState("");
+  const [projects, setProjects] = useState("");
+  const [research, setResearch] = useState("");
+  const [unitMmr, setUnitMmr] = useState("");
+  const [buyMmr, setBuyMmr] = useState("");
+  const [clearBeige, setClearBeige] = useState(false);
+  const [clearVacationMode, setClearVacationMode] = useState(false);
+
+  const setWarPolicyValue = useCallback((_k: string, v: string) => setWarPolicy(v), []);
+  const setAvgInfraValue = useCallback((_k: string, v: string) => setAvgInfra(v), []);
+  const setResetHourValue = useCallback((_k: string, v: string) => setResetHour(v), []);
+  const setProjectsValue = useCallback((_k: string, v: string) => setProjects(v), []);
+  const setResearchValue = useCallback((_k: string, v: string) => setResearch(v), []);
+  const setUnitMmrValue = useCallback((_k: string, v: string) => setUnitMmr(v), []);
+  const setBuyMmrValue = useCallback((_k: string, v: string) => setBuyMmr(v), []);
+
+  const handleActivityMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const next = event.currentTarget.dataset.forceActive as BlitzForceActiveValue | undefined;
+    if (next) props.onForceActive(next);
+  }, [props]);
+
+  const handleApply = useCallback(() => {
+    props.onApply({ warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, clearBeige, clearVacationMode });
+  }, [props, warPolicy, avgInfra, resetHour, projects, research, unitMmr, buyMmr, clearBeige, clearVacationMode]);
+
+  const noSelection = props.selectedCount === 0;
+  return (
+    <div className="border-l-2 border-l-amber-500 bg-muted/10 px-2 py-1.5">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
+        <Button size="sm" onClick={handleApply} disabled={noSelection || props.editLocked}>Apply overrides</Button>
+      </div>
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        <FieldShell label="Activity">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" className="w-full justify-between rounded-sm">Set activity</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-44">
+              <DropdownMenuItem data-force-active="TRUE" onClick={handleActivityMenuClick} disabled={noSelection}>Force active</DropdownMenuItem>
+              <DropdownMenuItem data-force-active="FALSE" onClick={handleActivityMenuClick} disabled={noSelection}>Force inactive</DropdownMenuItem>
+              <DropdownMenuItem data-force-active="AUTO" onClick={handleActivityMenuClick} disabled={noSelection}>Unset override</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </FieldShell>
+
+        <FieldShell label="War Policy">
+          <ArgInput argName="policy" breakdown={WAR_POLICY_BREAKDOWN} initialValue={warPolicy} setOutputValue={setWarPolicyValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Avg Infra">
+          <ArgInput argName="infra" breakdown={DOUBLE_BREAKDOWN} initialValue={avgInfra} setOutputValue={setAvgInfraValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Reset Hour">
+          <ArgInput argName="reset-hour" breakdown={INTEGER_BREAKDOWN} initialValue={resetHour} setOutputValue={setResetHourValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Projects">
+          <ArgInput argName="projects" breakdown={PROJECT_SET_BREAKDOWN} initialValue={projects} setOutputValue={setProjectsValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Research">
+          <ArgInput argName="research" breakdown={RESEARCH_MAP_BREAKDOWN} initialValue={research} setOutputValue={setResearchValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Set Unit MMR">
+          <ArgInput argName="unit-mmr" breakdown={MMR_DOUBLE_BREAKDOWN} initialValue={unitMmr} setOutputValue={setUnitMmrValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="Set Buys Used MMR">
+          <ArgInput argName="buy-mmr" breakdown={MMR_DOUBLE_BREAKDOWN} initialValue={buyMmr} setOutputValue={setBuyMmrValue} displayMode="focus-pane" />
+        </FieldShell>
+
+        <FieldShell label="State">
+          <div className="flex flex-wrap gap-2">
+            <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
+              <Input type="checkbox" checked={clearBeige} onChange={(e) => setClearBeige(e.target.checked)} />
+              Clear beige
+            </label>
+            <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
+              <Input type="checkbox" checked={clearVacationMode} onChange={(e) => setClearVacationMode(e.target.checked)} />
+              Clear VM
+            </label>
+          </div>
+        </FieldShell>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant="outline" onClick={props.onMaxUnits} disabled={noSelection || props.editLocked}>Max units</Button>
+        <Button size="sm" variant="outline" onClick={props.onResetSelectedOverrides} disabled={noSelection || props.editLocked}>Reset selected overrides</Button>
+      </div>
+    </div>
+  );
+}
+
+const SIDE_MODE_CONTROL_OPTIONS = BLITZ_SIDE_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
+const REBUY_MODE_CONTROL_OPTIONS = BLITZ_REBUY_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
+
+export type BlitzPlanRunSettingsBandProps = {
+  sideModeOrdinal: number;
+  rebuyModeOrdinal: number;
+  horizonTurns: string;
+  assume5553Buildings: boolean;
+  captureTrace: boolean;
+  onSideModeChange: (value: string) => void;
+  onRebuyModeChange: (value: string) => void;
+  onHorizonTurnsChange: (key: string, value: string) => void;
+  onAssume5553Change: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onCaptureTraceChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+};
+
+export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
+  return (
+    <div className="border-l-2 border-l-violet-500 bg-muted/10 px-2 py-1.5">
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Plan run settings</div>
+      <div className="grid gap-2 md:grid-cols-3">
+        <FieldShell label="Side Mode">
+          <CompactSegmentedControl ariaLabel="Blitz side mode" value={String(props.sideModeOrdinal)} options={SIDE_MODE_CONTROL_OPTIONS} onChange={props.onSideModeChange} />
+        </FieldShell>
+        <FieldShell label="Initial Rebuy">
+          <CompactSegmentedControl ariaLabel="Initial rebuy" value={String(props.rebuyModeOrdinal)} options={REBUY_MODE_CONTROL_OPTIONS} onChange={props.onRebuyModeChange} />
+        </FieldShell>
+        <FieldShell label="Simulate turns">
+          <ArgInput argName="turns" breakdown={INTEGER_BREAKDOWN} initialValue={props.horizonTurns} setOutputValue={props.onHorizonTurnsChange} displayMode="focus-pane" />
+        </FieldShell>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
+          <Input type="checkbox" checked={props.assume5553Buildings} onChange={props.onAssume5553Change} />
+          Assume 5553 buildings
+        </label>
+        <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
+          <Input type="checkbox" checked={props.captureTrace} onChange={props.onCaptureTraceChange} />
+          Capture trace
+        </label>
+      </div>
+    </div>
+  );
+}
+
+export type BlitzExecuteBandProps = {
+  editLocked: boolean;
+  attackerOutgoingWarCount: number;
+  defenderOutgoingWarCount: number;
+  visibleNationsCount: number;
+  allRowsExpanded: boolean;
+  running: boolean;
+  showCopyTsv: boolean;
+  tsvText: string;
+  onDeclareOffensive: () => void;
+  onDeclareDefensive: () => void;
+  onClearAttackerOffWars: () => void;
+  onClearDefenderOffWars: () => void;
+  onToggleAllRowsExpanded: () => void;
+  onRunPlanner: () => void;
+};
+
+export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
+  const handleDeclareMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.currentTarget.dataset.direction === "defensive") {
+      props.onDeclareDefensive();
+    } else {
+      props.onDeclareOffensive();
+    }
+  }, [props]);
+  return (
+    <div className="border-l-2 border-l-emerald-500 bg-muted/10 px-2 py-1.5">
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Execute declarations</div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" disabled={props.editLocked}>Declare</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuItem data-direction="offensive" onClick={handleDeclareMenuClick}>Offensive declarations</DropdownMenuItem>
+            <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>Clear attacker off wars</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>Clear defender off wars</Button>
+        <Button size="sm" variant="outline" onClick={props.onToggleAllRowsExpanded} disabled={props.visibleNationsCount === 0}>{props.allRowsExpanded ? "Collapse rows" : "Expand rows"}</Button>
+        <Button size="sm" onClick={props.onRunPlanner} disabled={props.running}>{props.running ? "Running..." : "Run planner"}</Button>
+        {props.showCopyTsv ? <CopyToClipboard text="Copy TSV" copy={props.tsvText} /> : null}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+        <span className="border-l-4 border-l-red-500 pl-1">off war</span>
+        <span className="border-l-4 border-l-blue-500 pl-1">def war</span>
+        <span className="border-l-4 border-l-fuchsia-500 pl-1">both wars</span>
+        <span className="border-l-4 border-dashed border-l-amber-400 pl-1">off range</span>
+        <span className="border-l-4 border-dashed border-l-sky-400 pl-1">def range</span>
+        <span className="border-l-4 border-dashed border-l-violet-400 pl-1">both range</span>
+      </div>
+    </div>
+  );
+}
+
+export type BlitzTraceSliderProps = {
+  frameCount: number;
+  frameIndex: number;
+  label: string;
+  activeWarCount: number;
+  declaredWarCount: number;
+  concludedWarCount: number;
+  onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+};
+
+export function BlitzTraceSlider(props: BlitzTraceSliderProps) {
+  if (props.frameCount === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-sm">
+      <Label htmlFor="blitz-trace-turn">Trace</Label>
+      <Input
+        id="blitz-trace-turn"
+        className="h-8 w-64"
+        type="range"
+        min={0}
+        max={Math.max(0, props.frameCount - 1)}
+        value={Math.min(props.frameIndex, Math.max(0, props.frameCount - 1))}
+        onChange={props.onChange}
+      />
+      <span className="text-muted-foreground">
+        {props.label} · active {props.activeWarCount} · declared {props.declaredWarCount} · concluded {props.concludedWarCount}
+      </span>
+    </div>
+  );
+}

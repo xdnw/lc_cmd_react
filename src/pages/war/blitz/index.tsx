@@ -2,14 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useReducer, u
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
-import ArgInput from "@/components/cmd/ArgInput";
 import { useDialog } from "@/components/layout/DialogContext";
-import { Button } from "@/components/ui/button";
-import { CompactSegmentedControl } from "@/components/ui/compact-segmented-control";
-import CopyToClipboard from "@/components/ui/copytoclipboard";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { BLITZPLAN, TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import { COMMANDS } from "@/lib/commands";
@@ -24,8 +17,6 @@ import {
 } from "./blitzNationMath";
 
 import {
-  BLITZ_REBUY_MODE_LABELS,
-  BLITZ_SIDE_MODE_LABELS,
   WAR_POLICY_LABELS,
   type BlitzExistingWar,
   type BlitzNationRow,
@@ -49,16 +40,23 @@ import {
   buildOpponentLookupFromFacts,
   buildWarFactLookup,
   computeLocalLegalEdges,
-  countDraftSlotUse,
-  directedWarKey,
-  formatLocalBlockReason,
-  formatNationLabel,
+  createLocalLegalEdgesCache,
   type BlitzNationLabel,
   type DirectedWarFact,
   type LegalEdgeBlockReason,
   type LocalLegalEdges,
 } from "./blitzLegality";
 import { useBlitzRowHover } from "./useBlitzRowHover";
+import { validateManualDeclarations } from "./blitzManualDeclare";
+import { BlitzStage1Form } from "./BlitzStage1Form";
+import {
+  BlitzBulkOverrideBand,
+  BlitzExecuteBand,
+  BlitzPlanRunSettingsBand,
+  BlitzSelectRowsBand,
+  BlitzTraceSlider,
+  type BulkOverrideValues,
+} from "./BlitzControlBands";
 import {
   BlitzRulesContext,
   NationTableSection,
@@ -70,8 +68,6 @@ import { WarningDisclosure } from "./BlitzWarningDisclosure";
 
 const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const WAR_POLICY_OPTIONS = COMMANDS.options.WarPolicy?.options ?? WAR_POLICY_LABELS;
-const SIDE_MODE_CONTROL_OPTIONS = BLITZ_SIDE_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
-const REBUY_MODE_CONTROL_OPTIONS = BLITZ_REBUY_MODE_LABELS.map((label, index) => ({ value: String(index), label }));
 
 type BlitzSelectorField = "attackers" | "defenders";
 type BlitzRouteSearchParamOverrides = Partial<{
@@ -87,15 +83,6 @@ function parseIncludeExistingWarsSearchParam(searchParams: URLSearchParams, fall
   }
 
   return rawValue !== "false" && rawValue !== "0";
-}
-
-function FieldShell({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</Label>
-      {children}
-    </div>
-  );
 }
 
 
@@ -171,26 +158,6 @@ function selectedSideIds(selectedNationIds: ReadonlySet<number>, rows: readonly 
   return rows.map((row) => row.nationId).filter((nationId) => selectedNationIds.has(nationId));
 }
 
-function availableSlotsAfterDrafts(nation: BlitzNationRow | undefined, warFacts: readonly DirectedWarFact[]): { offensive: number; defensive: number } {
-  if (!nation) {
-    return { offensive: 0, defensive: 0 };
-  }
-
-  const used = countDraftSlotUse(warFacts, nation.nationId);
-  return {
-    offensive: Math.max(0, nation.freeOffensiveSlots - used.offensive),
-    defensive: Math.max(0, nation.freeDefensiveSlots - used.defensive),
-  };
-}
-
-function formatPairLabel(declarerNationId: number, targetNationId: number, lookupByNationId: Map<number, BlitzNationLabel>): string {
-  return `${formatNationLabel(declarerNationId, lookupByNationId)} -> ${formatNationLabel(targetNationId, lookupByNationId)}`;
-}
-
-function formatInvalidDeclarationMessage(pairLabel: string, reasons: readonly string[]): string {
-  return `${pairLabel}: ${Array.from(new Set(reasons)).join("; ")}`;
-}
-
 export default function BlitzPlannerPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [state, dispatch] = useReducer(blitzPlannerReducer, searchParams, (initialSearchParams) => {
@@ -208,15 +175,6 @@ export default function BlitzPlannerPage() {
   const [selectedNationIds, setSelectedNationIds] = useState<Set<number>>(new Set());
   const [rowMatchQuery, setRowMatchQuery] = useState("");
   const [initialStageOpen, setInitialStageOpen] = useState(true);
-  const [bulkWarPolicy, setBulkWarPolicy] = useState("");
-  const [bulkAvgInfra, setBulkAvgInfra] = useState("");
-  const [bulkResetHour, setBulkResetHour] = useState("");
-  const [bulkProjects, setBulkProjects] = useState("");
-  const [bulkResearch, setBulkResearch] = useState("");
-  const [bulkUnitMmr, setBulkUnitMmr] = useState("");
-  const [bulkInitialBuyMmr, setBulkInitialBuyMmr] = useState("");
-  const [bulkClearBeige, setBulkClearBeige] = useState(false);
-  const [bulkClearVacationMode, setBulkClearVacationMode] = useState(false);
   const [expandedNationIds, setExpandedNationIds] = useState<TableRowId[]>([]);
   const [knownActiveWars, setKnownActiveWars] = useState<BlitzExistingWar[]>([]);
   const [removedExistingWarIds, setRemovedExistingWarIds] = useState<Set<number>>(new Set());
@@ -230,13 +188,6 @@ export default function BlitzPlannerPage() {
   }));
   const deferredTraceFrameIndex = useDeferredValue(traceFrameIndex);
 
-  const nationSetBreakdown = useMemo(() => getTypeBreakdown(CM, "Set<DBNation>"), []);
-  const projectSetBreakdown = useMemo(() => getTypeBreakdown(CM, "Set<Project>"), []);
-  const researchMapBreakdown = useMemo(() => getTypeBreakdown(CM, "Map<Research,Integer>"), []);
-  const doubleBreakdown = useMemo(() => getTypeBreakdown(CM, "double"), []);
-  const integerBreakdown = useMemo(() => getTypeBreakdown(CM, "Integer"), []);
-  const mmrDoubleBreakdown = useMemo(() => getTypeBreakdown(CM, "MMRDouble"), []);
-  const warPolicyBreakdown = useMemo(() => getTypeBreakdown(CM, "WarPolicy"), []);
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
   const rules = activeResponse?.rules ?? null;
   // Refs handed to NationTableSection so useBlitzRowHover can attach
@@ -271,30 +222,6 @@ export default function BlitzPlannerPage() {
     if (key === "attackers" || key === "defenders") {
       setSelectorDrafts((current) => current[key] === value ? current : { ...current, [key]: value });
     }
-  }, []);
-  const setRowMatchSelectorValue = useCallback((_key: string, value: string) => {
-    setRowMatchQuery(value);
-  }, []);
-  const setBulkWarPolicyValue = useCallback((_key: string, value: string) => {
-    setBulkWarPolicy(value);
-  }, []);
-  const setBulkAvgInfraValue = useCallback((_key: string, value: string) => {
-    setBulkAvgInfra(value);
-  }, []);
-  const setBulkResetHourValue = useCallback((_key: string, value: string) => {
-    setBulkResetHour(value);
-  }, []);
-  const setBulkProjectsValue = useCallback((_key: string, value: string) => {
-    setBulkProjects(value);
-  }, []);
-  const setBulkResearchValue = useCallback((_key: string, value: string) => {
-    setBulkResearch(value);
-  }, []);
-  const setBulkUnitMmrValue = useCallback((_key: string, value: string) => {
-    setBulkUnitMmr(value);
-  }, []);
-  const setBulkInitialBuyMmrValue = useCallback((_key: string, value: string) => {
-    setBulkInitialBuyMmr(value);
   }, []);
   const setHorizonTurnsValue = useCallback((_key: string, value: string) => {
     dispatch({ type: "set-text-field", field: "horizonTurns", value });
@@ -429,7 +356,8 @@ export default function BlitzPlannerPage() {
   // (it spreads `{ ...state.nationEditsById }`), so we can reuse cached views
   // when (row, edit, rules) refs are unchanged. With this cache, editing one
   // nation only recomputes one effective view; downstream localLegalEdges
-  // still re-runs but operates on stable per-nation view refs.
+  // also reuses its per-pair cache so the N² scan turns into O(N) re-evals
+  // for the touched nation.
   const effectiveCacheRef = useRef(new Map<number, {
     row: BlitzNationRow;
     edit: BlitzNationEditDraft | undefined;
@@ -459,6 +387,10 @@ export default function BlitzPlannerPage() {
     }
     return next;
   }, [nationRows, rules, state.nationEditsById]);
+  // Reused across `computeLocalLegalEdges` calls so unchanged directed pairs
+  // skip the full evaluation. Editing one nation invalidates O(N) entries,
+  // not O(N²).
+  const localLegalEdgesCacheRef = useRef(createLocalLegalEdgesCache());
   const hasTables = attackerRows.length > 0 || defenderRows.length > 0;
   const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
@@ -512,36 +444,36 @@ export default function BlitzPlannerPage() {
   const expandSelectedToCaps = useCallback(() => {
     dispatch({ type: "set-selected-unit-counts-to-caps", nationIds: selectedNationIdList });
   }, [selectedNationIdList]);
-  const applyBulkOverrides = useCallback(() => {
-    if (bulkWarPolicy.trim()) {
-      dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "policyOrdinal", value: parseWarPolicyOrdinal(bulkWarPolicy) });
+  const applyBulkOverrides = useCallback((values: BulkOverrideValues) => {
+    if (values.warPolicy.trim()) {
+      dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "policyOrdinal", value: parseWarPolicyOrdinal(values.warPolicy) });
     }
-    if (bulkAvgInfra.trim()) {
-      const parsed = Number(bulkAvgInfra);
+    if (values.avgInfra.trim()) {
+      const parsed = Number(values.avgInfra);
       dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "avgInfraCents", value: Number.isFinite(parsed) ? String(Math.round(parsed * 100)) : "" });
     }
-    if (bulkResetHour.trim()) {
-      dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "resetHour", value: bulkResetHour });
+    if (values.resetHour.trim()) {
+      dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "resetHour", value: values.resetHour });
     }
-    if (bulkProjects.trim()) {
-      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "projectBits", value: parseProjectBitsInput(bulkProjects) });
+    if (values.projects.trim()) {
+      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "projectBits", value: parseProjectBitsInput(values.projects) });
     }
-    if (bulkResearch.trim() && rules) {
-      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "researchBits", value: parseResearchBitsInput(bulkResearch, rules) });
+    if (values.research.trim() && rules) {
+      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "researchBits", value: parseResearchBitsInput(values.research, rules) });
     }
-    if (bulkUnitMmr.trim()) {
-      dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitCounts", value: bulkUnitMmr });
+    if (values.unitMmr.trim()) {
+      dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitCounts", value: values.unitMmr });
     }
-    if (bulkInitialBuyMmr.trim()) {
-      dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", value: bulkInitialBuyMmr });
+    if (values.buyMmr.trim()) {
+      dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitsBoughtToday", value: values.buyMmr });
     }
-    if (bulkClearBeige) {
+    if (values.clearBeige) {
       dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearBeige", value: true });
     }
-    if (bulkClearVacationMode) {
+    if (values.clearVacationMode) {
       dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearVacationMode", value: true });
     }
-  }, [bulkAvgInfra, bulkClearBeige, bulkClearVacationMode, bulkInitialBuyMmr, bulkProjects, bulkResearch, bulkResetHour, bulkUnitMmr, bulkWarPolicy, rules, selectedNationIdList]);
+  }, [rules, selectedNationIdList]);
   const clearSelectedOverrides = useCallback(() => {
     dispatch({ type: "clear-nation-edits", nationIds: selectedNationIdList });
   }, [selectedNationIdList]);
@@ -577,21 +509,9 @@ export default function BlitzPlannerPage() {
   const handleCaptureTraceChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setBooleanField("captureTrace", event.target.checked);
   }, [setBooleanField]);
-  const handleBulkClearBeigeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    setBulkClearBeige(event.target.checked);
-  }, []);
-  const handleBulkClearVacationModeChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    setBulkClearVacationMode(event.target.checked);
-  }, []);
   const handleTraceFrameIndexChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setTraceFrameIndex(Number(event.target.value));
   }, []);
-  const handleActivityMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const nextValue = event.currentTarget.dataset.forceActive as BlitzForceActiveValue | undefined;
-    if (nextValue) {
-      applyBulkForceActive(nextValue);
-    }
-  }, [applyBulkForceActive]);
   const handleSideModeChange = useCallback((value: string) => {
     setOrdinalField("sideModeOrdinal", Number(value));
   }, [setOrdinalField]);
@@ -639,6 +559,7 @@ export default function BlitzPlannerPage() {
       rules,
       sideModeOrdinal: state.sideModeOrdinal,
       passthroughEffective: passthroughEffectiveNation,
+      cache: localLegalEdgesCacheRef.current,
     });
   }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, rules, state.sideModeOrdinal, warFacts]);
   const legalOpponentIdsByNationId = useMemo(() => {
@@ -726,79 +647,15 @@ export default function BlitzPlannerPage() {
 
     const declarerIds = direction === "offensive" ? selectedAttackers : selectedDefenders;
     const targetIds = direction === "offensive" ? selectedDefenders : selectedAttackers;
-    const drafts: Partial<Omit<BlitzManualWarDraft, "id">>[] = [];
-    const invalidMessages: string[] = [];
-    const rawNationById = new Map(nationRows.map((nation) => [nation.nationId, nation]));
-    const existingDraftKeys = new Set(warFacts
-      .filter((fact) => fact.source !== "existing")
-      .map((fact) => fact.key));
-    const existingDraftPairKeys = new Set(warFacts
-      .filter((fact) => fact.source !== "existing")
-      .map((fact) => [fact.declarerNationId, fact.targetNationId].sort((left, right) => left - right).join(":")));
-    // Track slot accumulation across pairs in this batch so the second pair
-    // for a declarer that's already filled its only off slot in this batch
-    // gets a precise per-pair message rather than relying on stale memoized state.
-    const inBatchSlotUseByNationId = new Map<number, { offensive: number; defensive: number }>();
-    const bumpSlot = (nationId: number, key: "offensive" | "defensive") => {
-      const bucket = inBatchSlotUseByNationId.get(nationId) ?? { offensive: 0, defensive: 0 };
-      bucket[key] += 1;
-      inBatchSlotUseByNationId.set(nationId, bucket);
-    };
-
-    declarerIds.forEach((declarerNationId) => {
-      targetIds.forEach((targetNationId) => {
-        const key = directedWarKey(declarerNationId, targetNationId);
-        const declarer = rawNationById.get(declarerNationId);
-        const target = rawNationById.get(targetNationId);
-        const effectiveDeclarer = declarer ? effectiveNationById.get(declarerNationId) : undefined;
-        const effectiveTarget = target ? effectiveNationById.get(targetNationId) : undefined;
-        const pairLabel = formatPairLabel(declarerNationId, targetNationId, lookupByNationId);
-        const reasons: string[] = [];
-
-        if (declarerNationId === targetNationId) {
-          reasons.push("same nation selected on both sides");
-        }
-        if (existingDraftKeys.has(key)) {
-          reasons.push("same declaration already assigned");
-        }
-        if (existingDraftPairKeys.has([declarerNationId, targetNationId].sort((left, right) => left - right).join(":"))) {
-          reasons.push("same pair already assigned");
-        }
-
-        const localBlockReasons = localLegalEdges.blockReasonsByKey.get(key) ?? [];
-        // Slot reasons get re-checked below against in-batch usage; surface
-        // every other reason directly from the shared local-legality computation.
-        localBlockReasons
-          .filter((reason) => reason !== "declarer-no-offensive-slot" && reason !== "target-no-defensive-slot")
-          .forEach((reason) => {
-            reasons.push(formatLocalBlockReason(reason, declarer, target, effectiveDeclarer, effectiveTarget, rules, lookupByNationId));
-          });
-
-        const declarerExtraOffensive = inBatchSlotUseByNationId.get(declarerNationId)?.offensive ?? 0;
-        const targetExtraDefensive = inBatchSlotUseByNationId.get(targetNationId)?.defensive ?? 0;
-        const declarerSlots = availableSlotsAfterDrafts(declarer, warFacts);
-        const targetSlots = availableSlotsAfterDrafts(target, warFacts);
-        if (declarerSlots.offensive - declarerExtraOffensive <= 0) {
-          reasons.push(`${formatNationLabel(declarerNationId, lookupByNationId)} has no free offensive slot`);
-        }
-        if (targetSlots.defensive - targetExtraDefensive <= 0) {
-          reasons.push(`${formatNationLabel(targetNationId, lookupByNationId)} has no free defensive slot`);
-        }
-
-        if (reasons.length > 0) {
-          invalidMessages.push(formatInvalidDeclarationMessage(pairLabel, reasons));
-          return;
-        }
-
-        drafts.push({
-          declarerNationId: String(declarerNationId),
-          targetNationId: String(targetNationId),
-          warTypeOrdinal: 1,
-          userPinned: true,
-        });
-        bumpSlot(declarerNationId, "offensive");
-        bumpSlot(targetNationId, "defensive");
-      });
+    const { drafts, invalidMessages } = validateManualDeclarations({
+      declarerIds,
+      targetIds,
+      nationRows,
+      effectiveNationById,
+      warFacts,
+      localLegalEdges,
+      rules,
+      lookupByNationId,
     });
 
     if (invalidMessages.length > 0) {
@@ -808,202 +665,87 @@ export default function BlitzPlannerPage() {
 
     addManualWars(drafts);
   }, [addManualWars, editLockedByTrace, effectiveNationById, localLegalEdges, lookupByNationId, nationRows, rules, selectedAttackers, selectedDefenders, showDialog, warFacts]);
-  const handleDeclareMenuClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const direction = event.currentTarget.dataset.direction === "defensive" ? "defensive" : "offensive";
-    declareSelectedManualWars(direction);
-  }, [declareSelectedManualWars]);
+  const declareOffensive = useCallback(() => declareSelectedManualWars("offensive"), [declareSelectedManualWars]);
+  const declareDefensive = useCallback(() => declareSelectedManualWars("defensive"), [declareSelectedManualWars]);
 
   return (
     <BlitzRulesContext.Provider value={rules}>
     <div className="mx-auto flex w-full max-w-384 flex-col gap-3 px-3 pb-6 pt-3 sm:px-4">
-      <details
-        className="rounded-sm border border-border/70 bg-background p-2.5"
+      <BlitzStage1Form
         open={initialStageOpen}
+        attackersDraft={selectorDrafts.attackers}
+        defendersDraft={selectorDrafts.defenders}
+        includeExistingWars={state.includeExistingWars}
+        loading={requestStatus === "loading-tables"}
+        busy={requestStatus !== "idle"}
         onToggle={handleInitialStageToggle}
-      >
-        <summary className="cursor-pointer text-sm font-semibold">Stage 1: populations</summary>
-        <div className="mt-2.5 space-y-2.5">
-          <div className="grid gap-2.5 lg:grid-cols-2">
-            <FieldShell label="Attackers Expression">
-              <div onBlurCapture={handleSelectorFieldBlur("attackers")}>
-                <ArgInput argName="attackers" breakdown={nationSetBreakdown} initialValue={selectorDrafts.attackers} setOutputValue={setSelectorValue} forceMountAll />
-              </div>
-            </FieldShell>
-            <FieldShell label="Defenders Expression">
-              <div onBlurCapture={handleSelectorFieldBlur("defenders")}>
-                <ArgInput argName="defenders" breakdown={nationSetBreakdown} initialValue={selectorDrafts.defenders} setOutputValue={setSelectorValue} forceMountAll />
-              </div>
-            </FieldShell>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
-              <Input type="checkbox" checked={state.includeExistingWars} onChange={handleIncludeExistingWarsChange} />
-              Include existing wars
-            </label>
-            <Button size="sm" onClick={loadInitialTables} disabled={requestStatus !== "idle"}>
-              {requestStatus === "loading-tables" ? "Building..." : "Build tables"}
-            </Button>
-          </div>
-        </div>
-      </details>
+        onSelectorChange={setSelectorValue}
+        onSelectorBlur={handleSelectorFieldBlur}
+        onIncludeExistingWarsChange={handleIncludeExistingWarsChange}
+        onBuildTables={loadInitialTables}
+      />
 
       {hasTables ? (
         <section className="space-y-2 border-y border-border/70 bg-background py-2">
           <div className="grid gap-2">
-              <div className="border-l-2 border-l-sky-500 bg-muted/10 px-2 py-1.5">
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">Select rows</div>
-                <div className="flex flex-wrap items-end gap-1.5">
-                  <div className="inline-flex overflow-hidden rounded-sm border border-border/70">
-                    <Button size="sm" variant="ghost" className="rounded-none px-2.5" onClick={selectVisibleNationRows} disabled={nationRows.length === 0}>Select all</Button>
-                    <Button size="sm" variant="ghost" className="rounded-none border-l border-border/70 px-2.5" onClick={clearSelectedNationRows} disabled={selectedNationIds.size === 0}>Clear</Button>
-                  </div>
-                  <div className="min-w-[18rem] flex-1">
-                    <FieldShell label="Nation / alliance / id">
-                      <ArgInput argName="match" breakdown={nationSetBreakdown} initialValue={rowMatchQuery} setOutputValue={setRowMatchSelectorValue} displayMode="focus-pane" forceMountAll />
-                    </FieldShell>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={selectMatchedNationRows} disabled={nationRows.length === 0}>Select matches</Button>
-                </div>
-              </div>
-
-              <div className="border-l-2 border-l-amber-500 bg-muted/10 px-2 py-1.5">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
-                  <Button size="sm" onClick={applyBulkOverrides} disabled={selectedNationIds.size === 0 || editLockedByTrace}>Apply overrides</Button>
-                </div>
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                  <FieldShell label="Activity">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="sm" variant="outline" className="w-full justify-between rounded-sm">Set activity</Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-44">
-                        <DropdownMenuItem data-force-active="TRUE" onClick={handleActivityMenuClick} disabled={selectedNationIds.size === 0}>Force active</DropdownMenuItem>
-                        <DropdownMenuItem data-force-active="FALSE" onClick={handleActivityMenuClick} disabled={selectedNationIds.size === 0}>Force inactive</DropdownMenuItem>
-                        <DropdownMenuItem data-force-active="AUTO" onClick={handleActivityMenuClick} disabled={selectedNationIds.size === 0}>Unset override</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </FieldShell>
-
-                  <FieldShell label="War Policy">
-                    <ArgInput argName="policy" breakdown={warPolicyBreakdown} initialValue={bulkWarPolicy} setOutputValue={setBulkWarPolicyValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Avg Infra">
-                    <ArgInput argName="infra" breakdown={doubleBreakdown} initialValue={bulkAvgInfra} setOutputValue={setBulkAvgInfraValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Reset Hour">
-                    <ArgInput argName="reset-hour" breakdown={integerBreakdown} initialValue={bulkResetHour} setOutputValue={setBulkResetHourValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Projects">
-                    <ArgInput argName="projects" breakdown={projectSetBreakdown} initialValue={bulkProjects} setOutputValue={setBulkProjectsValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Research">
-                    <ArgInput argName="research" breakdown={researchMapBreakdown} initialValue={bulkResearch} setOutputValue={setBulkResearchValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Set Unit MMR">
-                    <ArgInput argName="unit-mmr" breakdown={mmrDoubleBreakdown} initialValue={bulkUnitMmr} setOutputValue={setBulkUnitMmrValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="Set Buys Used MMR">
-                    <ArgInput argName="buy-mmr" breakdown={mmrDoubleBreakdown} initialValue={bulkInitialBuyMmr} setOutputValue={setBulkInitialBuyMmrValue} displayMode="focus-pane" />
-                  </FieldShell>
-
-                  <FieldShell label="State">
-                    <div className="flex flex-wrap gap-2">
-                      <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
-                        <Input type="checkbox" checked={bulkClearBeige} onChange={handleBulkClearBeigeChange} />
-                        Clear beige
-                      </label>
-                      <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
-                        <Input type="checkbox" checked={bulkClearVacationMode} onChange={handleBulkClearVacationModeChange} />
-                        Clear VM
-                      </label>
-                    </div>
-                  </FieldShell>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={expandSelectedToCaps} disabled={selectedNationIds.size === 0 || editLockedByTrace}>Max units</Button>
-                  <Button size="sm" variant="outline" onClick={clearSelectedOverrides} disabled={selectedNationIds.size === 0 || editLockedByTrace}>Reset selected overrides</Button>
-                </div>
-              </div>
-              <div className="border-l-2 border-l-violet-500 bg-muted/10 px-2 py-1.5">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-700 dark:text-violet-300">Plan run settings</div>
-                <div className="grid gap-2 md:grid-cols-3">
-                  <FieldShell label="Side Mode">
-                    <CompactSegmentedControl ariaLabel="Blitz side mode" value={String(state.sideModeOrdinal)} options={SIDE_MODE_CONTROL_OPTIONS} onChange={handleSideModeChange} />
-                  </FieldShell>
-                  <FieldShell label="Initial Rebuy">
-                    <CompactSegmentedControl ariaLabel="Initial rebuy" value={String(state.rebuyModeOrdinal)} options={REBUY_MODE_CONTROL_OPTIONS} onChange={handleRebuyModeChange} />
-                  </FieldShell>
-                  <FieldShell label="Simulate turns">
-                    <ArgInput argName="turns" breakdown={integerBreakdown} initialValue={state.horizonTurns} setOutputValue={setHorizonTurnsValue} displayMode="focus-pane" />
-                  </FieldShell>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                  <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
-                    <Input type="checkbox" checked={state.assume5553Buildings} onChange={handleAssume5553BuildingsChange} />
-                    Assume 5553 buildings
-                  </label>
-                  <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
-                    <Input type="checkbox" checked={state.captureTrace} onChange={handleCaptureTraceChange} />
-                    Capture trace
-                  </label>
-                </div>
-              </div>
-
-              <div className="border-l-2 border-l-emerald-500 bg-muted/10 px-2 py-1.5">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Execute declarations</div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="sm" disabled={editLockedByTrace}>Declare</Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="w-44">
-                      <DropdownMenuItem data-direction="offensive" onClick={handleDeclareMenuClick}>Offensive declarations</DropdownMenuItem>
-                      <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  <Button size="sm" variant="outline" onClick={clearAttackerOffWars} disabled={editLockedByTrace || attackerOutgoingWarCount === 0}>Clear attacker off wars</Button>
-                  <Button size="sm" variant="outline" onClick={clearDefenderOffWars} disabled={editLockedByTrace || defenderOutgoingWarCount === 0}>Clear defender off wars</Button>
-                  <Button size="sm" variant="outline" onClick={toggleAllRowsExpanded} disabled={nationRows.length === 0}>{allRowsExpanded ? "Collapse rows" : "Expand rows"}</Button>
-                  <Button size="sm" onClick={runPlanner} disabled={requestStatus !== "idle"}>{requestStatus === "running" ? "Running..." : "Run planner"}</Button>
-                  {assignments.length > 0 ? <CopyToClipboard text="Copy TSV" copy={tsvText} /> : null}
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                  <span className="border-l-4 border-l-red-500 pl-1">off war</span>
-                  <span className="border-l-4 border-l-blue-500 pl-1">def war</span>
-                  <span className="border-l-4 border-l-fuchsia-500 pl-1">both wars</span>
-                  <span className="border-l-4 border-dashed border-l-amber-400 pl-1">off range</span>
-                  <span className="border-l-4 border-dashed border-l-sky-400 pl-1">def range</span>
-                  <span className="border-l-4 border-dashed border-l-violet-400 pl-1">both range</span>
-                </div>
-              </div>
+            <BlitzSelectRowsBand
+              visibleCount={nationRows.length}
+              selectedCount={selectedNationIds.size}
+              rowMatchQuery={rowMatchQuery}
+              onRowMatchQueryChange={setRowMatchQuery}
+              onSelectVisible={selectVisibleNationRows}
+              onClearSelected={clearSelectedNationRows}
+              onSelectMatched={selectMatchedNationRows}
+            />
+            <BlitzBulkOverrideBand
+              selectedCount={selectedNationIds.size}
+              editLocked={editLockedByTrace}
+              onApply={applyBulkOverrides}
+              onForceActive={applyBulkForceActive}
+              onMaxUnits={expandSelectedToCaps}
+              onResetSelectedOverrides={clearSelectedOverrides}
+            />
+            <BlitzPlanRunSettingsBand
+              sideModeOrdinal={state.sideModeOrdinal}
+              rebuyModeOrdinal={state.rebuyModeOrdinal}
+              horizonTurns={state.horizonTurns}
+              assume5553Buildings={state.assume5553Buildings}
+              captureTrace={state.captureTrace}
+              onSideModeChange={handleSideModeChange}
+              onRebuyModeChange={handleRebuyModeChange}
+              onHorizonTurnsChange={setHorizonTurnsValue}
+              onAssume5553Change={handleAssume5553BuildingsChange}
+              onCaptureTraceChange={handleCaptureTraceChange}
+            />
+            <BlitzExecuteBand
+              editLocked={editLockedByTrace}
+              attackerOutgoingWarCount={attackerOutgoingWarCount}
+              defenderOutgoingWarCount={defenderOutgoingWarCount}
+              visibleNationsCount={nationRows.length}
+              allRowsExpanded={allRowsExpanded}
+              running={requestStatus !== "idle"}
+              showCopyTsv={assignments.length > 0}
+              tsvText={tsvText}
+              onDeclareOffensive={declareOffensive}
+              onDeclareDefensive={declareDefensive}
+              onClearAttackerOffWars={clearAttackerOffWars}
+              onClearDefenderOffWars={clearDefenderOffWars}
+              onToggleAllRowsExpanded={toggleAllRowsExpanded}
+              onRunPlanner={runPlanner}
+            />
           </div>
         </section>
       ) : null}
         {requestError ? <div className="text-sm text-destructive">{requestError}</div> : null}
-        {traceFrames.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-sm">
-            <Label htmlFor="blitz-trace-turn">Trace</Label>
-            <Input
-              id="blitz-trace-turn"
-              className="h-8 w-64"
-              type="range"
-              min={0}
-              max={Math.max(0, traceFrames.length - 1)}
-              value={Math.min(traceFrameIndex, Math.max(0, traceFrames.length - 1))}
-              onChange={handleTraceFrameIndexChange}
-            />
-            <span className="text-muted-foreground">
-              {traceFrame?.label} · active {traceFrame?.wars.length ?? 0} · declared {traceFrame?.declaredWarCount ?? 0} · concluded {traceFrame?.concludedWarCount ?? 0}
-            </span>
-          </div>
-        ) : null}
+        <BlitzTraceSlider
+          frameCount={traceFrames.length}
+          frameIndex={traceFrameIndex}
+          label={traceFrame?.label ?? ""}
+          activeWarCount={traceFrame?.wars.length ?? 0}
+          declaredWarCount={traceFrame?.declaredWarCount ?? 0}
+          concludedWarCount={traceFrame?.concludedWarCount ?? 0}
+          onChange={handleTraceFrameIndexChange}
+        />
 
       {hasTables ? (
         <div className="grid gap-3 xl:grid-cols-2">

@@ -795,9 +795,9 @@ export const routeConfigs: AppRouteConfig[] = [
       section: "Stats",
     },
   }),
-  defineRoute("/view_ranking", {
-    label: "View Ranking",
-    element: () => import("./pages/rankings/view_ranking"),
+  defineRoute("/edit_ranking", {
+    label: "Edit Ranking",
+    element: () => import("./pages/rankings/edit_ranking"),
     shell: {
       section: "Stats",
     },

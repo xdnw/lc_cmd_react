@@ -49,9 +49,21 @@ User noted issues:
   collapse in-page, and kept 64 rows mounted through trace slider steps instead
   of emptying both tables. Ordinary trace frame-to-frame samples reached ~86ms
   in one run but remained noisy (~147ms in another); the first Turn 0 ->
-  trace-state transition still sampled around ~213-222ms in dev. Production /
-  React profile confirmation is still needed before closing the broader
-  sub-100ms performance acceptance item.
+  trace-state transition still sampled around ~213-222ms in dev. The next
+  shared-table pass made controlled row expansion owner-driven instead of
+  mirroring every expansion prop change through the table controller/export
+  snapshot, and stabilized the virtualized row wrapper component across
+  expansion/model updates. `DataTable.test.tsx` now guards that controlled
+  expansion renders client details without rerunning the provider query or
+  publishing a new table snapshot. Browser smoke against a local-API preview
+  after `Build tables` loaded 346 rows, mounted 66 table rows, measured repeated
+  row-detail expand/collapse at ~83/~8ms for the first warm sample and then
+  ~50/~8-10ms, and measured traced planner steps at ~70ms for Turn 0 ->
+  trace-state, then ~97ms, ~99.6ms, and ~57ms returning to Turn 0. `npm run
+  build` passed for `main`, but true main-mode production profiling at
+  localhost is blocked because `https://api.locutus.link/api/query` rejects the
+  local origin with CORS; a same-origin/proxy setup is still needed before
+  closing the broader production-profile acceptance item.
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`,
@@ -422,8 +434,10 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [ ] Trace navigation MUST be fast — no full-table re-render per frame
   step. The table no longer resets/empties during slider movement and unchanged
   page rows keep identity across trace model swaps; production profiling still
-  needs to confirm every frame step is sub-frame, especially the first Turn 0 ->
-  trace-state transition.
+  needs to confirm every frame step is sub-frame from a true main-mode origin.
+  Local-API preview smoke after the controlled-expansion/shared-table pass kept
+  66 rows mounted and sampled Turn 0 -> trace-state at ~70ms, ordinary frame
+  steps at ~97ms and ~99.6ms, and return to Turn 0 at ~57ms.
 
 ## 3. Performance
 
@@ -433,6 +447,9 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   UX unusable.
 - [ ] Profile under React DevTools / browser performance tab and record
   baseline + post-fix numbers in `docs/ACTIVE_FRONTIER.md`.
+  Latest recorded local-API preview smoke is in `docs/ACTIVE_FRONTIER.md`
+  (2026-04-28 evening pass 9). True main-mode production profiling from
+  localhost is currently blocked by remote API CORS.
 - [x] Confirm blitz table sections continue to receive only the
   nation-edit slice (not the whole planner state). Unrelated control
   edits must not invalidate table rendering.

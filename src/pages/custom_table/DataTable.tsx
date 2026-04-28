@@ -178,9 +178,20 @@ const COMPACT_ROW_DETAILS_TOGGLE_WIDTH = 28;
 const VIRTUAL_QUERY_LEADING_ROWS = 48;
 const VIRTUAL_QUERY_TRAILING_ROWS = 96;
 const VIRTUAL_QUERY_EDGE_MARGIN_ROWS = 16;
+const EMPTY_EXPANDED_ROW_IDS: readonly TableRowId[] = [];
 
 type LoadedRowDetailsEntry = DataTableRowDetailsState & {
   scopeKey: string;
+};
+
+type VirtualRowRuntime = {
+  loadedRowsByIndex: Map<number, TablePageRow>;
+  getRowContainerClass: (absoluteIndex: number, providedRow?: TablePageRow) => string | undefined;
+  getRowContainerStyle: (absoluteIndex: number, providedRow?: TablePageRow) => CSSProperties | undefined;
+  getRowContainerProps: (absoluteIndex: number, providedRow?: TablePageRow) => Omit<React.HTMLAttributes<HTMLTableRowElement>, "className" | "style"> | undefined;
+  renderExpandedRow: ((row: TablePageRow, absoluteIndex: number) => ReactNode) | undefined;
+  isCompact: boolean;
+  rowHeight: number;
 };
 
 const VirtuosoTable = ({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
@@ -715,7 +726,6 @@ export function DataTable({
   const [rowDetailsById, setRowDetailsById] = useState<Map<TableRowId, LoadedRowDetailsEntry>>(() => new Map());
   const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
   const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection]);
-  const controlledExpandedRowIdsKey = useMemo(() => controlledExpandedRowIds?.join("\u0000") ?? "", [controlledExpandedRowIds]);
   const isMobile = viewportWidth < 768;
   const isCompact = density === "compact";
   const rowHeight = isCompact ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT;
@@ -740,6 +750,9 @@ export function DataTable({
   const hasResolvedQueryRef = useRef(false);
   const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
   const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
+  const expandedRowIdsRef = useRef<readonly TableRowId[]>(EMPTY_EXPANDED_ROW_IDS);
+  const onExpandedRowIdsChangeRef = useRef(onExpandedRowIdsChange);
+  const virtualRowRuntimeRef = useRef<VirtualRowRuntime | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -774,6 +787,10 @@ export function DataTable({
   useEffect(() => {
     rowDetailsByIdRef.current = rowDetailsById;
   }, [rowDetailsById]);
+
+  useEffect(() => {
+    onExpandedRowIdsChangeRef.current = onExpandedRowIdsChange;
+  }, [onExpandedRowIdsChange]);
 
   React.useImperativeHandle(table, () => ({
     get element() {
@@ -835,16 +852,15 @@ export function DataTable({
       ? reconcileTableController(bootstrap, {
         ...current,
         sort: requestedSort,
-        expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : current.expandedRowIds,
         viewport: current.viewport ?? INITIAL_VIEWPORT,
       })
       : initializeTableController(bootstrap, {
         sort: requestedSort,
         pageSize: "all",
-        expandedRowIds: controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : [],
+        expandedRowIds: [],
         viewport: INITIAL_VIEWPORT,
       }));
-  }, [bootstrap, controlledExpandedRowIds, controlledExpandedRowIdsKey, requestedSort]);
+  }, [bootstrap, requestedSort]);
 
   const pageQueryControllerState = controllerState;
 
@@ -1016,13 +1032,13 @@ export function DataTable({
   }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState]);
 
   const controllerExpandedRowIds = controllerState?.expandedRowIds;
-  const expandedRowIds = useMemo(
-    () => controlledExpandedRowIds ? Array.from(controlledExpandedRowIds) : (controllerExpandedRowIds ?? []),
-    [controlledExpandedRowIds, controllerExpandedRowIds],
-  );
+  const expandedRowIds = controlledExpandedRowIds ?? controllerExpandedRowIds ?? EMPTY_EXPANDED_ROW_IDS;
   const expandedRowIdsKey = useMemo(() => expandedRowIds.join("\u0000"), [expandedRowIds]);
   const hasExpandedRows = expandedRowIds.length > 0;
   const expandedRowIdSet = useMemo(() => new Set<TableRowId>(expandedRowIds), [expandedRowIds]);
+  useEffect(() => {
+    expandedRowIdsRef.current = expandedRowIds;
+  }, [expandedRowIds]);
   const loadedExpandedRowIds = useMemo(() => {
     if (!rowDetailsLoadEnabled || expandedRowIds.length === 0) {
       return [];
@@ -1168,6 +1184,15 @@ export function DataTable({
   }, [model, setSort]);
 
   const handleRowDetailsToggle = useCallback((rowId: TableRowId) => {
+    const controlledExpansionChange = onExpandedRowIdsChangeRef.current;
+    if (controlledExpansionChange) {
+      const expanded = new Set(expandedRowIdsRef.current);
+      if (expanded.has(rowId)) expanded.delete(rowId);
+      else expanded.add(rowId);
+      controlledExpansionChange(Array.from(expanded));
+      return;
+    }
+
     const currentBootstrap = bootstrapRef.current;
     const currentState = controllerStateRef.current;
     if (!currentBootstrap || !currentState) {
@@ -1175,13 +1200,8 @@ export function DataTable({
     }
 
     const nextState = toggleTableRowExpanded(currentBootstrap, currentState, rowId);
-    if (onExpandedRowIdsChange) {
-      onExpandedRowIdsChange(nextState.expandedRowIds);
-      return;
-    }
-
     setControllerState(nextState);
-  }, [onExpandedRowIdsChange]);
+  }, []);
 
   const handleColumnReorder = useCallback((sourceColumnKey: string, targetColumnKey: string) => {
     const sourceIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === sourceColumnKey);
@@ -1414,19 +1434,31 @@ export function DataTable({
     : (virtualizationTuning?.expandedDefaultItemHeight ?? rowHeight * 3));
 
   const renderVirtualExpandedRow = hasExpandedRows ? renderExpandedRow : undefined;
+  virtualRowRuntimeRef.current = {
+    loadedRowsByIndex,
+    getRowContainerClass,
+    getRowContainerStyle,
+    getRowContainerProps,
+    renderExpandedRow: renderVirtualExpandedRow,
+    isCompact,
+    rowHeight,
+  };
   const virtualComponents = useMemo(() => ({
     ...VIRTUOSO_COMPONENTS,
     TableRow: React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(function VirtualizedTableRow(
       { className, style, ...props },
       ref,
     ) {
+      const runtime = virtualRowRuntimeRef.current;
       const rawIndex = Number((props as { "data-index"?: number | string; "data-item-index"?: number | string })["data-index"]
         ?? (props as { "data-item-index"?: number | string })["data-item-index"]);
       const absoluteIndex = Number.isFinite(rawIndex) ? rawIndex : -1;
-      const row = absoluteIndex >= 0 ? loadedRowsByIndex.get(absoluteIndex) : undefined;
-      const containerProps = absoluteIndex >= 0 ? getRowContainerProps(absoluteIndex, row) : undefined;
-      const containerStyle = absoluteIndex >= 0 ? getRowContainerStyle(absoluteIndex, row) : undefined;
-      const containerClass = absoluteIndex >= 0 ? getRowContainerClass(absoluteIndex, row) : undefined;
+      const row = runtime && absoluteIndex >= 0 ? runtime.loadedRowsByIndex.get(absoluteIndex) : undefined;
+      const containerProps = runtime && absoluteIndex >= 0 ? runtime.getRowContainerProps(absoluteIndex, row) : undefined;
+      const containerStyle = runtime && absoluteIndex >= 0 ? runtime.getRowContainerStyle(absoluteIndex, row) : undefined;
+      const containerClass = runtime && absoluteIndex >= 0 ? runtime.getRowContainerClass(absoluteIndex, row) : undefined;
+      const compact = runtime?.isCompact ?? false;
+      const height = runtime?.rowHeight ?? DEFAULT_ROW_HEIGHT;
 
       return (
         <>
@@ -1434,14 +1466,14 @@ export function DataTable({
             {...props}
             {...containerProps}
             ref={ref}
-            className={cn(isCompact ? "h-6" : "h-7", className, containerClass)}
-            style={{ ...style, height: rowHeight, ...containerStyle }}
+            className={cn(compact ? "h-6" : "h-7", className, containerClass)}
+            style={{ ...style, height, ...containerStyle }}
           />
-          {row && renderVirtualExpandedRow ? renderVirtualExpandedRow(row, absoluteIndex) : null}
+          {row && runtime?.renderExpandedRow ? runtime.renderExpandedRow(row, absoluteIndex) : null}
         </>
       );
     }),
-  }), [getRowContainerClass, getRowContainerProps, getRowContainerStyle, isCompact, loadedRowsByIndex, renderVirtualExpandedRow, rowHeight]);
+  }), []);
 
   const renderVirtualRowCells = useCallback((absoluteIndex: number) => renderRowCells(absoluteIndex), [renderRowCells]);
 

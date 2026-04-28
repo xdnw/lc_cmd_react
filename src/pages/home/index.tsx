@@ -89,8 +89,8 @@ const _cardTemplates: {
         ad: false,
         desc: "Browse templates or create a custom ranking table from a variety of game data. Share or export options available.",
         subtitle: "Rankings",
-        invite: "/view_ranking",
-        label: "View Rankings",
+        invite: "/edit_ranking",
+        label: "Rankings",
         bg: "#0f172a",
     },
     "1244684694956675113": {

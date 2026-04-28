@@ -159,6 +159,34 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-28 evening pass 9)
+
+- Shared-table expansion pass: controlled `DataTable` row expansion is now
+  fully owner-driven instead of being mirrored through an internal controller
+  update after every parent expansion prop change. The details toggle computes
+  the next controlled id set from a ref of the latest controlled rows, so one
+  click no longer causes a parent update plus a second table-controller render
+  and export snapshot update. The virtualized row wrapper component is also
+  stable across expansion/model changes and reads the latest row/container/
+  detail render inputs through a runtime ref, so expansion does not replace the
+  `react-virtuoso` row component type.
+- Regression guard: `DataTable.test.tsx` now asserts that changing only
+  controlled expanded ids renders client row details without rerunning the
+  provider query or publishing a new table snapshot.
+- Browser smoke: `npm run build` passed for `main`, but the main-mode preview
+  could not build blitz tables from `http://127.0.0.1:5173` because
+  `https://api.locutus.link/api/query` rejects the local origin with CORS. After
+  clearing the PWA service worker/cache and using `npm run build-dev` + Vite
+  preview against the local backend endpoint, the roadmap URL built 346 rows.
+  Repeated row-detail samples mounted 66 table rows and measured expand/collapse
+  at ~83/~8ms for the first warm sample, then ~50/~8-10ms. A traced planner run
+  produced 130 assignments; trace steps measured ~70ms for Turn 0 -> trace-state,
+  then ~97ms, ~99.6ms, and ~57ms returning to Turn 0, with 66 rows mounted.
+- Verification: focused `DataTable.test.tsx` passed (16 tests), focused ESLint
+  on `DataTable.tsx` / `DataTable.test.tsx` passed, `npm run typecheck` passed,
+  `npm run build` passed with the existing sourcemap and chunk-size warnings,
+  and `npm run build-dev` passed with existing sourcemap warnings.
+
 ## Recent (2026-04-28 evening pass 8)
 
 - Performance/table pass: `DataTable` / `InMemoryDataTable` now expose a
@@ -232,11 +260,12 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Next
 
-- Performance next pass: run a production/React profile for row-detail toggles
-  and trace stepping. The table reset/full-row replacement path is fixed, but
-  dev samples still show a noisy first Turn 0 -> trace-state transition above
-  the sub-100ms target; confirm production behavior before closing the broader
-  performance acceptance item.
+- Performance next pass: run a true production/React profile for row-detail
+  toggles and trace stepping once the production-origin CORS issue is removed
+  or a same-origin/local proxy is available. The local-API preview is now
+  sub-100ms for repeated row-detail toggles and sampled trace stepping, but the
+  `main` production preview cannot complete table bootstrap from localhost
+  because the remote API rejects that origin.
 - Backend-required gaps remain out of frontend-only scope: objective chooser
   options beyond damage, initial attacks in copied TSV, defender autonomous
   counter-declarations, and non-participant slot-only existing wars need real

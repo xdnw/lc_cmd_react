@@ -594,6 +594,59 @@ describe("DataTable", () => {
     expect(screen.queryByText("Alpha")).toBeNull();
   });
 
+  it("does not publish a new table snapshot when only controlled expansion changes", async () => {
+    const provider: TableDataProvider = {
+      bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
+      query: vi.fn().mockResolvedValue(createPageResult()),
+      querySummary: vi.fn().mockResolvedValue({}),
+      getRowDetails: vi.fn().mockResolvedValue(null),
+      getFilteredRowIds: vi.fn().mockResolvedValue(["row-1"]),
+      exportRows: vi.fn().mockResolvedValue({ columns: ["Name"], rows: [["Alpha"]] }),
+    };
+    const onSnapshotChange = vi.fn();
+    const model = createModel(provider);
+
+    const { rerender } = render(
+      <DataTable
+        table={{ current: null } as React.RefObject<DataTableHandle | null>}
+        model={model}
+        searchSet={new Set()}
+        renderRowDetails={renderStaticRowDetails}
+        rowDetailsMode="client"
+        expandedRowIds={[]}
+        setColumns={vi.fn()}
+        setSort={vi.fn()}
+        onSnapshotChange={onSnapshotChange}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha")).toBeTruthy();
+      expect(onSnapshotChange).toHaveBeenCalled();
+    });
+    const snapshotCallsAfterInitialLoad = onSnapshotChange.mock.calls.length;
+
+    await act(async () => {
+      rerender(
+        <DataTable
+          table={{ current: null } as React.RefObject<DataTableHandle | null>}
+          model={model}
+          searchSet={new Set()}
+          renderRowDetails={renderStaticRowDetails}
+          rowDetailsMode="client"
+          expandedRowIds={["row-1"]}
+          setColumns={vi.fn()}
+          setSort={vi.fn()}
+          onSnapshotChange={onSnapshotChange}
+        />,
+      );
+    });
+
+    expect(screen.getByText("details")).toBeTruthy();
+    expect(provider.query).toHaveBeenCalledTimes(1);
+    expect(onSnapshotChange).toHaveBeenCalledTimes(snapshotCallsAfterInitialLoad);
+  });
+
   it("reruns the provider query with a buffered window when the virtualized viewport reaches the edge", async () => {
     const provider: TableDataProvider = {
       bootstrap: vi.fn().mockResolvedValue(createBootstrap()),

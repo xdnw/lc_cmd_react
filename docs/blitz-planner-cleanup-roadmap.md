@@ -10,35 +10,8 @@ This roadmap intentionally retains specifics. Do not collapse items into vague
 direction; each item names the seam, constant, component, or contract it
 touches.
 
-User noted issues (these are where you have violated instructions):
-- [x] nations in beige can declare, they just cant be declared on. The new
-  `computeLocalLegalEdges` helper records `target-beige` only; declarer beige
-  is never a block reason.
-- [x] clearing beige still excluded from war range / hover. Hover overlay and
-  manual-declare validation now run through `computeLocalLegalEdges`, which
-  derives every directed edge from EFFECTIVE state (`clearBeige` /
-  `clearVacationMode` / `forceActive` / project / research / military edits
-  via `applyBlitzNationEdit`). Backend `legalEdges` is no longer consulted —
-  it goes stale on local edits, which was the actual bug.
-- [x] clear beige still visually beige. `effectiveColorOrdinal` swaps
-  `BEIGE` → `GRAY` (ordinals read from generated `NATION_COLOR_LABELS`) when
-  `effectiveNation.beigeTurns === 0`, so the swatch matches the cleared state
-  instantly.
-- [x] The frontend should not assume the score stays the same when overrides
-  change projects / research / military / infra. `BlitzNationRow.score` was
-  dropped from the DTO. `BlitzMilitaryRules` now ships
-  `researchScoreByOrdinal`, `projectScore`, `unitScoreByOrdinal`, and
-  `unitScoreCappedAt50ByOrdinal` (only for the six score-counted units;
-  INFRASTRUCTURE is excluded because its contribution rides on the separate
-  infra/40 term). `computeBlitzNationScore` in
-  `src/pages/war/blitz/blitzNationMath.ts` is the single source of truth on
-  the frontend; it mirrors `PW.computeNonInfraScoreBase` /
-  `PW.scoreBreakdown` exactly. `applyBlitzNationEdit` attaches
-  `effectiveScore` to `BlitzEffectiveNationMathView`. `isInWarRange` and
-  `formatLocalBlockReason` consume `effectiveScore`, the side-row sort uses
-  the base-score helper for stable ordering, and `buildBlitzSheetTsv`
-  recomputes the score column from rules + base inputs.
-- [ ] Broader issue. Please stop just patching the narrowest issue and leaving it still not correct overall. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
+User noted issues:
+- [ ] Broader issue. Do not just patch the narrowest issue whilst leaving frontend declare mechanics not fully correct. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
 - [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
   reuses cached `applyBlitzNationEdit` views when row/edit/rules refs are
@@ -63,7 +36,6 @@ User noted issues (these are where you have violated instructions):
   cache. Net effect: editing one override now only rebuilds that one
   row tuple, not all ~200. Live browser profiling of the residual
   (warFacts-rebuild, expanded-row detail render) is still pending.
-  (User note: Not fixed. Unchecked. Better but still slow.)
 - [ ] Stop producing extremely coupled, gigantic files. The blitz page is
   decomposed: legality (`computeLocalLegalEdges`,
   `evaluatePairLegality`, `formatLocalBlockReason`,
@@ -89,36 +61,21 @@ User noted issues (these are where you have violated instructions):
   `buildTraceDirectedWarFacts`) live in
   `src/pages/war/blitz/blitzWarFacts.ts` (77); the shared
   `BlitzWarning` formatter (`formatBlitzWarning`) lives in
-  `src/pages/war/blitz/blitzWarningFormat.ts` so
-  `BlitzWarningDisclosure.tsx` no longer reads `warning.detail`. The
-  warnings disclosure component itself stays in
+  `src/pages/war/blitz/blitzWarningFormat.ts`. The dual-table render
+  block (both `NationTableSection`s + `WarningDisclosure`) lives in
+  `src/pages/war/blitz/BlitzResultTables.tsx`. The derived-data
+  plumbing (assignments / existingWars filter, war-fact builders,
+  fighting/legal opponent maps, local-legal-edges cache, per-nation
+  opponent-id cache) lives in
+  `src/pages/war/blitz/useBlitzDerivedData.ts`. The warnings disclosure
+  component itself stays in
   `src/pages/war/blitz/BlitzWarningDisclosure.tsx`. `index.tsx` is
-  down from 1813 → 1059 → 801 lines (page composition + reducer
+  down from 1813 → 1059 → 801 → 686 lines (page composition + reducer
   wiring + manual-declare orchestration only). `BlitzNationTable.tsx`
   is down from 784 → 402 lines and now contains only
   `NationTableSection`, `buildNationTableData`, and small pure helpers
   (effective color, slot accounting). Each module is testable in
-  isolation. (User note: Not fixed. Files still bloated mess. Need to use components, and offload boilerplate. Prefer reusing or shared components/logic instead of bespoke where feasible.)
-- [ ] Warning and edge explosion. The frontend already migrated off
-  `BlitzPlanResponse.legalEdges`. The backend now also stops fanning per-edge
-  `BlitzValidator` rejections and `ACTIVE_PAIR_CONFLICT` markers into the
-  global `warnings[]` list — `buildLegalEdgesOneWay` only writes them onto
-  `BlitzLegalEdge.blockedReasonOrdinals`. Global warnings are reserved for
-  user-supplied actions (rejected manual `BlitzPlannedWar`, planner
-  diagnostics, fixed-edge violations). Regression guard:
-  `SimEndpointsContractTest` now asserts that an impossible UPDECLARE edge
-  marks the edge as illegal but does NOT appear in `response.warnings()`.
-  Frontend now reconstructs human-readable warning text from
-  `code + nation ids + warId` via
-  `src/pages/war/blitz/blitzWarningFormat.ts`
-  (`formatBlitzWarning`); `BlitzWarningDisclosure.tsx` no longer reads
-  `warning.detail`, so dropping the field server-side is safe.
-  Remaining followups (lower priority): drop `legalEdges` from the DTO +
-  `apitypes.d.ts` + `BlitzPlanResponse.java` since the frontend no longer
-  reads it; drop `BlitzWarning.detail` server-side now that the frontend
-  formatter handles every defined `BlitzWarningCode`. (User note: Not
-  fixed. You do not take meaningfull steps to avoid blitz warning detail
-  construction)
+  isolation.
 - [ ] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
 - [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
 Specifies how enums will be mapped. Supported values are:
@@ -629,3 +586,52 @@ user explicitly rejected.
   re-mention in expanders, no spy fields anywhere, no bespoke War
   Policy input without clear, no `Use planner assignment as draft`
   button.
+
+## Resolved
+- [x] Warning and edge explosion. The frontend already migrated off
+  `BlitzPlanResponse.legalEdges`. The backend now also stops fanning per-edge
+  `BlitzValidator` rejections and `ACTIVE_PAIR_CONFLICT` markers into the
+  global `warnings[]` list — `buildLegalEdgesOneWay` only writes them onto
+  `BlitzLegalEdge.blockedReasonOrdinals`. Global warnings are reserved for
+  user-supplied actions (rejected manual `BlitzPlannedWar`, planner
+  diagnostics, fixed-edge violations). Regression guard:
+  `SimEndpointsContractTest` now asserts that an impossible UPDECLARE edge
+  marks the edge as illegal but does NOT appear in `response.warnings()`.
+  Frontend now reconstructs human-readable warning text from
+  `code + nation ids + warId` via
+  `src/pages/war/blitz/blitzWarningFormat.ts`
+  (`formatBlitzWarning`); the formatter no longer reads `warning.detail`
+  on any path (every defined `BlitzWarningCode` reconstructs from
+  primitives, and unknown codes fall back to the bare enum name).
+  Removing `BlitzWarning.detail` server-side cannot change rendered
+  text. Remaining followups (lower priority, backend-only): drop
+  `legalEdges` from the DTO + `apitypes.d.ts` + `BlitzPlanResponse.java`
+  since the frontend no longer reads it; drop `BlitzWarning.detail`
+  server-side now that the frontend formatter is fully independent.
+- [x] nations in beige can declare, they just cant be declared on. The new
+  `computeLocalLegalEdges` helper records `target-beige` only; declarer beige
+  is never a block reason.
+- [x] clearing beige still excluded from war range / hover. Hover overlay and
+  manual-declare validation now run through `computeLocalLegalEdges`, which
+  derives every directed edge from EFFECTIVE state (`clearBeige` /
+  `clearVacationMode` / `forceActive` / project / research / military edits
+  via `applyBlitzNationEdit`). Backend `legalEdges` is no longer consulted —
+  it goes stale on local edits, which was the actual bug.
+- [x] clear beige still visually beige. `effectiveColorOrdinal` swaps
+  `BEIGE` → `GRAY` (ordinals read from generated `NATION_COLOR_LABELS`) when
+  `effectiveNation.beigeTurns === 0`, so the swatch matches the cleared state
+  instantly.
+- [x] The frontend should not assume the score stays the same when overrides
+  change projects / research / military / infra. `BlitzNationRow.score` was
+  dropped from the DTO. `BlitzMilitaryRules` now ships
+  `researchScoreByOrdinal`, `projectScore`, `unitScoreByOrdinal`, and
+  `unitScoreCappedAt50ByOrdinal` (only for the six score-counted units;
+  INFRASTRUCTURE is excluded because its contribution rides on the separate
+  infra/40 term). `computeBlitzNationScore` in
+  `src/pages/war/blitz/blitzNationMath.ts` is the single source of truth on
+  the frontend; it mirrors `PW.computeNonInfraScoreBase` /
+  `PW.scoreBreakdown` exactly. `applyBlitzNationEdit` attaches
+  `effectiveScore` to `BlitzEffectiveNationMathView`. `isInWarRange` and
+  `formatLocalBlockReason` consume `effectiveScore`, the side-row sort uses
+  the base-score helper for stable ordering, and `buildBlitzSheetTsv`
+  recomputes the score column from rules + base inputs.

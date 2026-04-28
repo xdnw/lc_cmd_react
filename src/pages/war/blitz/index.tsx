@@ -37,16 +37,10 @@ import {
   type BlitzNationEditDraft,
 } from "./blitzState";
 import {
-  buildOpponentLookupFromFacts,
-  buildWarFactLookup,
-  computeLocalLegalEdges,
-  createLocalLegalEdgesCache,
   type BlitzNationLabel,
-  type DirectedWarFact,
-  type LegalEdgeBlockReason,
-  type LocalLegalEdges,
 } from "./blitzLegality";
 import { useBlitzRowHover } from "./useBlitzRowHover";
+import { useBlitzDerivedData } from "./useBlitzDerivedData";
 import { validateManualDeclarations } from "./blitzManualDeclare";
 import { BlitzStage1Form } from "./BlitzStage1Form";
 import {
@@ -59,12 +53,9 @@ import {
 } from "./BlitzControlBands";
 import {
   BlitzRulesContext,
-  NationTableSection,
-  buildDirectedWarFacts,
-  buildTraceDirectedWarFacts,
   passthroughEffectiveNation,
 } from "./BlitzNationTable";
-import { WarningDisclosure } from "./BlitzWarningDisclosure";
+import { BlitzResultTables } from "./BlitzResultTables";
 
 const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const WAR_POLICY_OPTIONS = COMMANDS.options.WarPolicy?.options ?? WAR_POLICY_LABELS;
@@ -387,10 +378,6 @@ export default function BlitzPlannerPage() {
     }
     return next;
   }, [nationRows, rules, state.nationEditsById]);
-  // Reused across `computeLocalLegalEdges` calls so unchanged directed pairs
-  // skip the full evaluation. Editing one nation invalidates O(N) entries,
-  // not O(N²).
-  const localLegalEdgesCacheRef = useRef(createLocalLegalEdgesCache());
   const hasTables = attackerRows.length > 0 || defenderRows.length > 0;
   const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
@@ -519,81 +506,28 @@ export default function BlitzPlannerPage() {
     setOrdinalField("rebuyModeOrdinal", Number(value));
   }, [setOrdinalField]);
 
-  const assignments = useMemo(() => (activeResponse?.assignments ?? []).filter((assignment) => !removedAssignmentKeys.has(`${assignment.declarerNationId}:${assignment.targetNationId}`)), [activeResponse?.assignments, removedAssignmentKeys]);
-  const existingWars = useMemo(() => (activeResponse?.existingWars ?? []).filter((war) => !removedExistingWarIds.has(war.warId)), [activeResponse?.existingWars, removedExistingWarIds]);
-  const activePairConflictWars = useMemo(() => {
-    const byWarId = new Map<number, BlitzExistingWar>();
-    knownActiveWars.forEach((war) => {
-      if (!removedExistingWarIds.has(war.warId)) {
-        byWarId.set(war.warId, war);
-      }
-    });
-    existingWars.forEach((war) => byWarId.set(war.warId, war));
-    return Array.from(byWarId.values());
-  }, [existingWars, knownActiveWars, removedExistingWarIds]);
-  const warFacts = useMemo(() => buildDirectedWarFacts({
-    existingWars,
+  const {
     assignments,
+    existingWars,
+    warFacts,
+    warFactsByNationId,
+    fightingOpponentIdsByNationId,
+    localLegalEdges,
+    legalOpponentIdsByNationId,
+  } = useBlitzDerivedData({
+    activeResponse,
+    knownActiveWars,
+    removedExistingWarIds,
+    removedAssignmentKeys,
     manualWars: state.manualWars,
-  }), [assignments, existingWars, state.manualWars]);
-  const visibleWarFacts = useMemo(
-    () => canRemoveWarFacts ? warFacts : buildTraceDirectedWarFacts(traceFrame?.wars ?? []),
-    [canRemoveWarFacts, traceFrame?.wars, warFacts],
-  );
-  const warFactsByNationId = useMemo(() => buildWarFactLookup(visibleWarFacts), [visibleWarFacts]);
-  const fightingOpponentIdsByNationId = useMemo(() => buildOpponentLookupFromFacts(visibleWarFacts), [visibleWarFacts]);
-  const localLegalEdges = useMemo<LocalLegalEdges>(() => {
-    if (!rules) {
-      return {
-        legalOffensiveByDeclarer: new Map<number, Set<number>>(),
-        legalDefensiveByTarget: new Map<number, Set<number>>(),
-        blockReasonsByKey: new Map<string, LegalEdgeBlockReason[]>(),
-      };
-    }
-    return computeLocalLegalEdges({
-      attackerRows,
-      defenderRows,
-      effectiveNationById,
-      warFacts,
-      activePairConflictWars,
-      rules,
-      sideModeOrdinal: state.sideModeOrdinal,
-      passthroughEffective: passthroughEffectiveNation,
-      cache: localLegalEdgesCacheRef.current,
-    });
-  }, [activePairConflictWars, attackerRows, defenderRows, effectiveNationById, rules, state.sideModeOrdinal, warFacts]);
-  // Per-nation opponent-id arrays. Held by ref so unchanged buckets keep
-  // their array identity across renders even when `localLegalEdges`
-  // recomputes — the row-tuple cache in BlitzNationTable depends on this
-  // referential stability to avoid rebuilding every row whenever any one
-  // nation's overrides change.
-  const legalOpponentIdsCacheRef = useRef<Map<number, number[]>>(new Map());
-  const legalOpponentIdsByNationId = useMemo(() => {
-    const merged = new Map<number, Set<number>>();
-    localLegalEdges.legalOffensiveByDeclarer.forEach((targets, declarerId) => {
-      const bucket = merged.get(declarerId) ?? new Set<number>();
-      targets.forEach((targetId) => bucket.add(targetId));
-      merged.set(declarerId, bucket);
-    });
-    localLegalEdges.legalDefensiveByTarget.forEach((declarers, targetId) => {
-      const bucket = merged.get(targetId) ?? new Set<number>();
-      declarers.forEach((declarerId) => bucket.add(declarerId));
-      merged.set(targetId, bucket);
-    });
-    const cache = legalOpponentIdsCacheRef.current;
-    const next = new Map<number, number[]>();
-    merged.forEach((opponents, nationId) => {
-      const sorted = Array.from(opponents).sort((left, right) => left - right);
-      const cached = cache.get(nationId);
-      if (cached && cached.length === sorted.length && cached.every((value, index) => value === sorted[index])) {
-        next.set(nationId, cached);
-      } else {
-        next.set(nationId, sorted);
-      }
-    });
-    legalOpponentIdsCacheRef.current = next;
-    return next;
-  }, [localLegalEdges.legalDefensiveByTarget, localLegalEdges.legalOffensiveByDeclarer]);
+    attackerRows,
+    defenderRows,
+    effectiveNationById,
+    rules,
+    sideModeOrdinal: state.sideModeOrdinal,
+    canRemoveWarFacts,
+    traceFrameWars: traceFrame?.wars,
+  });
   // useBlitzRowHover applies hover styling imperatively against the section
   // refs, so the React tree is not re-rendered on pointer enter/leave. The
   // facts/legality maps it reads from are passed via a ref so the listeners
@@ -607,7 +541,6 @@ export default function BlitzPlannerPage() {
   }, hasTables);
   const tsvResponse = useMemo(() => activeResponse ? { ...activeResponse, assignments } : null, [activeResponse, assignments]);
   const tsvText = useMemo(() => buildBlitzSheetTsv(tsvResponse), [tsvResponse]);
-  const warningCount = (activeResponse?.warnings.length ?? 0) + (activeResponse?.diagnostics.length ?? 0);
   const selectedAttackers = useMemo(() => selectedSideIds(selectedNationIds, attackerRows), [attackerRows, selectedNationIds]);
   const selectedDefenders = useMemo(() => selectedSideIds(selectedNationIds, defenderRows), [defenderRows, selectedNationIds]);
   const attackerNationIdSet = useMemo(() => new Set(attackerRows.map((row) => row.nationId)), [attackerRows]);
@@ -766,53 +699,31 @@ export default function BlitzPlannerPage() {
         />
 
       {hasTables ? (
-        <div className="grid gap-3 xl:grid-cols-2">
-          <NationTableSection
-            title="Attackers"
-            rows={attackerRows}
-            nationEditsById={state.nationEditsById}
-            effectiveNationById={effectiveNationById}
-            lookupByNationId={lookupByNationId}
-            fightingOpponentIdsByNationId={fightingOpponentIdsByNationId}
-            warFactsByNationId={warFactsByNationId}
-            warFacts={warFacts}
-            legalOpponentIdsByNationId={legalOpponentIdsByNationId}
-            traceByNationId={traceByNationId}
-            selectedNationIds={selectedNationIds}
-            onSelectedNationIdsChange={handleSelectedNationIdsChange}
-            containerRef={attackerSectionRef}
-            onRemoveManualWar={removeManualWar}
-            onRemoveExistingWar={removeExistingWar}
-            onRemoveAssignment={removeAssignment}
-            canRemoveWarFacts={canRemoveWarFacts}
-            expandedRowIds={expandedNationIds}
-            onExpandedRowIdsChange={handleExpandedNationIdsChange}
-          />
-          <NationTableSection
-            title="Defenders"
-            rows={defenderRows}
-            nationEditsById={state.nationEditsById}
-            effectiveNationById={effectiveNationById}
-            lookupByNationId={lookupByNationId}
-            fightingOpponentIdsByNationId={fightingOpponentIdsByNationId}
-            warFactsByNationId={warFactsByNationId}
-            warFacts={warFacts}
-            legalOpponentIdsByNationId={legalOpponentIdsByNationId}
-            traceByNationId={traceByNationId}
-            selectedNationIds={selectedNationIds}
-            onSelectedNationIdsChange={handleSelectedNationIdsChange}
-            containerRef={defenderSectionRef}
-            onRemoveManualWar={removeManualWar}
-            onRemoveExistingWar={removeExistingWar}
-            onRemoveAssignment={removeAssignment}
-            canRemoveWarFacts={canRemoveWarFacts}
-            expandedRowIds={expandedNationIds}
-            onExpandedRowIdsChange={handleExpandedNationIdsChange}
-          />
-        </div>
+        <BlitzResultTables
+          attackerRows={attackerRows}
+          defenderRows={defenderRows}
+          nationEditsById={state.nationEditsById}
+          effectiveNationById={effectiveNationById}
+          lookupByNationId={lookupByNationId}
+          fightingOpponentIdsByNationId={fightingOpponentIdsByNationId}
+          warFactsByNationId={warFactsByNationId}
+          warFacts={warFacts}
+          legalOpponentIdsByNationId={legalOpponentIdsByNationId}
+          traceByNationId={traceByNationId}
+          selectedNationIds={selectedNationIds}
+          onSelectedNationIdsChange={handleSelectedNationIdsChange}
+          attackerSectionRef={attackerSectionRef}
+          defenderSectionRef={defenderSectionRef}
+          onRemoveManualWar={removeManualWar}
+          onRemoveExistingWar={removeExistingWar}
+          onRemoveAssignment={removeAssignment}
+          canRemoveWarFacts={canRemoveWarFacts}
+          expandedNationIds={expandedNationIds}
+          onExpandedNationIdsChange={handleExpandedNationIdsChange}
+          warnings={activeResponse?.warnings ?? []}
+          diagnostics={activeResponse?.diagnostics ?? []}
+        />
       ) : null}
-
-      {warningCount > 0 ? <WarningDisclosure warnings={activeResponse?.warnings ?? []} diagnostics={activeResponse?.diagnostics ?? []} lookupByNationId={lookupByNationId} /> : null}
     </div>
     </BlitzRulesContext.Provider>
   );

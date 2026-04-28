@@ -140,6 +140,27 @@ Use note: stop using this file as a changelog/history dump.
   status, `Assignments 0`, preview/run split wording, and the disabled
   `Keep planner assignment` control.
 
+## Recent (2026-04-28 evening pass 4)
+
+- Page split: `index.tsx` no longer renders the dual `NationTableSection`
+  block or wires the `WarningDisclosure`; that markup lives in
+  `src/pages/war/blitz/BlitzResultTables.tsx`. The derived-data plumbing
+  (assignments / existingWars filter, activePairConflictWars, war-fact
+  builders, fighting/legal opponent maps, the local-legal-edges cache, and
+  the per-nation opponent-id array cache) lives in
+  `src/pages/war/blitz/useBlitzDerivedData.ts`. The page now feeds the
+  hook (`useBlitzDerivedData`) one input record and consumes a flat output
+  shape, so `index.tsx` no longer holds the legal-edges or opponent-id
+  refs and no longer threads `buildDirectedWarFacts` /
+  `buildTraceDirectedWarFacts` / `computeLocalLegalEdges` directly.
+- `formatBlitzWarning` no longer reads `warning.detail` even on the
+  unknown-code fallback path. Every defined `BlitzWarningCode` is
+  reconstructed from primitives, and an unrecognized code falls back to
+  the bare enum name. Removing `BlitzWarning.detail` server-side cannot
+  change rendered text; the frontend dependency is fully gone.
+- File sizes: `index.tsx` 774 → 686. New: `BlitzResultTables.tsx` (~95),
+  `useBlitzDerivedData.ts` (~165).
+
 ## Recent (2026-04-28 evening pass 3)
 
 - `BlitzNationTable.tsx` decomposed into focused modules. `index.tsx` /
@@ -408,6 +429,8 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 4, page split + warning-detail dependency drop, 19 pass)
+- `npx tsc --noEmit -p tsconfig.json` (2026-04-28 evening pass 4, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 2, decomposition + incremental legality cache, 19 pass)
 - `npx tsc --noEmit -p tsconfig.json` (2026-04-28 evening pass 2, exit 0)
 - `runTests: src/pages/war/blitz/blitzState.test.ts` (2026-04-28 score-recompute pass, 19 pass)

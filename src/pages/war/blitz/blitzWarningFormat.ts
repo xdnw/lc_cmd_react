@@ -6,8 +6,11 @@ import { formatNationLabel, type BlitzNationLabel } from "./blitzLegality";
  * the message from `code + attackerNationId + defenderNationId + warId`
  * so the wire format does not need to ship a `detail` string at all
  * (roadmap §4 — "drop BlitzWarning.detail when the payload is
- * reconstructable from primitives"). Backend `warning.detail` is only
- * used as a last-resort fallback for unrecognized codes.
+ * reconstructable from primitives"). The backend-supplied `detail`
+ * field is intentionally NOT read here: every defined `BlitzWarningCode`
+ * has a case below, and an unknown code falls back to its enum name so
+ * removing `detail` server-side never silently drops information from
+ * the UI.
  */
 export function formatBlitzWarning(
   warning: BlitzWarning,
@@ -62,9 +65,9 @@ export function formatBlitzWarning(
     case "TARGET_NOT_ENEMY":
       return `${pair}: target is not on the opposing side${warSuffix}`;
     default:
-      // Unknown code: fall back to the backend-supplied detail string so we
-      // never silently drop information for codes the frontend does not yet
-      // know about.
-      return warning.detail || warning.code;
+      // Unknown code: fall back to the bare enum name. We deliberately do
+      // not read warning.detail so dropping the field server-side cannot
+      // change the rendered text.
+      return warning.code;
   }
 }

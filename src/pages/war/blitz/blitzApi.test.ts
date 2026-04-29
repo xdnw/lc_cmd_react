@@ -11,7 +11,7 @@ import {
   PLANNER_DIAGNOSTIC_SEVERITY_LABELS,
   TURN_1_DECLARE_POLICY_LABELS,
 } from "./blitzApi";
-import { BLITZ_EXACT_OVERRIDE_UNITS } from "./blitzMilitaryUnits";
+import { BLITZ_COMPACT_TABLE_UNITS, BLITZ_EXACT_OVERRIDE_UNITS } from "./blitzMilitaryUnits";
 
 type CommandOptionMap = Record<string, { options?: readonly string[] }>;
 
@@ -42,5 +42,14 @@ describe("blitz API enum labels", () => {
 
   it("limits exact military override controls to non-MMR war units", () => {
     expect(BLITZ_EXACT_OVERRIDE_UNITS.map((unit) => unit.name)).toEqual(["MISSILE", "NUKE"]);
+  });
+
+  it("derives compact table unit ordinals from generated military-unit metadata", () => {
+    expect(BLITZ_COMPACT_TABLE_UNITS.map((unit) => [unit.name, unit.ordinal])).toEqual([
+      ["SOLDIER", commandOptions.MilitaryUnit?.options?.indexOf("SOLDIER")],
+      ["TANK", commandOptions.MilitaryUnit?.options?.indexOf("TANK")],
+      ["AIRCRAFT", commandOptions.MilitaryUnit?.options?.indexOf("AIRCRAFT")],
+      ["SHIP", commandOptions.MilitaryUnit?.options?.indexOf("SHIP")],
+    ]);
   });
 });

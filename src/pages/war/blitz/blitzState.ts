@@ -32,6 +32,7 @@ import {
   labelFromOrdinal,
 } from "./blitzApi";
 import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation } from "./blitzNationMath";
+import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
 
 export type BlitzResultMode = "preview" | "run";
 export type BlitzForceActiveValue = "AUTO" | "TRUE" | "FALSE";
@@ -849,6 +850,13 @@ function compareAssignments(left: BlitzAssignedWar, right: BlitzAssignedWar, nat
   return left.declarerNationId - right.declarerNationId;
 }
 
+function compactTableUnitCounts(row: BlitzNationRow): string[] {
+  return BLITZ_COMPACT_TABLE_UNIT_NAMES.map((name) => {
+    const ordinal = blitzUnitByName(name)?.ordinal;
+    return String(ordinal == null ? 0 : (row.unitsByMilitaryUnitOrdinal[ordinal] ?? 0));
+  });
+}
+
 function escapeFormulaText(value: string): string {
   return value.split('"').join('""');
 }
@@ -924,10 +932,7 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, options: 
       hyperlinkFormula(nationUrl(defender.nationId), nationLabel),
       String(defender.cities),
       formatDecimal(defender.avgInfraCents / 100),
-      String(defender.unitsByMilitaryUnitOrdinal[0] ?? 0),
-      String(defender.unitsByMilitaryUnitOrdinal[1] ?? 0),
-      String(defender.unitsByMilitaryUnitOrdinal[2] ?? 0),
-      String(defender.unitsByMilitaryUnitOrdinal[3] ?? 0),
+      ...compactTableUnitCounts(defender),
       formatDecimal(response.rules ? computeBlitzNationScore(defender.cities, defender.projectBits, defender.researchBits, defender.avgInfraCents, defender.unitsByMilitaryUnitOrdinal, response.rules) : 0),
       String(defender.beigeTurns),
       formatInactiveMinutes(defender.inactiveMinutes),

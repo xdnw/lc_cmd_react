@@ -138,9 +138,12 @@ Use note: stop using this file as a changelog/history dump.
   uncapped unit caps, and the row background renders as a full-row
   militarization progress bar whose color smoothly interpolates red (0%, weak)
   through yellow to green (100%, strong); the per-cell unit-% badges and the
-  expander buy/unit chips use the same red→green scale. The compact table path
-  now uses tighter shared-table density, narrower fixed column widths, and hover
-  titles for emoji headers.
+  expander buy/unit chips use the same red→green scale. Compact table unit
+  columns, missile/nuke counts, TSV unit columns, and missile/nuke buy math now
+  resolve MilitaryUnit ordinals through generated `COMMANDS.options` metadata
+  in `blitzMilitaryUnits.ts` instead of assuming fixed array positions. The
+  compact table path now uses tighter shared-table density, narrower fixed
+  column widths, and hover titles for emoji headers.
   Hovering a row dims unrelated rows and uses
   distinct left-border treatments for offensive fighting, defensive fighting,
   both fighting, both-range, offensive-range, and defensive-range rows while
@@ -188,6 +191,25 @@ Use note: stop using this file as a changelog/history dump.
   `Keep planner assignment` control. The obsolete reducer action that converted
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
+
+## Recent (2026-04-29 unit metadata cleanup pass)
+
+- Closed the remaining production hard-coded MilitaryUnit ordinal usage in the
+  blitz frontend. `blitzMilitaryUnits.ts` is now the single metadata seam for
+  compact table units, exact missile/nuke controls, and missile/nuke lookup;
+  table row construction, TSV export, and buy-cap math read generated
+  `COMMANDS.options.MilitaryUnit` ordinals through that helper instead of
+  indexing `[0]`, `[1]`, `[2]`, `[3]`, `[5]`, or `[6]` directly.
+- Updated roadmap §4.1 to reflect that `BlitzMilitaryRules` now ships the
+  game-rule constants/coefficient tables needed for local draft-edit math, so
+  the frontend can stay responsive without a per-keystroke `/blitzplan` round
+  trip.
+- Verification: focused blitz tests passed (`blitzApi.test.ts`,
+  `blitzState.test.ts`, `blitzLegality.test.ts`), focused ESLint passed,
+  `npm run typecheck` passed, and `npm run build` passed. A fallback Chromium
+  screenshot smoke loaded the roadmap URL app shell; full interactive
+  Playwright smoke was not completed because the temporary npx runner could not
+  resolve `@playwright/test` from this repo without installing it locally.
 
 ## Recent (2026-04-29 route override + exact override pass)
 

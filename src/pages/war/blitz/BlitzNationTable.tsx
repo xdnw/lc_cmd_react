@@ -26,6 +26,7 @@ import { NATION_COLUMNS } from "./BlitzNationColumns";
 import { NationReadOnlyDetails } from "./BlitzNationRowDetails";
 import { BlitzRulesContext, useBlitzRulesOrNull } from "./BlitzRulesContext";
 import { buildMilitarizationProgressStyle } from "./blitzNationStyles";
+import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
 
 // Re-exports kept so existing import paths from `index.tsx` and tests do not
 // have to chase every module move. New code should import from the targeted
@@ -106,8 +107,20 @@ function unitPercent(units: readonly number[], caps: readonly number[], ordinal:
   return Math.max(0, Math.min(100, Math.round(((units[ordinal] ?? 0) / cap) * 100)));
 }
 
-function militaryStrength(units: readonly number[]): number {
-  return Math.round(((units[0] ?? 0) / 1000) + ((units[1] ?? 0) * 40) + ((units[2] ?? 0) * 100));
+function militaryStrength(units: readonly number[], rules: BlitzMilitaryRules): number {
+  return Math.round(units.reduce((total, amount, ordinal) => total + ((rules.unitScoreByOrdinal[ordinal] ?? 0) * amount), 0));
+}
+
+function unitCountByName(units: readonly number[], name: "MISSILE" | "NUKE"): number {
+  const ordinal = blitzUnitByName(name)?.ordinal;
+  return ordinal == null ? 0 : (units[ordinal] ?? 0);
+}
+
+function compactUnitPercents(units: readonly number[], caps: readonly number[]): number[] {
+  return BLITZ_COMPACT_TABLE_UNIT_NAMES.map((name) => {
+    const ordinal = blitzUnitByName(name)?.ordinal;
+    return ordinal == null ? 0 : unitPercent(units, caps, ordinal);
+  });
 }
 
 function toNationIdListLabel(ids: readonly number[], labelById: Map<number, BlitzNationLabel>): string {
@@ -203,8 +216,8 @@ export function buildNationTableData(options: {
     const infra = trace?.cityInfra.length
       ? trace.cityInfra.reduce((total, value) => total + value, 0) / trace.cityInfra.length
       : effectiveNation.avgInfraCents / 100;
-    const missiles = units[5] ?? 0;
-    const nukes = units[6] ?? 0;
+    const missiles = unitCountByName(units, "MISSILE");
+    const nukes = unitCountByName(units, "NUKE");
     const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
     const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, (defensiveSlotCap - nation.freeDefensiveSlots) + draftSlotUse.defensive));
     const effectiveVmTurns = Math.max(0, effectiveNation.vmTurns ?? 0);
@@ -220,15 +233,12 @@ export function buildNationTableData(options: {
       formatNationLabel(nation.nationId, options.lookupByNationId),
       nation.cities,
       formatDecimal(infra),
-      unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 0),
-      unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 1),
-      unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 2),
-      unitPercent(units, effectiveNation.unitCapsByMilitaryUnitOrdinal, 3),
+      ...compactUnitPercents(units, effectiveNation.unitCapsByMilitaryUnitOrdinal),
       `${missiles}|${nukes}`,
       offDefLabel,
       nation.nationId,
       nation.activityBp,
-      militaryStrength(units),
+      militaryStrength(units, options.rules),
       Boolean(edit?.forceActive && edit.forceActive !== "AUTO"),
       Boolean(edit?.avgInfraCents.trim()),
       Boolean(edit && (Object.values(edit.unitCounts).some((value) => value?.trim()) || Object.values(edit.unitsBoughtToday).some((value) => value?.trim()))),

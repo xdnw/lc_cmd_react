@@ -14,6 +14,7 @@ export type BlitzMilitaryUnitMeta = {
 const MILITARY_UNIT_OPTIONS = COMMANDS.options.MilitaryUnit?.options ?? [];
 
 const DISPLAY_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP", "MISSILE", "NUKE"] as const;
+export const BLITZ_COMPACT_TABLE_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP"] as const;
 const UNCAPPED_UNIT_NAMES = new Set<BlitzMilitaryUnitName>(["MISSILE", "NUKE"]);
 const UNIT_EMOJI_BY_NAME: Record<BlitzMilitaryUnitName, string> = {
   SOLDIER: "🪖",
@@ -42,3 +43,16 @@ export const BLITZ_UNCAPPED_UNIT_ORDINALS = new Set<number>(
 );
 
 export const BLITZ_EXACT_OVERRIDE_UNITS: readonly BlitzMilitaryUnitMeta[] = BLITZ_DISPLAY_UNITS.filter((unit) => unit.uncapped);
+
+const BLITZ_UNIT_BY_NAME = new Map<BlitzMilitaryUnitName, BlitzMilitaryUnitMeta>(
+  BLITZ_DISPLAY_UNITS.map((unit) => [unit.name, unit]),
+);
+
+export const BLITZ_COMPACT_TABLE_UNITS: readonly BlitzMilitaryUnitMeta[] = BLITZ_COMPACT_TABLE_UNIT_NAMES.flatMap((name) => {
+  const unit = BLITZ_UNIT_BY_NAME.get(name);
+  return unit ? [unit] : [];
+});
+
+export function blitzUnitByName(name: BlitzMilitaryUnitName): BlitzMilitaryUnitMeta | undefined {
+  return BLITZ_UNIT_BY_NAME.get(name);
+}

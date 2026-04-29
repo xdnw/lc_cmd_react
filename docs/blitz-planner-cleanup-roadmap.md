@@ -13,15 +13,9 @@ direction; each item names the seam, constant, component, or contract it
 touches.
 
 User noted issues:
+- [ ] even if i change `simulate turns` in the frontend, the trace is only a few turns long.
 - [ ] Allow turn 1 counters doesn't assign any counters it seems?, and the sim trace often has the defending side not declare any wars (even past turn 1) (though sometimes it does)
 - [ ] if I set the war goal to control, max military, force active etc. a lot of nations for a blitz don't declare any wars, and then some declare max wars (e.g. 7/7) (which is a sign they over extend, especially if they get countered (which they don't because the defending side doesn't seem to counter properly?)). It makes no sense. Blitzing is the best time to declare, and control goal I would expect to see (when force active/mmr etc) a more even distribution of say some reasonable number of war declares rather than 0 declares and sporadic max declares, and the opponent not countering. (side note: worth raising the default simulate turns as wars don't get resolved within 6 turns (though that obviously won't solve the issue))
-- [x] Add support for via query string initializing the page with some overrides (to all nations) e.g. would be useful to have a version of the above link with every nation with their beige/vm cleared, activity forced, and set to 5553, and avg infra 2500 (to simulate a wartime scenario quicker)
-  Done: after Stage 1 resolves real nation rows, route override params apply to
-  every resolved nation through the same draft-edit reducer path used by bulk
-  overrides. Supported keys are `forceActive=true|false`, `clearBeige=true`,
-  `clearVacationMode=true` (alias `clearVM=true`), `unitMmr=5553` (alias
-  `mmr=5553`), `buyMmr=1111`, and `avgInfra=2500`. The committed Stage 1 query
-  writer preserves these keys but does not churn them during selector edits.
 - [ ] Broader issue. Do not just patch the narrowest issue whilst leaving frontend declare mechanics not fully correct. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
 - [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
@@ -115,13 +109,6 @@ User noted issues:
   `NationTableSection`, `buildNationTableData`, and small pure helpers
   (effective color, slot accounting). Each module is testable in
   isolation.
-- [x] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
-  Done for the blitz response contract without changing the shared frontend
-  mapper: `BlitzWarning` now serializes `codeOrdinal`, and
-  `PlannerDiagnostic` now serializes `codeOrdinal` / `severityOrdinal` /
-  `nationRoleOrdinal` while keeping backend enum constructors/accessors for
-  planner code and tests. The frontend labels those ordinals through
-  `COMMANDS.options` metadata instead of response enum strings.
 - [ ] Switch typescript generator in backend (build.gradle) to output number based enums if that helps e.g. <mapEnum>
 Specifies how enums will be mapped. Supported values are:
 asUnion - creates type alias to union of string enum values
@@ -564,23 +551,32 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 4.1 Generated constants instead of frontend math
 
-- [ ] Generate, alongside `apitypes.d.ts`, the following so the
+- [x] Generate, alongside `apitypes.d.ts`, the following so the
   frontend reads values instead of hard-coding them:
-  - [ ] Unit caps per city tier.
-  - [ ] Daily rebuy-cap formula coefficients (per-unit).
-  - [ ] MMR ordinal layout.
-  - [ ] Project bit ordinals.
-  - [ ] Research bit ordinals.
-  - [ ] War range constants (`WAR_RANGE_MIN = 0.75`,
+  Done: the `/blitzplan` response carries `BlitzMilitaryRules`, and the
+  frontend generated type includes war range, slot caps, MMR unit ordinals,
+  per-unit cap/buy coefficients, project ordinals, research bit layout,
+  military project ordinals, and score coefficients. Military unit display
+  ordinals come from generated `COMMANDS.options.MilitaryUnit` through
+  `blitzMilitaryUnits.ts`; compact table rows, TSV export, and missile/nuke
+  buy math no longer index hard-coded unit positions.
+  - [x] Unit caps per city tier.
+  - [x] Daily rebuy-cap formula coefficients (per-unit).
+  - [x] MMR ordinal layout.
+  - [x] Project bit ordinals.
+  - [x] Research bit ordinals.
+  - [x] War range constants (`WAR_RANGE_MIN = 0.75`,
     `WAR_RANGE_MAX = 2.5`).
-- [ ] Replace every callsite in
+- [x] Replace every callsite in
   `applyBlitzNationEdit`, `dailyBuyCapForMmr`, `decodeProjectBits`,
   `formatResearchBits`, `parseProjectBitsInput`, `parseResearchBitsInput`,
   `MILITARY_PROJECT_NAMES`, `BlitzEffectiveNationMathView`,
   `BlitzNationEditMathView`, `BlitzNationRowMathView`, `diffBits`,
   `mmrOverridesForNation` with thin wrappers over the generated
-  constants.
-- [ ] No per-keystroke `/blitzplan` round-trip. Latency regression is
+  constants. Done as `BlitzMilitaryRules`/`COMMANDS.options` driven helpers;
+  the remaining frontend math exists only to apply local draft edits
+  immediately from backend-provided coefficients and ordinals.
+- [x] No per-keystroke `/blitzplan` round-trip. Latency regression is
   unacceptable.
 
 ### 4.2 Generated enum labels
@@ -738,6 +734,10 @@ user explicitly rejected.
 - [ ] No file under `src/pages/war/blitz/` reimplements P&W constants,
   game-rule math, generic UI primitives, query-string parsing, or
   placeholder column strings.
+  Progress: production blitz code no longer hard-codes military-unit array
+  positions for compact tables, TSV export, exact missile/nuke overrides, or
+  missile/nuke buy math; those paths all go through generated
+  `COMMANDS.options.MilitaryUnit` metadata in `blitzMilitaryUnits.ts`.
 - [ ] Compact tables show exactly the columns listed in §2.3 with the
   styling rules above.
 - [ ] Hover, expand, frame-step interaction lag is sub-frame in
@@ -826,3 +826,17 @@ user explicitly rejected.
   soldier/tank/aircraft/ship values remain covered by unit/buy MMR controls and
   max-units; the reducer still keeps ordinal-bucket support for request
   serialization and tests.
+- [x] Add support for via query string initializing the page with some overrides (to all nations) e.g. would be useful to have a version of the above link with every nation with their beige/vm cleared, activity forced, and set to 5553, and avg infra 2500 (to simulate a wartime scenario quicker)
+  Done: after Stage 1 resolves real nation rows, route override params apply to
+  every resolved nation through the same draft-edit reducer path used by bulk
+  overrides. Supported keys are `forceActive=true|false`, `clearBeige=true`,
+  `clearVacationMode=true` (alias `clearVM=true`), `unitMmr=5553` (alias
+  `mmr=5553`), `buyMmr=1111`, and `avgInfra=2500`. The committed Stage 1 query
+  writer preserves these keys but does not churn them during selector edits.
+- [x] Either switch the backend jackson mapper used by the frontend (not any other object mapper) to enable SerializationFeature.WRITE_ENUMS_USING_INDEX or switch the enums to numbers.
+  Done for the blitz response contract without changing the shared frontend
+  mapper: `BlitzWarning` now serializes `codeOrdinal`, and
+  `PlannerDiagnostic` now serializes `codeOrdinal` / `severityOrdinal` /
+  `nationRoleOrdinal` while keeping backend enum constructors/accessors for
+  planner code and tests. The frontend labels those ordinals through
+  `COMMANDS.options` metadata instead of response enum strings.

@@ -4,6 +4,7 @@ import { COMMANDS } from "@/lib/commands";
 import { clamp, parseNonNegativeInt } from "@/lib/utils";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 import { parseMapStringDetailed } from "@/utils/MapParser";
+import { blitzUnitByName } from "./blitzMilitaryUnits";
 
 // ---------------------------------------------------------------------------
 // Frontend math for the blitz planner. Game-mechanics constants (war range,
@@ -25,8 +26,8 @@ const MILITARY_UNIT_OPTIONS = COMMANDS.options.MilitaryUnit?.options ?? [];
 const PROJECT_INDEX_BY_NAME = new Map(PROJECT_OPTIONS.map((option, index) => [option, index]));
 const RESEARCH_INDEX_BY_NAME = new Map(RESEARCH_OPTIONS.map((option, index) => [option, index]));
 
-const MISSILE_UNIT_ORDINAL = MILITARY_UNIT_OPTIONS.indexOf("MISSILE");
-const NUKE_UNIT_ORDINAL = MILITARY_UNIT_OPTIONS.indexOf("NUKE");
+const MISSILE_UNIT_ORDINAL = blitzUnitByName("MISSILE")?.ordinal ?? -1;
+const NUKE_UNIT_ORDINAL = blitzUnitByName("NUKE")?.ordinal ?? -1;
 
 export type BlitzNationRowMathView = {
   nationId: number;

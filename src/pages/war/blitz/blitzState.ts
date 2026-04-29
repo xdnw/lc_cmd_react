@@ -1,6 +1,7 @@
 import {
   parseSearchParamStringRecord,
   readSearchParamBoolean,
+  readTrimmedSearchParam,
   writeSearchParamBoolean,
   writeSearchParamStringRecord,
   type SearchParamStringSpec,
@@ -52,13 +53,30 @@ export type BlitzPlannerSearchParamState = {
   attackers?: string;
   defenders?: string;
   includeExistingWars?: boolean;
+  forceActive?: BlitzForceActiveValue;
+  clearBeige?: boolean;
+  clearVacationMode?: boolean;
+  avgInfra?: string;
+  unitMmr?: string;
+  buyMmr?: string;
 };
+
+export type BlitzRouteOverrideValues = Pick<
+  BlitzPlannerSearchParamState,
+  "forceActive" | "clearBeige" | "clearVacationMode" | "avgInfra" | "unitMmr" | "buyMmr"
+>;
 
 type BlitzPlannerSelectorSearchParamState = Pick<BlitzPlannerSearchParamState, "attackers" | "defenders">;
 
 const BLITZ_PLANNER_SEARCH_PARAM_SPEC: SearchParamStringSpec<BlitzPlannerSelectorSearchParamState> = {
   attackers: {},
   defenders: {},
+};
+
+const BLITZ_ROUTE_OVERRIDE_SEARCH_PARAM_SPEC: SearchParamStringSpec<Pick<BlitzRouteOverrideValues, "avgInfra" | "unitMmr" | "buyMmr">> = {
+  avgInfra: {},
+  unitMmr: { aliases: ["mmr"] },
+  buyMmr: { aliases: ["buysMmr"] },
 };
 
 export type BlitzNationEditDraft = {
@@ -129,6 +147,7 @@ export type BlitzPlannerAction =
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-unit-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-mmr-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; value: string }
+  | { type: "apply-route-overrides"; nationIds: readonly number[]; overrides: BlitzRouteOverrideValues }
   | { type: "set-selected-unit-counts-to-caps"; nationIds: readonly number[] }
   | { type: "clear-nation-edit"; nationId: number }
   | { type: "clear-nation-edits"; nationIds: readonly number[] };
@@ -220,10 +239,56 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
   };
 }
 
+function parseForceActiveSearchParam(searchParams: URLSearchParams): BlitzForceActiveValue | undefined {
+  const value = readTrimmedSearchParam(searchParams, "forceActive", "active")?.toLowerCase();
+  if (value == null) return undefined;
+  if (["1", "true", "yes", "y", "on", "active"].includes(value)) return "TRUE";
+  if (["0", "false", "no", "n", "off", "inactive"].includes(value)) return "FALSE";
+  if (["auto", "unset"].includes(value)) return "AUTO";
+  return undefined;
+}
+
+export function pickBlitzRouteOverrideValues(params: BlitzPlannerSearchParamState): BlitzRouteOverrideValues {
+  return {
+    forceActive: params.forceActive,
+    clearBeige: params.clearBeige,
+    clearVacationMode: params.clearVacationMode,
+    avgInfra: params.avgInfra,
+    unitMmr: params.unitMmr,
+    buyMmr: params.buyMmr,
+  };
+}
+
+export function hasBlitzRouteOverrideValues(overrides: BlitzRouteOverrideValues): boolean {
+  return (overrides.forceActive != null && overrides.forceActive !== "AUTO")
+    || overrides.clearBeige === true
+    || overrides.clearVacationMode === true
+    || Boolean(overrides.avgInfra?.trim())
+    || Boolean(overrides.unitMmr?.trim())
+    || Boolean(overrides.buyMmr?.trim());
+}
+
+export function serializeBlitzRouteOverrideValues(overrides: BlitzRouteOverrideValues): string {
+  if (!hasBlitzRouteOverrideValues(overrides)) return "";
+  return JSON.stringify({
+    forceActive: overrides.forceActive ?? null,
+    clearBeige: overrides.clearBeige === true,
+    clearVacationMode: overrides.clearVacationMode === true,
+    avgInfra: overrides.avgInfra?.trim() || null,
+    unitMmr: overrides.unitMmr?.trim() || null,
+    buyMmr: overrides.buyMmr?.trim() || null,
+  });
+}
+
 export function parseBlitzPlannerSearchParamState(searchParams: URLSearchParams): BlitzPlannerSearchParamState {
+  const overrideStrings = parseSearchParamStringRecord(searchParams, BLITZ_ROUTE_OVERRIDE_SEARCH_PARAM_SPEC);
   return {
     ...parseSearchParamStringRecord(searchParams, BLITZ_PLANNER_SEARCH_PARAM_SPEC),
     includeExistingWars: readSearchParamBoolean(searchParams, "includeExistingWars"),
+    forceActive: parseForceActiveSearchParam(searchParams),
+    clearBeige: readSearchParamBoolean(searchParams, "clearBeige"),
+    clearVacationMode: readSearchParamBoolean(searchParams, "clearVacationMode", undefined, ["clearVM", "clearVm"]),
+    ...overrideStrings,
   };
 }
 
@@ -490,6 +555,85 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
             rules,
           }),
         };
+      });
+
+      return {
+        ...state,
+        nationEditsById: nextEdits,
+      };
+    }
+    case "apply-route-overrides": {
+      if (action.nationIds.length === 0 || !hasBlitzRouteOverrideValues(action.overrides)) {
+        return state;
+      }
+
+      const activeResponse = getActiveBlitzResponse(state);
+      const rules = activeResponse?.rules;
+      const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
+      const avgInfra = action.overrides.avgInfra?.trim() ? Number(action.overrides.avgInfra) : NaN;
+      const avgInfraCents = Number.isFinite(avgInfra) && avgInfra >= 0 ? String(Math.round(avgInfra * 100)) : undefined;
+      const nextEdits = { ...state.nationEditsById };
+      action.nationIds.forEach((nationId) => {
+        const baseNation = baseNationById.get(nationId);
+        const existingEdit = nextEdits[nationId];
+        let currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
+        let changed = false;
+
+        if (action.overrides.forceActive != null && action.overrides.forceActive !== "AUTO") {
+          if (currentEdit.forceActive !== action.overrides.forceActive) {
+            currentEdit = { ...currentEdit, forceActive: action.overrides.forceActive };
+            changed = true;
+          }
+        }
+        if (avgInfraCents != null && currentEdit.avgInfraCents !== avgInfraCents) {
+          currentEdit = { ...currentEdit, avgInfraCents };
+          changed = true;
+        }
+        if (action.overrides.clearBeige === true && !currentEdit.clearBeige) {
+          currentEdit = { ...currentEdit, clearBeige: true };
+          changed = true;
+        }
+        if (action.overrides.clearVacationMode === true && !currentEdit.clearVacationMode) {
+          currentEdit = { ...currentEdit, clearVacationMode: true };
+          changed = true;
+        }
+
+        if (rules && baseNation && action.overrides.unitMmr?.trim()) {
+          const effectiveNation = applyBlitzNationEdit(baseNation, currentEdit, rules);
+          currentEdit = {
+            ...currentEdit,
+            unitCounts: mmrOverridesForNation({
+              bucket: "unitCounts",
+              cities: baseNation.cities,
+              projectBits: effectiveNation.projectBits,
+              researchBits: effectiveNation.researchBits,
+              mmrValue: action.overrides.unitMmr,
+              currentOverrides: currentEdit.unitCounts,
+              rules,
+            }),
+          };
+          changed = true;
+        }
+        if (rules && baseNation && action.overrides.buyMmr?.trim()) {
+          const effectiveNation = applyBlitzNationEdit(baseNation, currentEdit, rules);
+          currentEdit = {
+            ...currentEdit,
+            unitsBoughtToday: mmrOverridesForNation({
+              bucket: "unitsBoughtToday",
+              cities: baseNation.cities,
+              projectBits: effectiveNation.projectBits,
+              researchBits: effectiveNation.researchBits,
+              mmrValue: action.overrides.buyMmr,
+              currentOverrides: currentEdit.unitsBoughtToday,
+              rules,
+            }),
+          };
+          changed = true;
+        }
+
+        if (changed || existingEdit) {
+          nextEdits[nationId] = currentEdit;
+        }
       });
 
       return {

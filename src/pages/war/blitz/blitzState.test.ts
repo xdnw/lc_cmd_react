@@ -11,7 +11,9 @@ import {
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
   getMatchingBlitzNationIds,
+  hasBlitzRouteOverrideValues,
   parseBlitzPlannerSearchParamState,
+  pickBlitzRouteOverrideValues,
   writeBlitzPlannerSearchParamState,
 } from "./blitzState";
 import { parseResearchBitsInput } from "./blitzNationMath";
@@ -370,6 +372,23 @@ describe("blitz planner search params", () => {
       includeExistingWars: false,
     });
   });
+
+  it("reads route-level override presets for all resolved nations", () => {
+    const params = parseBlitzPlannerSearchParamState(new URLSearchParams(
+      "attackers=aa&defenders=bb&mmr=5553&buyMmr=1111&avgInfra=2500&forceActive=true&clearBeige=1&clearVM=yes",
+    ));
+    const overrides = pickBlitzRouteOverrideValues(params);
+
+    expect(overrides).toEqual({
+      forceActive: "TRUE",
+      clearBeige: true,
+      clearVacationMode: true,
+      avgInfra: "2500",
+      unitMmr: "5553",
+      buyMmr: "1111",
+    });
+    expect(hasBlitzRouteOverrideValues(overrides)).toBe(true);
+  });
 });
 
 describe("blitzPlannerReducer", () => {
@@ -696,6 +715,46 @@ describe("blitzPlannerReducer", () => {
     expect(withBuys.nationEditsById[101]?.unitCounts[3]).toBe("240");
     expect(withBuys.nationEditsById[101]?.unitsBoughtToday[0]).toBe("16000");
     expect(withBuys.nationEditsById[101]?.unitsBoughtToday[2]).toBe("48");
+  });
+
+  it("applies route override presets to every resolved nation through draft edits", () => {
+    const withPreview = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response",
+      mode: "preview",
+      response: createResponse(),
+    });
+    const withOverrides = blitzPlannerReducer(withPreview, {
+      type: "apply-route-overrides",
+      nationIds: [101, 102, 201, 202],
+      overrides: {
+        forceActive: "TRUE",
+        clearBeige: true,
+        clearVacationMode: true,
+        avgInfra: "2500",
+        unitMmr: "5553",
+        buyMmr: "1111",
+      },
+    });
+
+    const request = buildBlitzPlanRequest(withOverrides, "run");
+
+    expect(request.edits).toHaveLength(4);
+    expect(request.edits).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        nationId: 101,
+        forceActive: true,
+        clearBeige: true,
+        clearVacationMode: true,
+        avgInfraCents: 250000,
+      }),
+      expect.objectContaining({ nationId: 201, forceActive: true, avgInfraCents: 250000 }),
+    ]));
+    const alpha = request.edits.find((edit) => edit.nationId === 101)!;
+    expect(alpha.unitCountsByMilitaryUnitOrdinal?.[0]).toBe(240000);
+    expect(alpha.unitCountsByMilitaryUnitOrdinal?.[3]).toBe(240);
+    expect(alpha.unitCountsByMilitaryUnitOrdinal?.[5]).toBe(3);
+    expect(alpha.unitsBoughtTodayByMilitaryUnitOrdinal?.[0]).toBe(16000);
+    expect(alpha.unitsBoughtTodayByMilitaryUnitOrdinal?.[2]).toBe(48);
   });
 });
 

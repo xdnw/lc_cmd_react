@@ -77,8 +77,8 @@ Use note: stop using this file as a changelog/history dump.
 - The top-level post-build overrides now use typed inputs for selected-row
   activity, war-policy, average-infra double input, reset hour integer,
   `Set<Project>`, `Map<Research,Integer>`, unit MMR, buys-used MMR, exact
-  per-unit unit counts and buys-used values for soldiers/tanks/aircraft/ships/
-  missiles/nukes, max-units for backend-declared MMR units only, bulk
+  missile/nuke unit counts and buys-used values, max-units for
+  backend-declared MMR units only, bulk
   `Clear beige` / `Clear VM` toggles, and reset controls. One visually
   distinct apply action commits filled override fields from the bottom of the
   band. Shared single-select `ArgInput` controls now expose a root clear action,
@@ -87,6 +87,13 @@ Use note: stop using this file as a changelog/history dump.
   primary action, with `Force inactive` / `Unset override` in the menu, and all
   paths respect trace locks. MMR is UI-only convenience that expands into exact
   unit and buy arrays in reducer state before requests are built.
+- Route-level override presets can initialize all resolved nations after Stage 1
+  build without adding a second edit contract. `parseBlitzPlannerSearchParamState`
+  reads `forceActive`, `clearBeige`, `clearVacationMode`/`clearVM`,
+  `unitMmr`/`mmr`, `buyMmr`, and `avgInfra`; `index.tsx` applies those values
+  once per built preview response through the same reducer edit paths used by
+  bulk overrides, and `writeBlitzPlannerSearchParamState` preserves the preset
+  keys while committing only the Stage 1 selector/bootstrap fields.
 - Backend draft snapshots and legality now honor the same edit contract the UI
   sends. `BlitzDraftEdit.clearBeige` / `clearVacationMode` flow through
   `SimEndpoints.draftSnapshots`, preview row rendering, snapshot-backed
@@ -181,6 +188,21 @@ Use note: stop using this file as a changelog/history dump.
   `Keep planner assignment` control. The obsolete reducer action that converted
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
+
+## Recent (2026-04-29 route override + exact override pass)
+
+- Closed the frontend route-preset gap for wartime setup URLs. A URL such as
+  `/war/blitz?...&forceActive=true&clearBeige=true&clearVM=true&mmr=5553&avgInfra=2500`
+  now initializes every resolved attacker and defender row after `Build tables`
+  by creating normal draft edits. Planner run requests therefore serialize the
+  same `BlitzDraftEdit` arrays as manual bulk overrides; there is no separate
+  backend flag or per-keystroke round trip.
+- Narrowed the bulk exact military override controls to missile and nuke only.
+  Soldier/tank/aircraft/ship remain driven by unit/buy MMR controls and
+  `Max units`, while ordinal-bucket reducer support remains available for the
+  request serializer and tests.
+- Verification: focused frontend `blitzState.test.ts`, `blitzApi.test.ts`, and
+  `index.test.tsx` passed.
 
 ## Recent (2026-04-29 control-objective sanity pass)
 

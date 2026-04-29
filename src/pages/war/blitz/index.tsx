@@ -32,7 +32,10 @@ import {
   buildReplayFrameViews,
   createInitialBlitzPlannerState,
   getActiveBlitzResponse,
+  hasBlitzRouteOverrideValues,
+  pickBlitzRouteOverrideValues,
   parseBlitzPlannerSearchParamState,
+  serializeBlitzRouteOverrideValues,
   writeBlitzPlannerSearchParamState,
   type BlitzForceActiveValue,
   type BlitzManualWarDraft,
@@ -173,6 +176,12 @@ export default function BlitzPlannerPage() {
     defenders: state.defenders,
   }));
   const deferredTraceFrameIndex = useDeferredValue(traceFrameIndex);
+  const routeOverrideValues = useMemo(
+    () => pickBlitzRouteOverrideValues(parseBlitzPlannerSearchParamState(searchParams)),
+    [searchParams],
+  );
+  const routeOverrideKey = useMemo(() => serializeBlitzRouteOverrideValues(routeOverrideValues), [routeOverrideValues]);
+  const appliedRouteOverrideKeyRef = useRef("");
 
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
   const rules = activeResponse?.rules ?? null;
@@ -389,6 +398,25 @@ export default function BlitzPlannerPage() {
     });
     setExpandedNationIds((current) => current.filter((nationId) => visibleNationIds.has(Number(nationId))));
   }, [nationRows]);
+
+  useEffect(() => {
+    if (!state.previewResponse) {
+      appliedRouteOverrideKeyRef.current = "";
+      return;
+    }
+    if (!routeOverrideKey || !hasBlitzRouteOverrideValues(routeOverrideValues)) {
+      return;
+    }
+
+    const nationIds = state.previewResponse.nations.map((nation) => nation.nationId);
+    const applyKey = `${routeOverrideKey}|${nationIds.join(",")}`;
+    if (appliedRouteOverrideKeyRef.current === applyKey) {
+      return;
+    }
+
+    dispatch({ type: "apply-route-overrides", nationIds, overrides: routeOverrideValues });
+    appliedRouteOverrideKeyRef.current = applyKey;
+  }, [routeOverrideKey, routeOverrideValues, state.previewResponse]);
 
   useEffect(() => {
     setTraceFrameIndex((current) => Math.min(current, Math.max(0, traceFrames.length - 1)));

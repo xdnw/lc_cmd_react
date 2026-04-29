@@ -5,16 +5,23 @@ Live workstream for `/war/blitz` (frontend at `lc_cmd_react`, backend at
 `H:/Github/locutus3/docs/BLITZ_PLANNER_REPLAY_PLAN.md`. The page is reachable
 at e.g.
 `http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Event%20Horizon%2C%23ismember&includeExistingWars=false`.
+`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Event%20Horizon%2C%23ismember&includeExistingWars=false&forceActive=true&clearBeige=true&clearVM=true&unitMmr=5553&avgInfra=2500`
+
 
 This roadmap intentionally retains specifics. Do not collapse items into vague
 direction; each item names the seam, constant, component, or contract it
 touches.
 
 User noted issues:
-- [ ] Exact military overrides should only be missile/nuke since those are the only units you can't set via MMR.
 - [ ] Allow turn 1 counters doesn't assign any counters it seems?, and the sim trace often has the defending side not declare any wars (even past turn 1) (though sometimes it does)
-- [ ] even if I set the war goal to control, max military, force active etc. a lot of nations for a blitz don't declare any wars, or only declare 1, which makes no sense since its the best time to declare.
-- [ ] Add support for via query string initializing the page with some overrides (to all nations) e.g. would be useful to have a version of the above link with every nation with their beige/vm cleared, activity forced, and set to 5553, and avg infra 2500 (to simulate a wartime scenario quicker)
+- [ ] if I set the war goal to control, max military, force active etc. a lot of nations for a blitz don't declare any wars, and then some declare max wars (e.g. 7/7) (which is a sign they over extend, especially if they get countered (which they don't because the defending side doesn't seem to counter properly?)). It makes no sense. Blitzing is the best time to declare, and control goal I would expect to see (when force active/mmr etc) a more even distribution of say some reasonable number of war declares rather than 0 declares and sporadic max declares, and the opponent not countering. (side note: worth raising the default simulate turns as wars don't get resolved within 6 turns (though that obviously won't solve the issue))
+- [x] Add support for via query string initializing the page with some overrides (to all nations) e.g. would be useful to have a version of the above link with every nation with their beige/vm cleared, activity forced, and set to 5553, and avg infra 2500 (to simulate a wartime scenario quicker)
+  Done: after Stage 1 resolves real nation rows, route override params apply to
+  every resolved nation through the same draft-edit reducer path used by bulk
+  overrides. Supported keys are `forceActive=true|false`, `clearBeige=true`,
+  `clearVacationMode=true` (alias `clearVM=true`), `unitMmr=5553` (alias
+  `mmr=5553`), `buyMmr=1111`, and `avgInfra=2500`. The committed Stage 1 query
+  writer preserves these keys but does not churn them during selector edits.
 - [ ] Broader issue. Do not just patch the narrowest issue whilst leaving frontend declare mechanics not fully correct. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
 - [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
@@ -446,15 +453,16 @@ treatments. Matched rows stay opaque; unrelated rows dim:
   the shared War Policy input, not a blitz-only patch).
 - [x] Avg infra input — double input, NOT cents at the UI layer.
   Snapshot translation already converts to cents server-side.
-- [x] Per-unit unit-count and buys-used inputs — existing typed inputs.
+- [x] Per-unit unit-count and buys-used inputs — existing typed inputs, exposed
+  in the bulk UI only for missile/nuke because ordinary war-unit counts and
+  buys are covered by MMR controls.
 - [x] Missile and nuke counts must have explicit inputs since they are
   not part of MMR.
 - [x] Max-units input must NOT apply to missiles or nukes (no cap on
   those). Setting them to `Integer.MAX_VALUE` is not a valid placeholder.
   Done: `BlitzBulkOverrideBand` uses typed `Integer` `ArgInput` controls for
-  exact unit counts and buys-used values for soldiers/tanks/aircraft/ships/
-  missiles/nukes. The controls dispatch through the existing ordinal-bucket
-  reducer path and request arrays. `Max units` remains restricted to
+  exact missile/nuke counts and buys-used values only. The controls dispatch
+  through the existing ordinal-bucket reducer path and request arrays. `Max units` remains restricted to
   `rules.mmrUnitOrdinals`; tests assert it does not set missile/nuke overrides.
 
 ### 2.7 Manual declaration UX
@@ -652,6 +660,10 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 - [x] Persisted keys: `attackers`, `defenders`, `includeExistingWars`.
   Persist only at explicit commit points (selector blur, Build tables,
   bootstrap-toggle change).
+- [x] Route-only override preset keys initialize all resolved nations after
+  Stage 1 build without becoming UI-managed persisted fields: `forceActive`,
+  `clearBeige`, `clearVacationMode`/`clearVM`, `unitMmr`/`mmr`, `buyMmr`, and
+  `avgInfra`.
 
 ### 4.7 Spies out of scope
 
@@ -810,3 +822,9 @@ user explicitly rejected.
   requiring visible existing-war rows. Backend emits directed `pairLockouts`,
   frontend local legality consumes them, and hidden existing-war mode still
   blocks the pair while leaving display `existingWars[]` empty.
+- [x] Exact military overrides should only be missile/nuke since those are the only units you can't set via MMR.
+  Done: the bulk override band's exact military section now renders only the
+  generated missile and nuke metadata (`BLITZ_EXACT_OVERRIDE_UNITS`). Ordinary
+  soldier/tank/aircraft/ship values remain covered by unit/buy MMR controls and
+  max-units; the reducer still keeps ordinal-bucket support for request
+  serialization and tests.

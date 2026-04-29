@@ -8,6 +8,14 @@ import type { BlitzPlanResponse } from "./blitzApi";
 import BlitzPlannerPage from "./index";
 
 const showDialogMock = vi.fn();
+const resultTablesMock = vi.hoisted(() => ({
+  props: null as { nationEditsById: Record<number, {
+    forceActive?: string;
+    clearBeige?: boolean;
+    clearVacationMode?: boolean;
+    avgInfraCents?: string;
+  }> } | null,
+}));
 
 vi.mock("@/components/layout/DialogContext", () => ({
   useDialog: () => ({ showDialog: showDialogMock }),
@@ -40,7 +48,10 @@ vi.mock("./BlitzControlBands", () => ({
 }));
 
 vi.mock("./BlitzResultTables", () => ({
-  BlitzResultTables: () => <div>Mock Results</div>,
+  BlitzResultTables: (props: typeof resultTablesMock.props) => {
+    resultTablesMock.props = props;
+    return <div>Mock Results</div>;
+  },
 }));
 
 vi.mock("./BlitzCopyTsvDialog", () => ({
@@ -189,7 +200,7 @@ function createPreviewResponse(overrides?: Partial<BlitzPlanResponse>): BlitzPla
   } as BlitzPlanResponse;
 }
 
-function renderPage(response: BlitzPlanResponse) {
+function renderPage(response: BlitzPlanResponse, initialEntry = "/war/blitz") {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -199,7 +210,7 @@ function renderPage(response: BlitzPlanResponse) {
 
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/war/blitz"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <BlitzPlannerPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -209,6 +220,7 @@ function renderPage(response: BlitzPlanResponse) {
 describe("BlitzPlannerPage Stage 1", () => {
   beforeEach(() => {
     showDialogMock.mockReset();
+    resultTablesMock.props = null;
   });
 
   it("surfaces backend overlap errors without rendering tables", async () => {
@@ -246,5 +258,29 @@ describe("BlitzPlannerPage Stage 1", () => {
     });
 
     expect(screen.queryByText(/same nation resolves on both sides/i)).toBeNull();
+  });
+
+  it("applies route override presets to resolved rows after tables build", async () => {
+    renderPage(
+      createPreviewResponse(),
+      "/war/blitz?forceActive=true&clearBeige=true&clearVM=true&avgInfra=2500",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Build tables/i }));
+
+    await waitFor(() => {
+      expect(resultTablesMock.props?.nationEditsById[101]).toEqual(expect.objectContaining({
+        forceActive: "TRUE",
+        clearBeige: true,
+        clearVacationMode: true,
+        avgInfraCents: "250000",
+      }));
+    });
+    expect(resultTablesMock.props?.nationEditsById[201]).toEqual(expect.objectContaining({
+      forceActive: "TRUE",
+      clearBeige: true,
+      clearVacationMode: true,
+      avgInfraCents: "250000",
+    }));
   });
 });

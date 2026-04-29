@@ -11,6 +11,7 @@ import {
   PLANNER_DIAGNOSTIC_SEVERITY_LABELS,
   TURN_1_DECLARE_POLICY_LABELS,
 } from "./blitzApi";
+import { BLITZ_EXACT_OVERRIDE_UNITS } from "./blitzMilitaryUnits";
 
 type CommandOptionMap = Record<string, { options?: readonly string[] }>;
 
@@ -37,5 +38,9 @@ describe("blitz API enum labels", () => {
     expect(PLANNER_DIAGNOSTIC_CODE_LABELS).toEqual(["RESET_HOUR_FALLBACK"]);
     expect(PLANNER_DIAGNOSTIC_SEVERITY_LABELS).toEqual(["Warning"]);
     expect(PLANNER_DIAGNOSTIC_NATION_ROLE_LABELS).toEqual(["Attacker", "Defender"]);
+  });
+
+  it("limits exact military override controls to non-MMR war units", () => {
+    expect(BLITZ_EXACT_OVERRIDE_UNITS.map((unit) => unit.name)).toEqual(["MISSILE", "NUKE"]);
   });
 });

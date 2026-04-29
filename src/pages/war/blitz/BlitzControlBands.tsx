@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 
 import { BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
-import { BLITZ_DISPLAY_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
+import { BLITZ_EXACT_OVERRIDE_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
 import type { BlitzForceActiveValue } from "./blitzState";
 
 const NATION_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<DBNation>");
@@ -226,9 +226,9 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
         </FieldShell>
 
         <div className="md:col-span-2 xl:col-span-4">
-          <FieldShell label="Exact military overrides">
-            <div className="grid gap-1.5 rounded-sm border border-border/70 bg-background/60 p-2 text-xs sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              {BLITZ_DISPLAY_UNITS.map((unit) => (
+          <FieldShell label="Missile / nuke overrides">
+            <div className="grid gap-1.5 rounded-sm border border-border/70 bg-background/60 p-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+              {BLITZ_EXACT_OVERRIDE_UNITS.map((unit) => (
                 <ExactUnitOverrideField
                   key={unit.ordinal}
                   unit={unit}

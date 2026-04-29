@@ -40,3 +40,5 @@ export const BLITZ_DISPLAY_UNITS: readonly BlitzMilitaryUnitMeta[] = DISPLAY_UNI
 export const BLITZ_UNCAPPED_UNIT_ORDINALS = new Set<number>(
   BLITZ_DISPLAY_UNITS.filter((unit) => unit.uncapped).map((unit) => unit.ordinal),
 );
+
+export const BLITZ_EXACT_OVERRIDE_UNITS: readonly BlitzMilitaryUnitMeta[] = BLITZ_DISPLAY_UNITS.filter((unit) => unit.uncapped);

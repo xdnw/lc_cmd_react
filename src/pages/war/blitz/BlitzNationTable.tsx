@@ -220,6 +220,7 @@ export function buildNationTableData(options: {
     const nukes = unitCountByName(units, "NUKE");
     const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
     const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, (defensiveSlotCap - nation.freeDefensiveSlots) + draftSlotUse.defensive));
+    const effectiveBeigeTurns = Math.max(0, trace?.beigeTurns ?? effectiveNation.beigeTurns ?? 0);
     const effectiveVmTurns = Math.max(0, effectiveNation.vmTurns ?? 0);
     const offDefLabel = effectiveVmTurns > 0
       ? `VM:${effectiveVmTurns}`
@@ -244,8 +245,8 @@ export function buildNationTableData(options: {
       Boolean(edit && (Object.values(edit.unitCounts).some((value) => value?.trim()) || Object.values(edit.unitsBoughtToday).some((value) => value?.trim()))),
       Boolean(edit && (edit.projectBitsSet || edit.projectBitsClear || edit.researchBitsSet || edit.researchBitsClear)),
       opponentLabel,
-      effectiveColorOrdinal(nation, Math.max(0, effectiveNation.beigeTurns ?? 0)),
-      Math.max(0, effectiveNation.beigeTurns ?? 0),
+      effectiveColorOrdinal(nation, effectiveBeigeTurns),
+      effectiveBeigeTurns,
     ];
 
     options.cache.set(nation.nationId, {

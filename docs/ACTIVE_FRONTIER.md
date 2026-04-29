@@ -52,12 +52,16 @@ Use note: stop using this file as a changelog/history dump.
   selection band owns select-visible, clear-selected, select-matches, selected
   count, and expand/collapse rows. The override band keeps one commit action at
   the bottom. The run settings band includes a generated-label war-goal chooser
-  when backend `BlitzObjective` exposes multiple real objectives, and the
-  execute band labels each clear action with the current directed draft-war
-  count.
+  when backend `BlitzObjective` exposes multiple real objectives, and a
+  one-sided `Allow turn 1 counters` toggle backed by backend
+  `Turn1DeclarePolicy`. The execute band labels each clear action with the
+  current directed draft-war count.
 - Dismissing existing active wars records their war ids in the next planner
   request as excluded-war context, so the backend filters those active pairs
-  out of both displayed `existingWars` and legality blocking.
+  out of displayed `existingWars`, legality blocking, and live slot accounting.
+  Included selected-vs-outsider active wars are now slot-only planner facts:
+  they remain visible/dismissable, but are not simulated as projected wars and
+  release their held slot after a MAP/resistance-derived heuristic turn.
 - The row matcher is now a `Set<DBNation>` `ArgInput` and resolves selected ids
   through the shared `table` endpoint before checking table row checkboxes.
 - Row details are context-only and compact: activity/policy/infra/reset state,
@@ -178,6 +182,96 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-29 control-objective sanity pass)
+
+- Closed roadmap §1.6 in the backend. `OpeningMetricVector` now carries a
+  `targetPressure` metric derived by `OpeningMetricSummary` from defender score
+  and military pressure relative to the attacker. `ControlObjective` and
+  `BalancedBlitzObjective` include it in opening scalarization; net-damage and
+  damage-only objectives do not.
+- `OpeningEvaluator` seeds target pressure into the no-action metric baseline
+  before selecting opening attacks, so target pressure can rank useful admitted
+  edges but cannot by itself make a bad first attack look useful.
+- Added regression coverage for the reported control-style weak-down-declare
+  behavior: a population-shaped `BlitzPlannerTest` now fails on the previous
+  scoring because all slots go to easy low-score defenders while a reachable
+  high-threat defender is untouched, and passes with target pressure. Added a
+  `BlitzObjectiveTest` guard that target pressure affects control/balanced but
+  preserves `NET_DAMAGE`.
+- Verification: backend focused
+  `BlitzPlannerTest` + `BlitzObjectiveTest` + `PlannerConflictExecutorTest`
+  passed. No frontend/generated API files changed.
+
+## Recent (2026-04-29 defender-counter replay pass)
+
+- Closed roadmap §1.7 in the backend replay path. `SimEndpoints.replayTrace`
+  now passes side-aware counter declarers/targets into `PlannerReplayProjector`:
+  defender snapshots counter attacker snapshots for `ATTACKERS_ONLY`, the
+  reverse for `DEFENDERS_ONLY`, and no extra autonomous counters for `BOTH`.
+- `PlannerLocalConflict.applyReplayTurn` now runs an autonomous counter pass
+  after the initial blitz turn. It declares only legal counter-wars: free off
+  and def slots, VM exclusion, beige target exclusion, war range, same-team
+  rejection, active same-pair/reverse-pair conflicts, and base active-opponent
+  conflicts are all checked at the planner-local sim boundary. Newly declared
+  counters immediately run their opening attacks and appear in trace deltas.
+- Added `PlannerReplayProjectorTest` coverage for an unhit defender-side nation
+  countering on a later trace turn and for a hit defender not creating a
+  reciprocal counter war. `SimEndpointsContractTest.blitzPlanRunEmitsReplayTraceWhenRequested`
+  still passes.
+- Roadmap §1.8 was still open after this pass for exposing the
+  `Turn1DeclarePolicy` choice through `BlitzPlanRequest` and the frontend run
+  settings toggle; the backend actor reads the policy seam.
+- Verification: backend focused
+  `PlannerReplayProjectorTest`, the replay trace contract test,
+  `BlitzPlannerTest`, `BlitzObjectiveTest`, and `PlannerConflictExecutorTest`
+  passed.
+
+## Recent (2026-04-29 turn-1 counter toggle pass)
+
+- Closed roadmap §1.8 end to end. `BlitzPlanRequest` now carries nullable
+  `turn1DeclarePolicyOrdinal`; `SimEndpoints` validates it and builds
+  request-scoped `SimTuning` for assignment and replay trace generation.
+- The replay counter actor now uses `SimTuning.turn1DeclarePolicy()` for
+  initial-turn eligibility. Default behavior still blocks initial-turn
+  autonomous counters; selecting `BOTH_FREE` allows unhit opponent-side nations
+  to counter during the initial trace turn. `BOTH` side mode still supplies no
+  autonomous counter declarers.
+- Frontend generated types were refreshed, `blitzApi` exposes generated enum
+  names/ordinals, planner state serializes the selected policy on preview and
+  run requests, and the run settings band shows `Allow turn 1 counters` for
+  one-sided blitz modes.
+- Added backend coverage for default-vs-`BOTH_FREE` initial-turn behavior and
+  invalid request ordinals, plus frontend request serialization coverage.
+- Roadmap §1.9 was still open after this pass; it is closed by the subsequent
+  slot-only existing-war pass.
+- Verification: backend focused
+  `PlannerReplayProjectorTest`, `SimEndpointsContractTest`,
+  `BlitzBothSidesPassTest`, `BlitzPlannerTest`, `BlitzObjectiveTest`, and
+  `PlannerConflictExecutorTest` passed; frontend focused blitz tests passed;
+  frontend focused ESLint and `npm run typecheck` passed.
+
+## Recent (2026-04-29 slot-only existing-war pass)
+
+- Closed roadmap §1.9. `SimEndpoints` now rebuilds planner snapshot
+  current-war counts from the included, non-dismissed backend active-war set
+  instead of trusting opaque live `DBNation.getOff()/getDef()` counts.
+- Selected-vs-outsider active wars stay visible in `existingWars[]` and retain
+  active-opponent context, but they become slot-only facts on
+  `DBNationSnapshot`: offensive/defensive release-turn arrays hold the slot
+  until a simple MAP/resistance heuristic says it frees.
+- `PlannerLocalConflict` consumes only snapshot release turns. As turns
+  advance, expired slot-only holds reduce base current war counts; no
+  `PlannerProjectedWar` is created for those outsider wars, so they cannot run
+  combat or appear as simulated replay wars.
+- Dismissed war ids now remove the war from display and slot accounting. Added
+  endpoint coverage proving a dismissed set of live wars frees offensive slots
+  for a pinned declaration, plus planner-local coverage that a slot-only hold
+  releases without creating projected war state.
+- Verification: backend focused
+  `PlannerReplayProjectorTest`, `SimEndpointsContractTest`,
+  `BlitzBothSidesPassTest`, `BlitzPlannerTest`, `BlitzObjectiveTest`, and
+  `PlannerConflictExecutorTest` passed.
+
 ## Recent (2026-04-28 evening pass 19)
 
 - War-goal selection is now a backend-owned planner contract instead of a UI
@@ -198,9 +292,8 @@ Use note: stop using this file as a changelog/history dump.
   `apitypes.d.ts`, and the checked-in `commands.ts` snapshot now includes the
   objective labels.
 - Objective chooser acceptance is closed for this pass. Broader roadmap §1.6
-  still tracks live/population-shaped profiling for reported control-style weak
-  down-declares; synthetic coverage now asserts the control objective keeps the
-  strongest in-range defender in a mixed pool.
+  later added target-pressure scoring for reported control-style weak
+  down-declares and regression coverage for reachable high-threat defenders.
 - Verification: backend `generateTypeScript` passed; focused backend
   `BlitzPlannerTest`, `BlitzObjectiveTest`, `CommandManager2Test`,
   `SimEndpointsContractTest`, and `BlitzBothSidesPassTest` passed; focused
@@ -485,10 +578,10 @@ Use note: stop using this file as a changelog/history dump.
   sub-100ms for repeated row-detail toggles and sampled trace stepping, but the
   `main` production preview cannot complete table bootstrap from localhost
   because the remote API rejects that origin.
-- Backend-required gaps remain out of frontend-only scope: objective chooser
-  options beyond damage, defender autonomous counter-declarations, and
-  non-participant slot-only existing wars need real backend contracts before
-  exposing working controls.
+- Backend-required §1 gaps are closed for this family. Live browser verification
+  is blocked until the backend is restarted with the new request DTO/sim code.
+  Next smoke target:
+  `http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Rose%2C%23ismember&includeExistingWars=false`.
 
 ## Recent (2026-04-28 evening pass 5)
 
@@ -728,64 +821,31 @@ Use note: stop using this file as a changelog/history dump.
   `BEIGE_DEFENDER` blockers from effective edited state, and planner
   candidate admission/execution also rejects those edges so VM nations never
   re-enter assignments through a later planner path.
-- Frontend has no "let opponents counter on turn 1" toggle; `BlitzPlanRequest`
-  has no corresponding flag. Needs a request field and a backend solver path
-  that lets non-declared-on opponents counter when the side mode is Attackers
-  Only. Discovery (2026-04-27): `Turn1DeclarePolicy` enum exists at
-  `src/main/java/link/locutus/discord/sim/Turn1DeclarePolicy.java` and a slot is
-  already reserved on `SimTuning.turn1DeclarePolicy()`, but **no production
-  code reads that field** — only tests reference it (`SlotReleaseBetweenPassesTest`,
-  `M1EndToEndSnapshotTest`). The replay path in
-  `PlannerLocalConflict.applyReplayTurn` only plays back the planner-fixed
-  assignment and never autonomously emits defender counter declarations.
-  Exposing a frontend toggle that just flips this enum would be cosmetic until
-  the solver gains an autonomous defender-counter actor that respects the policy.
-- The sim does not visibly include defender-side post-blitz declarations even
-  with side modes that allow them; the trace renders whatever the backend
-  emits but no end-to-end browser pass has confirmed those frames appear.
-  Discovery (2026-04-27): `applyReplayTurn` does not invoke any autonomous
-  declare logic — it only plays back the planner-assigned edges. So defender
-  declarations only appear when the planner itself includes them in
-  `BlitzSideMode.BOTH` mode, never in `ATTACKERS_ONLY`. Surfacing real
-  post-blitz counters requires the same backend actor as the Turn1 toggle.
-- Non-participant existing wars are still simulated by the backend planner.
-  MVP plan: keep them visible in the planner and dismissable, but the backend
-  should treat them as "slot held until N turns from now" via a simple
-  MAP/resistance-based heuristic instead of simulating them. Pure backend
-  workstream. Discovery (2026-04-27): existing wars currently flow into the
-  sim through `PlannerLocalConflict`'s war state; the heuristic path would
-  attach to slot accounting in `buildLegalEdges`/`PlannerLocalConflict` and
-  skip the war's resolution loop while still decrementing the slot for
-  `turnsLeft` (or a heuristic estimate). No code path exists today for
-  "slot-only war" so this is new code, not a flag flip.
-- War-goal selection remains absent because the backend request/solver contract
-  still exposes only `DamageObjective`; adding user-selectable goals (damage,
-  net damage, minimum damage received, control, balanced) requires a backend
-  objective expansion, not just a frontend control. Discovery (2026-04-27):
-  `TeamScoreObjective` is the implemented surface
-  (`src/main/java/link/locutus/discord/sim/TeamScoreObjective.java`) and the
-  only concrete impl is `DamageObjective`. `SimEndpoints` hard-codes
-  `new DamageObjective()` at lines 525, 624, and 1026. New objectives need
-  `scoreOpening(metrics, teamId)` and `scoreTerminal(view, teamId)` for the
-  damage class and corresponding `CandidateEdgeComponentPolicy`/admission
-  policies; "balanced" likely combines existing score deltas, "control"
-  needs a new metric (GC/AS owners) which `OpeningMetricVector` does not
-  carry today. Exposing a chooser without real implementations would be
-  misleading; this is multi-class backend work.
+- ~~Frontend has no "let opponents counter on turn 1" toggle; `BlitzPlanRequest`
+  has no corresponding flag.~~ Resolved: `BlitzPlanRequest` now carries
+  nullable `turn1DeclarePolicyOrdinal`, the run settings band exposes
+  `Allow turn 1 counters` for one-sided modes, and `SimEndpoints` validates
+  the policy before building request-scoped `SimTuning`.
+- ~~The sim does not visibly include defender-side post-blitz declarations even
+  with side modes that allow them.~~ Resolved in the backend replay path:
+  `PlannerLocalConflict.applyReplayTurn` now emits autonomous legal
+  counter-declarations for unhit opponent-side nations on later turns by
+  default, and on the initial turn when `Turn1DeclarePolicy.BOTH_FREE` is
+  selected. Live browser verification is still pending a backend restart.
+- ~~Non-participant existing wars are still simulated by the backend planner.~~
+  Resolved: selected-vs-outsider active wars now remain visible/dismissable but
+  are represented to planner/replay code as slot-only snapshot release turns,
+  not projected wars. Dismissed war ids remove both display and slot effects.
 - Placeholder vs literal text confusion is reportedly broader than blitz; the
   blitz page already pivoted to real `{getscore}` / `{getactive_m}` /
   `{login_daychange}` / `{avg_daily_login_week}` placeholders, but the
   underlying ambiguity (where label strings round-trip as user-visible text)
   needs an audit at the shared placeholder/lookup layer rather than a per-page
   fix.
-- Strategic sanity: control objective is reportedly assigning weak
-  down-declares and leaving strong opponents untouched. Investigation +
-  backend solver tuning required.
 - User-reported planner-side behavior around BOTH-mode / Attackers Only
-  post-blitz counter declarations and overall assignment quality still needs
-  live end-to-end verification against the backend. The frontend trace now shows
-  those declarations if the backend emits them, but this pass did not change the
-  planner algorithm.
+  post-blitz counter declarations still needs live end-to-end verification
+  against a restarted backend, but the backend replay now emits autonomous
+  post-blitz counters for unhit opponent-side nations.
 - Browser-only interaction lag still needs live UI verification after the
   deferred hover/trace updates; this pass improved the React-side fan-out path,
   but no benchmark or browser profiling capture was recorded yet.
@@ -797,6 +857,14 @@ Use note: stop using this file as a changelog/history dump.
 
 ## Last Verified Commands
 
+- `H:\Github\locutus3> .\gradlew.bat test --tests "link.locutus.discord.sim.planners.PlannerReplayProjectorTest" --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest" --tests "link.locutus.discord.web.commands.api.BlitzBothSidesPassTest" --tests "link.locutus.discord.sim.BlitzPlannerTest" --tests "link.locutus.discord.sim.BlitzObjectiveTest" --tests "link.locutus.discord.sim.planners.PlannerConflictExecutorTest"` (2026-04-29 slot-only existing-war pass, BUILD SUCCESSFUL)
+- `H:\Github\locutus3> .\gradlew.bat -Pts generateTypeScript` (2026-04-29 turn-1 counter toggle pass, BUILD SUCCESSFUL)
+- `H:\Github\locutus3> .\gradlew.bat test --tests "link.locutus.discord.sim.planners.PlannerReplayProjectorTest" --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest" --tests "link.locutus.discord.web.commands.api.BlitzBothSidesPassTest" --tests "link.locutus.discord.sim.BlitzPlannerTest" --tests "link.locutus.discord.sim.BlitzObjectiveTest" --tests "link.locutus.discord.sim.planners.PlannerConflictExecutorTest"` (2026-04-29 turn-1 counter toggle pass, BUILD SUCCESSFUL)
+- `H:\Github\lc_cmd_react> npx vitest run src/pages/war/blitz/blitzState.test.ts src/pages/war/blitz/blitzApi.test.ts src/pages/war/blitz/index.test.tsx` (2026-04-29 turn-1 counter toggle pass, 27 pass)
+- `H:\Github\lc_cmd_react> npx eslint src/pages/war/blitz/index.tsx src/pages/war/blitz/BlitzControlBands.tsx src/pages/war/blitz/blitzApi.ts src/pages/war/blitz/blitzState.ts src/pages/war/blitz/blitzState.test.ts src/lib/apitypes.d.ts --max-warnings 0 --quiet` (2026-04-29 turn-1 counter toggle pass, exit 0)
+- `H:\Github\lc_cmd_react> npm run typecheck` (2026-04-29 turn-1 counter toggle pass, exit 0)
+- `H:\Github\locutus3> .\gradlew.bat test --tests "link.locutus.discord.sim.BlitzPlannerTest" --tests "link.locutus.discord.sim.BlitzObjectiveTest" --tests "link.locutus.discord.sim.planners.PlannerConflictExecutorTest"` (2026-04-29 control-objective sanity pass, BUILD SUCCESSFUL)
+- `H:\Github\locutus3> .\gradlew.bat test --tests "link.locutus.discord.sim.planners.PlannerReplayProjectorTest" --tests "link.locutus.discord.web.commands.api.SimEndpointsContractTest.blitzPlanRunEmitsReplayTraceWhenRequested" --tests "link.locutus.discord.sim.BlitzPlannerTest" --tests "link.locutus.discord.sim.BlitzObjectiveTest" --tests "link.locutus.discord.sim.planners.PlannerConflictExecutorTest"` (2026-04-29 defender-counter replay pass, BUILD SUCCESSFUL)
 - `runTests: src/pages/war/blitz/blitzLegality.test.ts + src/pages/war/blitz/blitzState.test.ts` (2026-04-28 evening pass 13, 25 pass)
 - `npx eslint src/pages/war/blitz/blitzLegality.ts src/pages/war/blitz/blitzLegality.test.ts src/pages/war/blitz/useBlitzDerivedData.ts src/pages/war/blitz/index.tsx src/pages/war/blitz/blitzApi.ts src/pages/war/blitz/blitzState.test.ts src/lib/apitypes.d.ts --max-warnings 0 --quiet` (2026-04-28 evening pass 13, exit 0)
 - `npm run typecheck` (2026-04-28 evening pass 13, exit 0)

@@ -18,6 +18,9 @@ import {
 } from "./blitzNationMath";
 
 import {
+  BLITZ_SIDE_MODE_NAMES,
+  DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
+  TURN_1_COUNTER_POLICY_ORDINAL,
   WAR_POLICY_LABELS,
   type BlitzNationRow,
   type BlitzPlanRequest,
@@ -60,6 +63,7 @@ import { BlitzCopyTsvDialog } from "./BlitzCopyTsvDialog";
 
 const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const WAR_POLICY_OPTIONS = COMMANDS.options.WarPolicy?.options ?? WAR_POLICY_LABELS;
+const BOTH_SIDE_MODE_ORDINAL = BLITZ_SIDE_MODE_NAMES.indexOf("BOTH");
 
 type BlitzSelectorField = "attackers" | "defenders";
 type BlitzRouteSearchParamOverrides = Partial<{
@@ -208,7 +212,7 @@ export default function BlitzPlannerPage() {
   const setHorizonTurnsValue = useCallback((_key: string, value: string) => {
     dispatch({ type: "set-text-field", field: "horizonTurns", value });
   }, []);
-  const setOrdinalField = useCallback((field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal", value: number) => {
+  const setOrdinalField = useCallback((field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal" | "turn1DeclarePolicyOrdinal", value: number) => {
     dispatch({ type: "set-ordinal-field", field, value });
   }, []);
   const setBooleanField = useCallback((field: "includeExistingWars" | "assume5553Buildings" | "captureTrace", value: boolean) => {
@@ -279,6 +283,7 @@ export default function BlitzPlannerPage() {
         sideModeOrdinal: state.sideModeOrdinal,
         rebuyModeOrdinal: state.rebuyModeOrdinal,
         objectiveOrdinal: state.objectiveOrdinal,
+        turn1DeclarePolicyOrdinal: state.turn1DeclarePolicyOrdinal,
         horizonTurns: parseHorizonTurns(state.horizonTurns),
         includeExistingWars: state.includeExistingWars,
         assume5553Buildings: state.assume5553Buildings,
@@ -308,7 +313,7 @@ export default function BlitzPlannerPage() {
     } finally {
       setRequestStatus("idle");
     }
-  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.objectiveOrdinal, state.rebuyModeOrdinal, state.sideModeOrdinal, syncRouteSearchParams]);
+  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.objectiveOrdinal, state.rebuyModeOrdinal, state.sideModeOrdinal, state.turn1DeclarePolicyOrdinal, syncRouteSearchParams]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);
@@ -497,6 +502,15 @@ export default function BlitzPlannerPage() {
   const handleCaptureTraceChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setBooleanField("captureTrace", event.target.checked);
   }, [setBooleanField]);
+  const handleTurn1CounterChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    if (TURN_1_COUNTER_POLICY_ORDINAL < 0) {
+      return;
+    }
+    setOrdinalField(
+      "turn1DeclarePolicyOrdinal",
+      event.target.checked ? TURN_1_COUNTER_POLICY_ORDINAL : DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
+    );
+  }, [setOrdinalField]);
   const handleTraceFrameIndexChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setTraceFrameIndex(Number(event.target.value));
   }, []);
@@ -694,12 +708,15 @@ export default function BlitzPlannerPage() {
               horizonTurns={state.horizonTurns}
               assume5553Buildings={state.assume5553Buildings}
               captureTrace={state.captureTrace}
+              turn1CounterEnabled={state.turn1DeclarePolicyOrdinal === TURN_1_COUNTER_POLICY_ORDINAL}
+              showTurn1CounterToggle={BOTH_SIDE_MODE_ORDINAL >= 0 && state.sideModeOrdinal !== BOTH_SIDE_MODE_ORDINAL && TURN_1_COUNTER_POLICY_ORDINAL >= 0}
               onSideModeChange={handleSideModeChange}
               onRebuyModeChange={handleRebuyModeChange}
               onObjectiveChange={handleObjectiveChange}
               onHorizonTurnsChange={setHorizonTurnsValue}
               onAssume5553Change={handleAssume5553BuildingsChange}
               onCaptureTraceChange={handleCaptureTraceChange}
+              onTurn1CounterChange={handleTurn1CounterChange}
             />
             <BlitzExecuteBand
               editLocked={editLockedByTrace}

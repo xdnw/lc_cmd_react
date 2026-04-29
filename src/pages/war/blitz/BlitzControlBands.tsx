@@ -277,12 +277,15 @@ export type BlitzPlanRunSettingsBandProps = {
   horizonTurns: string;
   assume5553Buildings: boolean;
   captureTrace: boolean;
+  turn1CounterEnabled: boolean;
+  showTurn1CounterToggle: boolean;
   onSideModeChange: (value: string) => void;
   onRebuyModeChange: (value: string) => void;
   onObjectiveChange: (value: string) => void;
   onHorizonTurnsChange: (key: string, value: string) => void;
   onAssume5553Change: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onCaptureTraceChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onTurn1CounterChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 };
 
 export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
@@ -314,6 +317,12 @@ export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
           <Input type="checkbox" checked={props.captureTrace} onChange={props.onCaptureTraceChange} />
           Capture trace
         </label>
+        {props.showTurn1CounterToggle ? (
+          <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
+            <Input type="checkbox" checked={props.turn1CounterEnabled} onChange={props.onTurn1CounterChange} />
+            Allow turn 1 counters
+          </label>
+        ) : null}
       </div>
     </div>
   );

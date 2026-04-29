@@ -18,6 +18,7 @@ import {
   WAR_TYPE_LABELS,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
+  DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
   type BlitzNationReplayState,
@@ -40,6 +41,7 @@ export type BlitzPlannerFieldState = {
   sideModeOrdinal: number;
   rebuyModeOrdinal: number;
   objectiveOrdinal: number;
+  turn1DeclarePolicyOrdinal: number;
   horizonTurns: string;
   includeExistingWars: boolean;
   assume5553Buildings: boolean;
@@ -108,7 +110,7 @@ export type BlitzPlannerState = BlitzPlannerFieldState & {
 
 export type BlitzPlannerAction =
   | { type: "set-text-field"; field: "attackers" | "defenders" | "horizonTurns"; value: string }
-  | { type: "set-ordinal-field"; field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal"; value: number }
+  | { type: "set-ordinal-field"; field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal" | "turn1DeclarePolicyOrdinal"; value: number }
   | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTrace"; value: boolean }
   | { type: "clear-built-state" }
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
@@ -205,6 +207,7 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
     sideModeOrdinal: 0,
     rebuyModeOrdinal: 0,
     objectiveOrdinal: 0,
+    turn1DeclarePolicyOrdinal: DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
     horizonTurns: "6",
     includeExistingWars: true,
     assume5553Buildings: true,
@@ -670,6 +673,7 @@ export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResul
     sideModeOrdinal: state.sideModeOrdinal,
     rebuyModeOrdinal: state.rebuyModeOrdinal,
     objectiveOrdinal: state.objectiveOrdinal,
+    turn1DeclarePolicyOrdinal: state.turn1DeclarePolicyOrdinal,
     horizonTurns: clampHorizonTurns(state.horizonTurns),
     includeExistingWars: state.includeExistingWars,
     assume5553Buildings: state.assume5553Buildings,

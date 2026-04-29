@@ -43,9 +43,10 @@ export type BlitzDraftEdit = Omit<
   unitsBoughtTodayByMilitaryUnitOrdinal: number[] | null;
 };
 
-export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverride" | "objectiveOrdinal" | "edits"> & {
+export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverride" | "objectiveOrdinal" | "turn1DeclarePolicyOrdinal" | "edits"> & {
   currentTurnOverride: number | null;
   objectiveOrdinal: number | null;
+  turn1DeclarePolicyOrdinal: number | null;
   edits: BlitzDraftEdit[];
 };
 
@@ -92,11 +93,16 @@ export const WAR_STATUS_LABELS = titleCaseEnum("WarStatus");
 export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");
 // Color renderer keys off the enum NAME (uppercase), so do not title-case.
 export const NATION_COLOR_LABELS = enumNames("NationColor");
+export const BLITZ_SIDE_MODE_NAMES = enumNames("BlitzSideMode");
 export const BLITZ_SIDE_MODE_LABELS = titleCaseEnum("BlitzSideMode");
 export const BLITZ_REBUY_MODE_LABELS = titleCaseEnum("BlitzRebuyMode");
 export const BLITZ_OBJECTIVE_LABELS = titleCaseEnum("BlitzObjective");
 export const BLITZ_ASSIGNED_SOURCE_LABELS = titleCaseEnum("BlitzAssignedWarSource");
+export const TURN_1_DECLARE_POLICY_NAMES = enumNames("Turn1DeclarePolicy");
 export const TURN_1_DECLARE_POLICY_LABELS = titleCaseEnum("Turn1DeclarePolicy");
+const GENERATED_DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL = TURN_1_DECLARE_POLICY_NAMES.indexOf("ATTACKERS_OPEN_THEN_FREE_DEFENDERS_COUNTER");
+export const DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL = GENERATED_DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL >= 0 ? GENERATED_DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL : 0;
+export const TURN_1_COUNTER_POLICY_ORDINAL = TURN_1_DECLARE_POLICY_NAMES.indexOf("BOTH_FREE");
 export const BLITZ_WARNING_CODE_LABELS = enumNames("BlitzWarningCode");
 export const PLANNER_DIAGNOSTIC_CODE_LABELS = enumNames("PlannerDiagnosticCode");
 export const PLANNER_DIAGNOSTIC_SEVERITY_LABELS = titleCaseEnum("PlannerDiagnosticSeverity");

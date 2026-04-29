@@ -4,13 +4,17 @@ Live workstream for `/war/blitz` (frontend at `lc_cmd_react`, backend at
 `H:\Github\locutus3`). Companion to `docs/ACTIVE_FRONTIER.md` and
 `H:/Github/locutus3/docs/BLITZ_PLANNER_REPLAY_PLAN.md`. The page is reachable
 at e.g.
-`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Rose%2C%23ismember&includeExistingWars=false`.
+`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Event%20Horizon%2C%23ismember&includeExistingWars=false`.
 
 This roadmap intentionally retains specifics. Do not collapse items into vague
 direction; each item names the seam, constant, component, or contract it
 touches.
 
 User noted issues:
+- [ ] Exact military overrides should only be missile/nuke since those are the only units you can't set via MMR.
+- [ ] Allow turn 1 counters doesn't assign any counters it seems?, and the sim trace often has the defending side not declare any wars (even past turn 1) (though sometimes it does)
+- [ ] even if I set the war goal to control, max military, force active etc. a lot of nations for a blitz don't declare any wars, or only declare 1, which makes no sense since its the best time to declare.
+- [ ] Add support for via query string initializing the page with some overrides (to all nations) e.g. would be useful to have a version of the above link with every nation with their beige/vm cleared, activity forced, and set to 5553, and avg infra 2500 (to simulate a wartime scenario quicker)
 - [ ] Broader issue. Do not just patch the narrowest issue whilst leaving frontend declare mechanics not fully correct. The frontend needs to properly determine legal declares  (to avoid roundtrip with backend for interactions) and not have an incorrect model that diverges from the game mechanics. It should ideally avoid duplicating constants (i.e. have the backend generate constants for the frontend or some other way to avoid a maintenance burden)
 - [ ] The page is still laggy (interaction, hovering etc.). It is better but still far laggier than needed.
   Per-nation effective-view cache (`effectiveCacheRef` in `index.tsx`) now
@@ -234,54 +238,83 @@ Required: No
 
 ### 1.6 Strategic sanity for control objective
 
-- [ ] Investigate reported behavior where the planner assigns weak
+- [x] Investigate reported behavior where the planner assigns weak
   down-declares and leaves strong opponents untouched under control-style
   goals. Audit candidate-edge scoring and admission policies for the new
-  goals with live/population-shaped data; the new objective seam is exposed but
-  still needs broader real-data profiling beyond the synthetic guard below.
+  goals with live/population-shaped data. Done: backend opening metrics now
+  carry explicit `targetPressure` computed from defender score and military
+  pressure relative to the attacker. `ControlObjective` and
+  `BalancedBlitzObjective` consume it, while `NET_DAMAGE` remains unchanged.
+  The opening evaluator seeds target pressure into the no-action baseline, so
+  target pressure ranks useful admitted edges but does not make a bad first
+  attack useful by itself.
 - [x] Add at least one assertion-level test that, for a population where
   the strongest defender is in war range, the strongest defender is not
   systematically excluded. Done: `BlitzPlannerTest` now asserts the control
-  objective assigns the strongest in-range defender in a mixed synthetic pool.
+  objective assigns the strongest in-range defender in a mixed synthetic pool,
+  plus a regression where the old scoring spent every slot on easy
+  down-declares while a high-threat in-range defender was reachable.
 
 ### 1.7 Defender-side post-blitz declarations
 
-- [ ] The sim must let the defender side declare counter-wars after the
+- [x] The sim must let the defender side declare counter-wars after the
   initial blitz (when not disabled), and those declarations must appear in
-  the trace.
-- [ ] Today `PlannerLocalConflict.applyReplayTurn` only plays back the
+  the trace. Done: replay capture now passes side-aware counter declarers and
+  targets into `PlannerLocalConflict`; unhit opponent-side nations can
+  autonomously declare legal counter-wars on later trace turns.
+- [x] Today `PlannerLocalConflict.applyReplayTurn` only plays back the
   planner-fixed assignment and never autonomously emits defender
-  counter-declarations. New autonomous defender-counter actor required.
-- [ ] `Attackers Only` means defenders cannot declare in the initial
-  blitz turn but CAN counter on later turns. Adjust solver / replay so
-  this distinction is real.
+  counter-declarations. Done: `applyReplayTurn` now invokes an autonomous
+  counter declaration pass that checks free offensive/defensive slots, VM,
+  beige target state, score range, same-team, active same-pair conflicts, and
+  base active-opponent conflicts before declaring and simulating the opening.
+- [x] `Attackers Only` means defenders cannot declare in the initial
+  blitz turn but CAN counter on later turns. Done: `SimEndpoints` supplies
+  defender-side snapshots as counter declarers and attacker-side snapshots as
+  counter targets for `ATTACKERS_ONLY` replay, with the reverse direction for
+  `DEFENDERS_ONLY`; `BOTH` does not add autonomous counters.
 
 ### 1.8 Turn-1 counter toggle
 
-- [ ] Add a UI toggle "let opponents we did not declare on counter on
-  turn 1" exposed as a `BlitzPlanRequest` field.
-- [ ] Backend: `Turn1DeclarePolicy` enum exists at
+- [x] Add a UI toggle "let opponents we did not declare on counter on
+  turn 1" exposed as a `BlitzPlanRequest` field. Done: the run settings band
+  now shows `Allow turn 1 counters` for one-sided blitz modes, driven by the
+  generated `Turn1DeclarePolicy` enum names. The frontend serializes
+  nullable `turn1DeclarePolicyOrdinal` on preview and run requests, and the
+  generated `apitypes.d.ts` includes the backend field.
+- [x] Backend: `Turn1DeclarePolicy` enum exists at
   `src/main/java/link/locutus/discord/sim/Turn1DeclarePolicy.java` and
-  `SimTuning.turn1DeclarePolicy()` reserves a slot, but no production code
-  reads it (only `SlotReleaseBetweenPassesTest`,
-  `M1EndToEndSnapshotTest`). Wire the autonomous defender-counter actor
-  from §1.7 to honor the policy or the toggle is cosmetic.
+  `SimTuning.turn1DeclarePolicy()` reserves a slot. Done: `BlitzPlanRequest`
+  accepts `turn1DeclarePolicyOrdinal`, `SimEndpoints` validates it and builds
+  request-scoped `SimTuning`, and `PlannerLocalConflict` uses that policy to
+  allow or block initial-turn autonomous counter declarations. Tests cover the
+  default no-initial-counter behavior, the `BOTH_FREE` initial-counter path,
+  and invalid ordinal rejection.
 
 ### 1.9 Non-participant existing wars
 
-- [ ] Wars that don't have BOTH sides among the selected populations
+- [x] Wars that don't have BOTH sides among the selected populations
   must be visible in the planner and dismissable, but MUST NOT be
-  simulated.
-- [ ] MVP heuristic: assume the slot frees up after `N` turns derived
+  simulated. Done: endpoint context construction converts included active
+  wars into snapshot-owned slot facts. Selected-vs-outsider wars remain in
+  `existingWars[]` for display/dismissal and active-opponent context, but are
+  not seeded as projected wars in the local replay/sim state.
+- [x] MVP heuristic: assume the slot frees up after `N` turns derived
   from current MAP and resistance. Picking a winner / beige time is out
-  of scope.
-- [ ] Implementation seam: attach to slot accounting in
+  of scope. Done: slot-only wars get release turns from a simple
+  MAP/resistance heuristic, clamped to the active-war horizon, without trying
+  to choose a winner or calculate beige outcome.
+- [x] Implementation seam: attach to slot accounting in
   `buildLegalEdges` / `PlannerLocalConflict` and skip the war's
   resolution loop while still decrementing the slot for `turnsLeft` (or
-  the heuristic estimate). New code path "slot-only war" — does not
-  exist today.
-- [ ] Decoupled so the heuristic can be improved later without rewriting
-  callers.
+  the heuristic estimate). Done: `SimEndpoints` rebuilds snapshot current-war
+  counts from the non-dismissed backend war set and annotates non-participant
+  wars with slot-only release turns; `PlannerLocalConflict` decrements those
+  held slots as turns advance and never creates a `PlannerProjectedWar` for
+  them.
+- [x] Decoupled so the heuristic can be improved later without rewriting
+  callers. Done: the heuristic is endpoint-local, while planner/replay code
+  only consumes release-turn arrays already present on `DBNationSnapshot`.
 
 ## 2. UI / UX (Stage 1, Layout, Inputs)
 
@@ -680,12 +713,18 @@ user explicitly rejected.
   `OpeningEvaluator` candidate metadata via `BlitzAssignment`; the TSV modal
   enables `Initial attacks` when real ordinals are present and appends
   `|attack:<AttackType>` only on opt-in.
-- [ ] Defender post-blitz declarations appear in the trace under
+- [x] Defender post-blitz declarations appear in the trace under
   Attackers Only when configured, sourced from a real autonomous actor,
-  not from manual edges.
-- [ ] Non-participant existing wars appear in the planner, are
+  not from manual edges. Done: replay capture supplies side-aware counter
+  declarers/targets, `PlannerLocalConflict` emits autonomous counter wars,
+  and `Turn1DeclarePolicy` controls whether unhit opponents can counter on
+  the initial turn.
+- [x] Non-participant existing wars appear in the planner, are
   dismissable, and are NOT simulated; their slot is held for `N`
-  heuristic turns then released.
+  heuristic turns then released. Done: selected-vs-outsider active wars are
+  emitted as visible `existingWars[]` rows and represented to planner/replay
+  code as slot-only snapshot release turns. Excluded war ids remove both
+  display and slot effects.
 - [ ] No file under `src/pages/war/blitz/` reimplements P&W constants,
   game-rule math, generic UI primitives, query-string parsing, or
   placeholder column strings.

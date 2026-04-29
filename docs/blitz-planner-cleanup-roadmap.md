@@ -564,8 +564,6 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 4.1 Generated constants instead of frontend math
 
-- [ ] Delete `src/pages/war/blitz/blitzNationMath.ts` once the backend
-  emits the constants/tables it depends on.
 - [ ] Generate, alongside `apitypes.d.ts`, the following so the
   frontend reads values instead of hard-coding them:
   - [ ] Unit caps per city tier.

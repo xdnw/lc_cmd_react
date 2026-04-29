@@ -378,7 +378,10 @@ export default function BlitzPlannerPage() {
     return next;
   }, [nationRows, rules, state.nationEditsById]);
   const hasTables = attackerRows.length > 0 || defenderRows.length > 0;
-  const traceFrames = useMemo(() => buildReplayFrameViews(activeResponse?.trace), [activeResponse?.trace]);
+  const traceFrames = useMemo(
+    () => buildReplayFrameViews(activeResponse?.trace, activeResponse?.attackerNationIds ?? [], activeResponse?.defenderNationIds ?? []),
+    [activeResponse?.attackerNationIds, activeResponse?.defenderNationIds, activeResponse?.trace],
+  );
   const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
   const traceByNationId = useMemo(() => new Map((traceFrame?.nations ?? []).map((nation) => [nation.nationId, nation])), [traceFrame?.nations]);
   const canRemoveWarFacts = deferredTraceFrameIndex === 0;
@@ -768,6 +771,7 @@ export default function BlitzPlannerPage() {
           activeWarCount={traceFrame?.wars.length ?? 0}
           declaredWarCount={traceFrame?.declaredWarCount ?? 0}
           concludedWarCount={traceFrame?.concludedWarCount ?? 0}
+          summary={traceFrame?.summary}
           onChange={handleTraceFrameIndexChange}
         />
 

@@ -67,6 +67,7 @@ export type PlannerDiagnostic = ApiTypes.PlannerDiagnostic;
 export type BlitzObjectiveSummary = ApiTypes.BlitzObjectiveSummary;
 export type BlitzNationReplayState = ApiTypes.BlitzNationReplayState;
 export type BlitzWarReplayState = ApiTypes.BlitzWarReplayState;
+export type BlitzReplayAttackSummary = ApiTypes.BlitzReplayAttackSummary;
 export type BlitzReplayDeclaredWar = ApiTypes.BlitzReplayDeclaredWar;
 export type BlitzReplayConcludedWar = ApiTypes.BlitzReplayConcludedWar;
 export type BlitzReplayFrame = ApiTypes.BlitzReplayFrame;

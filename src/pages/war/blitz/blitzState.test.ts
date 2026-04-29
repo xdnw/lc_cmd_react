@@ -210,7 +210,7 @@ function createResponse(): BlitzPlanResponse {
       initialFrame: {
         currentTurn: 120,
         nations: [
-          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, resources: [10] },
+          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, freeOffensiveSlots: 2, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [10] },
         ],
         wars: [
           {
@@ -235,7 +235,7 @@ function createResponse(): BlitzPlanResponse {
         {
           turn: 121,
           nations: [
-            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, resources: [8] },
+            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, freeOffensiveSlots: 1, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [8] },
           ],
           wars: [
             {
@@ -257,6 +257,7 @@ function createResponse(): BlitzPlanResponse {
           ],
           declaredWars: [],
           concludedWars: [],
+          attackSummaries: [],
         },
       ],
       warnings: [],
@@ -871,7 +872,7 @@ describe("buildReplayFrameViews", () => {
       initialFrame: {
         currentTurn: 120,
         nations: [
-          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, resources: [10] },
+          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, freeOffensiveSlots: 2, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [10] },
         ],
         wars: [
           {
@@ -896,7 +897,7 @@ describe("buildReplayFrameViews", () => {
         {
           turn: 121,
           nations: [
-            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, resources: [8] },
+            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, freeOffensiveSlots: 1, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [8] },
           ],
           wars: [
             {
@@ -920,14 +921,25 @@ describe("buildReplayFrameViews", () => {
             { declarerNationId: 102, targetNationId: 202, warTypeOrdinal: 2, startTurn: 121 },
           ],
           concludedWars: [
-            { declarerNationId: 101, targetNationId: 201, endStatusOrdinal: 3 },
+            { declarerNationId: 101, targetNationId: 201, endStatusOrdinal: 2 },
+          ],
+          attackSummaries: [
+            {
+              actorNationId: 102,
+              targetNationId: 202,
+              attackTypeOrdinal: 0,
+              count: 2,
+              actorUnitLossesByMilitaryUnitOrdinal: [12],
+              targetUnitLossesByMilitaryUnitOrdinal: [120],
+              targetInfraDestroyed: 80,
+            },
           ],
         },
       ],
       warnings: [],
     };
 
-    const frames = buildReplayFrameViews(response.trace);
+    const frames = buildReplayFrameViews(response.trace, response.attackerNationIds, response.defenderNationIds);
 
     expect(frames).toHaveLength(2);
     expect(frames[0]?.currentTurn).toBe(0);
@@ -946,6 +958,11 @@ describe("buildReplayFrameViews", () => {
     expect(frames[1]?.deltaConcludedWars).toEqual([
       expect.objectContaining({ declarerNationId: 101, targetNationId: 201 }),
     ]);
+    expect(frames[1]?.summary.attackers.warsDeclared).toBe(1);
+    expect(frames[1]?.summary.attackers.warsWon).toBe(1);
+    expect(frames[1]?.summary.attackers.attackCountsByTypeOrdinal[0]).toBe(2);
+    expect(frames[1]?.summary.defenders.warsLost).toBe(1);
+    expect(frames[1]?.summary.defenders.infraLost).toBe(80);
+    expect(frames[1]?.summary.defenders.unitLossesByMilitaryUnitOrdinal[0]).toBe(120);
   });
 });
-

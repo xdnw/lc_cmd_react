@@ -22,6 +22,7 @@ import {
   DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
+  type BlitzReplayAttackSummary,
   type BlitzNationReplayState,
   type BlitzNationRow,
   type BlitzPlanRequest,
@@ -30,6 +31,7 @@ import {
   type BlitzReplayTrace,
   type BlitzWarReplayState,
   labelFromOrdinal,
+  WAR_STATUS_LABELS,
 } from "./blitzApi";
 import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation, parseProjectBitsInput, parseResearchBitsInput } from "./blitzNationMath";
 import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
@@ -117,6 +119,23 @@ export type BlitzReplayFrameView = {
   deltaConcludedWars: BlitzReplayConcludedWar[];
   declaredWarCount: number;
   concludedWarCount: number;
+  summary: BlitzTraceSummary;
+};
+
+export type BlitzTraceSideSummary = {
+  warsDeclared: number;
+  warsWon: number;
+  warsLost: number;
+  warsExpired: number;
+  warDeclarationsByTypeOrdinal: number[];
+  attackCountsByTypeOrdinal: number[];
+  unitLossesByMilitaryUnitOrdinal: number[];
+  infraLost: number;
+};
+
+export type BlitzTraceSummary = {
+  attackers: BlitzTraceSideSummary;
+  defenders: BlitzTraceSideSummary;
 };
 
 export type BlitzPlannerState = BlitzPlannerFieldState & {
@@ -1005,16 +1024,130 @@ function replayWarKey(war: Pick<BlitzWarReplayState, "declarerNationId" | "targe
   return `${war.declarerNationId}:${war.targetNationId}`;
 }
 
-export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined): BlitzReplayFrameView[] {
+function createTraceSideSummary(): BlitzTraceSideSummary {
+  return {
+    warsDeclared: 0,
+    warsWon: 0,
+    warsLost: 0,
+    warsExpired: 0,
+    warDeclarationsByTypeOrdinal: [],
+    attackCountsByTypeOrdinal: [],
+    unitLossesByMilitaryUnitOrdinal: [],
+    infraLost: 0,
+  };
+}
+
+function createTraceSummary(): BlitzTraceSummary {
+  return {
+    attackers: createTraceSideSummary(),
+    defenders: createTraceSideSummary(),
+  };
+}
+
+function cloneTraceSideSummary(summary: BlitzTraceSideSummary): BlitzTraceSideSummary {
+  return {
+    ...summary,
+    warDeclarationsByTypeOrdinal: [...summary.warDeclarationsByTypeOrdinal],
+    attackCountsByTypeOrdinal: [...summary.attackCountsByTypeOrdinal],
+    unitLossesByMilitaryUnitOrdinal: [...summary.unitLossesByMilitaryUnitOrdinal],
+  };
+}
+
+function cloneTraceSummary(summary: BlitzTraceSummary): BlitzTraceSummary {
+  return {
+    attackers: cloneTraceSideSummary(summary.attackers),
+    defenders: cloneTraceSideSummary(summary.defenders),
+  };
+}
+
+function incrementOrdinal(values: number[], ordinal: number, amount: number): void {
+  if (!Number.isFinite(ordinal) || ordinal < 0 || amount <= 0) return;
+  while (values.length <= ordinal) values.push(0);
+  values[ordinal] += amount;
+}
+
+function addOrdinalLosses(target: number[], losses: readonly number[] | null | undefined): void {
+  if (!losses) return;
+  losses.forEach((loss, ordinal) => incrementOrdinal(target, ordinal, loss));
+}
+
+function sideForNation(nationId: number, attackerIds: ReadonlySet<number>, defenderIds: ReadonlySet<number>): "attackers" | "defenders" | null {
+  if (attackerIds.has(nationId)) return "attackers";
+  if (defenderIds.has(nationId)) return "defenders";
+  return null;
+}
+
+function applyDeclaredWarSummary(
+  summary: BlitzTraceSummary,
+  war: BlitzReplayDeclaredWar,
+  attackerIds: ReadonlySet<number>,
+  defenderIds: ReadonlySet<number>,
+): void {
+  const side = sideForNation(war.declarerNationId, attackerIds, defenderIds);
+  if (!side) return;
+  summary[side].warsDeclared += 1;
+  incrementOrdinal(summary[side].warDeclarationsByTypeOrdinal, war.warTypeOrdinal, 1);
+}
+
+function applyConcludedWarSummary(
+  summary: BlitzTraceSummary,
+  war: BlitzReplayConcludedWar,
+  attackerIds: ReadonlySet<number>,
+  defenderIds: ReadonlySet<number>,
+): void {
+  const declarerSide = sideForNation(war.declarerNationId, attackerIds, defenderIds);
+  const targetSide = sideForNation(war.targetNationId, attackerIds, defenderIds);
+  const statusLabel = labelFromOrdinal(WAR_STATUS_LABELS, war.endStatusOrdinal, "").toLowerCase();
+  if (statusLabel.includes("expired")) {
+    if (declarerSide) summary[declarerSide].warsExpired += 1;
+    if (targetSide) summary[targetSide].warsExpired += 1;
+    return;
+  }
+  const winningSide = statusLabel.includes("attacker victory") ? declarerSide
+    : statusLabel.includes("defender victory") ? targetSide
+      : null;
+  const losingSide = winningSide === declarerSide ? targetSide
+    : winningSide === targetSide ? declarerSide
+      : null;
+  if (winningSide) summary[winningSide].warsWon += 1;
+  if (losingSide) summary[losingSide].warsLost += 1;
+}
+
+function applyAttackSummary(
+  summary: BlitzTraceSummary,
+  attack: BlitzReplayAttackSummary,
+  attackerIds: ReadonlySet<number>,
+  defenderIds: ReadonlySet<number>,
+): void {
+  const actorSide = sideForNation(attack.actorNationId, attackerIds, defenderIds);
+  const targetSide = sideForNation(attack.targetNationId, attackerIds, defenderIds);
+  if (actorSide) {
+    incrementOrdinal(summary[actorSide].attackCountsByTypeOrdinal, attack.attackTypeOrdinal, attack.count);
+    addOrdinalLosses(summary[actorSide].unitLossesByMilitaryUnitOrdinal, attack.actorUnitLossesByMilitaryUnitOrdinal);
+  }
+  if (targetSide) {
+    addOrdinalLosses(summary[targetSide].unitLossesByMilitaryUnitOrdinal, attack.targetUnitLossesByMilitaryUnitOrdinal);
+    summary[targetSide].infraLost += Math.max(0, attack.targetInfraDestroyed);
+  }
+}
+
+export function buildReplayFrameViews(
+  trace: BlitzReplayTrace | null | undefined,
+  attackerNationIds: readonly number[] = [],
+  defenderNationIds: readonly number[] = [],
+): BlitzReplayFrameView[] {
   if (!trace) {
     return [];
   }
 
   const initialAbsoluteTurn = trace.initialFrame.currentTurn;
+  const attackerIds = new Set(attackerNationIds);
+  const defenderIds = new Set(defenderNationIds);
   const nationById = new Map<number, BlitzNationReplayState>(trace.initialFrame.nations.map((nation) => [nation.nationId, nation]));
   const warByKey = new Map<string, BlitzWarReplayState>(trace.initialFrame.wars.map((war) => [replayWarKey(war), war]));
   let declaredWarCount = 0;
   let concludedWarCount = 0;
+  const summary = createTraceSummary();
   const frames: BlitzReplayFrameView[] = [{
     key: "initial",
     label: "Turn 0",
@@ -1026,6 +1159,7 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
     deltaConcludedWars: [],
     declaredWarCount: 0,
     concludedWarCount: 0,
+    summary: cloneTraceSummary(summary),
   }];
 
   trace.deltas.forEach((delta, index) => {
@@ -1038,6 +1172,9 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
     delta.concludedWars.forEach((war) => {
       warByKey.delete(`${war.declarerNationId}:${war.targetNationId}`);
     });
+    delta.declaredWars.forEach((war) => applyDeclaredWarSummary(summary, war, attackerIds, defenderIds));
+    delta.concludedWars.forEach((war) => applyConcludedWarSummary(summary, war, attackerIds, defenderIds));
+    (delta.attackSummaries ?? []).forEach((attack) => applyAttackSummary(summary, attack, attackerIds, defenderIds));
     declaredWarCount += delta.declaredWars.length;
     concludedWarCount += delta.concludedWars.length;
 
@@ -1052,6 +1189,7 @@ export function buildReplayFrameViews(trace: BlitzReplayTrace | null | undefined
       deltaConcludedWars: [...delta.concludedWars],
       declaredWarCount,
       concludedWarCount,
+      summary: cloneTraceSummary(summary),
     });
   });
 

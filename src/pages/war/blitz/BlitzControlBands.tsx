@@ -10,9 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 
-import { BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS } from "./blitzApi";
+import { ATTACK_TYPE_LABELS, BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS, WAR_TYPE_LABELS, formatDecimal, labelFromOrdinal } from "./blitzApi";
 import { BLITZ_EXACT_OVERRIDE_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
-import type { BlitzForceActiveValue } from "./blitzState";
+import type { BlitzForceActiveValue, BlitzTraceSideSummary, BlitzTraceSummary } from "./blitzState";
 
 const NATION_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<DBNation>");
 const PROJECT_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<Project>");
@@ -406,26 +406,53 @@ export type BlitzTraceSliderProps = {
   activeWarCount: number;
   declaredWarCount: number;
   concludedWarCount: number;
+  summary?: BlitzTraceSummary;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 };
+
+function topOrdinalCounts(values: readonly number[], labels: readonly string[], fallbackPrefix: string, limit = 3): string {
+  const parts = values
+    .map((count, ordinal) => ({ count, ordinal }))
+    .filter((item) => item.count > 0)
+    .sort((left, right) => right.count - left.count || left.ordinal - right.ordinal)
+    .slice(0, limit)
+    .map((item) => `${labelFromOrdinal(labels, item.ordinal, `${fallbackPrefix} ${item.ordinal}`)} ${item.count}`);
+  return parts.length ? parts.join(", ") : "none";
+}
+
+function totalUnits(values: readonly number[]): number {
+  return values.reduce((sum, value) => sum + Math.max(0, value), 0);
+}
+
+function traceSideLine(label: string, summary: BlitzTraceSideSummary): string {
+  return `${label}: wars ${summary.warsDeclared} declared, ${summary.warsWon} won, ${summary.warsLost} lost, ${summary.warsExpired} expired · types ${topOrdinalCounts(summary.warDeclarationsByTypeOrdinal, WAR_TYPE_LABELS, "Type")} · attacks ${topOrdinalCounts(summary.attackCountsByTypeOrdinal, ATTACK_TYPE_LABELS, "Attack")} · losses ${totalUnits(summary.unitLossesByMilitaryUnitOrdinal)} units, ${formatDecimal(summary.infraLost)} infra`;
+}
 
 export function BlitzTraceSlider(props: BlitzTraceSliderProps) {
   if (props.frameCount === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-sm">
-      <Label htmlFor="blitz-trace-turn">Trace</Label>
-      <Input
-        id="blitz-trace-turn"
-        className="h-8 w-64"
-        type="range"
-        min={0}
-        max={Math.max(0, props.frameCount - 1)}
-        value={Math.min(props.frameIndex, Math.max(0, props.frameCount - 1))}
-        onChange={props.onChange}
-      />
-      <span className="text-muted-foreground">
-        {props.label} · active {props.activeWarCount} · declared {props.declaredWarCount} · concluded {props.concludedWarCount}
-      </span>
+    <div className="border-t border-border/60 pt-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <Label htmlFor="blitz-trace-turn">Trace</Label>
+        <Input
+          id="blitz-trace-turn"
+          className="h-8 w-64"
+          type="range"
+          min={0}
+          max={Math.max(0, props.frameCount - 1)}
+          value={Math.min(props.frameIndex, Math.max(0, props.frameCount - 1))}
+          onChange={props.onChange}
+        />
+        <span className="text-muted-foreground">
+          {props.label} · active {props.activeWarCount} · declared {props.declaredWarCount} · concluded {props.concludedWarCount}
+        </span>
+      </div>
+      {props.summary ? (
+        <div className="mt-2 grid gap-1 text-xs text-muted-foreground lg:grid-cols-2">
+          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Attackers", props.summary.attackers)}</div>
+          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Defenders", props.summary.defenders)}</div>
+        </div>
+      ) : null}
     </div>
   );
 }

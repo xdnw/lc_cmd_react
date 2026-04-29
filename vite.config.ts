@@ -181,8 +181,9 @@ export default defineConfig(({ mode }) => {
       legalComments: 'none',
     },
     server: {
-      hmr: true,
+        host: '0.0.0.0',
+        port: 5173,
+        hmr: true,
     },
   }
 });
-

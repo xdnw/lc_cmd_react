@@ -537,6 +537,16 @@ export interface BlitzReplayConcludedWar {
     endStatusOrdinal: number;
 }
 
+export interface BlitzReplayAttackSummary {
+    actorNationId: number;
+    targetNationId: number;
+    attackTypeOrdinal: number;
+    count: number;
+    actorUnitLossesByMilitaryUnitOrdinal: number[];
+    targetUnitLossesByMilitaryUnitOrdinal: number[];
+    targetInfraDestroyed: number;
+}
+
 export interface BlitzReplayDeclaredWar {
     declarerNationId: number;
     targetNationId: number;
@@ -550,6 +560,7 @@ export interface BlitzReplayDelta {
     wars: BlitzWarReplayState[];
     declaredWars: BlitzReplayDeclaredWar[];
     concludedWars: BlitzReplayConcludedWar[];
+    attackSummaries: BlitzReplayAttackSummary[];
 }
 
 export interface BlitzReplayFrame {
@@ -564,6 +575,9 @@ export interface BlitzNationReplayState {
     cityInfra: number[];
     score: number;
     beigeTurns: number;
+    freeOffensiveSlots: number;
+    freeDefensiveSlots: number;
+    maxOffensiveSlots: number;
     resources: number[];
 }
 

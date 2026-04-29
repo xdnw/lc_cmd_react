@@ -657,7 +657,7 @@ describe("blitzPlannerReducer", () => {
     expect(withNukeBuys.nationEditsById[201]?.unitsBoughtToday[6]).toBe("1");
   });
 
-  it("stores exact project and research replacement diffs against the base row", () => {
+  it("stores exact project and typed research replacement diffs against the base row", () => {
     const response = createResponse();
     response.nations[0] = {
       ...response.nations[0]!,
@@ -677,10 +677,10 @@ describe("blitzPlannerReducer", () => {
       value: 2,
     });
     const withResearch = blitzPlannerReducer(withProjects, {
-      type: "replace-nation-bit-field-bulk",
+      type: "replace-nation-typed-bit-field-bulk",
       nationIds: [101],
-      field: "researchBits",
-      value: parseResearchBitsInput("{ground_efficiency=2}", MOCK_BLITZ_MILITARY_RULES),
+      field: "research",
+      value: "{ground_efficiency=2}",
     });
 
     expect(withResearch.nationEditsById[101]).toEqual(expect.objectContaining({

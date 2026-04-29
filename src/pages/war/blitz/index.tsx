@@ -13,8 +13,6 @@ import { CM, getTypeBreakdown } from "@/utils/Command";
 import {
   applyBlitzNationEdit,
   computeBlitzNationScore,
-  parseProjectBitsInput,
-  parseResearchBitsInput,
 } from "./blitzNationMath";
 
 import {
@@ -467,10 +465,10 @@ export default function BlitzPlannerPage() {
       dispatch({ type: "set-nation-edit-field-bulk", nationIds: selectedNationIdList, field: "resetHour", value: values.resetHour });
     }
     if (values.projects.trim()) {
-      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "projectBits", value: parseProjectBitsInput(values.projects) });
+      dispatch({ type: "replace-nation-typed-bit-field-bulk", nationIds: selectedNationIdList, field: "projects", value: values.projects });
     }
-    if (values.research.trim() && rules) {
-      dispatch({ type: "replace-nation-bit-field-bulk", nationIds: selectedNationIdList, field: "researchBits", value: parseResearchBitsInput(values.research, rules) });
+    if (values.research.trim()) {
+      dispatch({ type: "replace-nation-typed-bit-field-bulk", nationIds: selectedNationIdList, field: "research", value: values.research });
     }
     if (values.unitMmr.trim()) {
       dispatch({ type: "set-nation-mmr-field-bulk", nationIds: selectedNationIdList, bucket: "unitCounts", value: values.unitMmr });
@@ -494,7 +492,7 @@ export default function BlitzPlannerPage() {
     if (values.clearVacationMode) {
       dispatch({ type: "set-nation-toggle-field-bulk", nationIds: selectedNationIdList, field: "clearVacationMode", value: true });
     }
-  }, [rules, selectedNationIdList]);
+  }, [selectedNationIdList]);
   const clearSelectedOverrides = useCallback(() => {
     dispatch({ type: "clear-nation-edits", nationIds: selectedNationIdList });
   }, [selectedNationIdList]);

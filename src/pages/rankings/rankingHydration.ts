@@ -1,7 +1,8 @@
 import type { RankingEntityType, RankingResult, WebTable } from "@/lib/apitypes";
+import { placeholderColumns } from "@/lib/placeholders";
 
-const NATION_HYDRATION_COLUMNS = ["{getid}", "{getname}", "{getalliance_id}", "{getalliancename}"] as const;
-const ALLIANCE_HYDRATION_COLUMNS = ["{getid}", "{getname}"] as const;
+const NATION_HYDRATION_COLUMNS = placeholderColumns("DBNation", ["getid", "getname", "getalliance_id", "getalliancename"]);
+const ALLIANCE_HYDRATION_COLUMNS = placeholderColumns("DBAlliance", ["getid", "getname"]);
 
 export type RankingHydrationRequest = {
   keyType: RankingEntityType;

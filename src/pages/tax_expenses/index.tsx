@@ -20,6 +20,7 @@ import { getRenderer } from "@/components/ui/renderers";
 import type { TaxExpenseBracket, WebTable } from "@/lib/apitypes";
 import { TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_NATION } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
+import { placeholder, placeholderWithArgs } from "@/lib/placeholders";
 import { bulkQueryOptions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
@@ -284,8 +285,8 @@ const CITY_COST_COMMAND: ["city", "cost"] = ["city", "cost"];
 const GRANT_COST_COMMAND: ["grant", "cost"] = ["grant", "cost"];
 
 const INLINE_DIALOG_BUTTON_CLASS_NAME = "h-5 max-w-full rounded-sm px-1.5 text-[11px] font-medium whitespace-nowrap";
-const PROJECT_COST_COLUMN_KEY = "{cost}";
-const PROJECT_MARKET_VALUE_COLUMN_KEY = "{getmarketvalue}";
+const PROJECT_COST_COLUMN_KEY = placeholder("Project", "cost");
+const PROJECT_MARKET_VALUE_COLUMN_KEY = placeholder("Project", "getmarketvalue");
 const TAX_EXPENSE_RESOURCE_COPY_KEYS = TAX_EXPENSE_RESOURCE_TYPES.map((resource) => resource.toLowerCase());
 const TAX_EXPENSE_TRANSACTION_NOTE_RENDERER_KEY = "tax-expense-transaction-note";
 const TAX_EXPENSE_TRANSACTION_RESOURCES_RENDERER_KEY = "tax-expense-transaction-resources";
@@ -297,13 +298,13 @@ const TAX_EXPENSE_LAND_RENDERER_KEY = "tax-expense-land";
 const TAX_EXPENSE_COLOR_RENDERER_KEY = "tax-expense-color";
 
 const NATION_CITY_TABLE_COLUMNS: readonly TableUrlColumnInput[] = [
-  ["{getmarkdownurl}", "City"],
-  ["{getinfra}", "Infra"],
-  ["{getland}", "Land"],
-  ["{getagedays}", "Age"],
-  ["{getnumbuildings}", "Buildings"],
-  ["{getmmr}", "MMR"],
-  ["{tojson}", "Build JSON"],
+  [placeholder("DBCity", "getmarkdownurl"), "City"],
+  [placeholder("DBCity", "getinfra"), "Infra"],
+  [placeholder("DBCity", "getland"), "Land"],
+  [placeholder("DBCity", "getagedays"), "Age"],
+  [placeholder("DBCity", "getnumbuildings"), "Buildings"],
+  [placeholder("DBCity", "getmmr"), "MMR"],
+  [placeholder("DBCity", "tojson"), "Build JSON"],
 ];
 
 function formatMetricNumber(value: number | null | undefined, maximumFractionDigits = 0): string {
@@ -361,9 +362,9 @@ function formatProjectProgress(meta: Pick<TaxExpenseNationMeta, "builtProjects" 
 
 function buildProjectTableColumns(nationId: number): readonly TableUrlColumnInput[] {
   return [
-    ["{name}", "Project"],
-    [`{has(${nationId})}`, "Has"],
-    [`{canbuild(${nationId})}`, "Can Build"],
+    [placeholder("Project", "name"), "Project"],
+    [placeholderWithArgs("Project", "has", String(nationId)), "Has"],
+    [placeholderWithArgs("Project", "canbuild", String(nationId)), "Can Build"],
     [PROJECT_COST_COLUMN_KEY, "Raw Cost"],
     [PROJECT_MARKET_VALUE_COLUMN_KEY, "Market Value"],
   ];
@@ -790,7 +791,7 @@ function TaxExpenseNationDialog({
       cell: createMoneyValueCell,
       cellClassName: "font-mono",
     },
-  ], [detail?.transactions]);
+  ], []);
   const nationTitle = inspection
     ? extractMarkupLabel(inspection.nationMeta?.nationMarkup, `Nation #${inspection.nationId}`)
     : "Nation";

@@ -25,6 +25,22 @@ export function placeholder<T extends PlaceholderTypeName, C extends Placeholder
 }
 
 /**
+ * Build a placeholder call while preserving a backend-supported positional
+ * argument string. Prefer `placeholder(..., args)` for named arguments; this
+ * helper is for existing table URLs where changing the serialized column would
+ * create avoidable churn.
+ */
+export function placeholderWithArgs<T extends PlaceholderTypeName, C extends PlaceholderCommandName<T>>(
+    _type: T,
+    cmd: C,
+    args: string,
+): string {
+    const commandName = String(cmd);
+    const trimmedArgs = args.trim();
+    return trimmedArgs ? `{${commandName}(${trimmedArgs})}` : `{${commandName}}`;
+}
+
+/**
  * Build a list of placeholder column strings with command names type checked
  * against the given placeholder type. Use this instead of raw `string[]`
  * placeholder arrays so renaming or removing a command surfaces a TS error.

@@ -1,6 +1,7 @@
 import type { CommonEndpoint } from "@/lib/BulkQuery";
 import type { ResourceType, TaxExpenseTimeCategory, TimeFormat, WebGraph, WebTable, WebTaxBracket } from "@/lib/apitypes";
 import { TAX_EXPENSE, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES } from "@/lib/endpoints";
+import { placeholderColumns } from "@/lib/placeholders";
 import { parseSearchParamStringRecord, writeSearchParamStringRecord, type SearchParamStringSpec } from "@/lib/searchParams";
 import { parseTimestampMs } from "@/lib/temporal";
 import { formatDate, toMillisFunction } from "@/utils/StringUtil";
@@ -116,20 +117,22 @@ const TAX_EXPENSE_RESOURCE_COPY_KEYS: Record<ResourceType, string> = {
 };
 
 export const TAX_EXPENSE_NATION_TABLE_COLUMNS = [
-  "{getid}",
-  "{getmarkdownurl}",
-  "{getallianceurlmarkup}",
-  "{getcities}",
-  "{getfreeprojectslots}",
-  "{projectslots}",
-  "{getnumprojects}",
-  "{getavg_infra}",
-  "{getavgland}",
-  "{getcolor}",
-  "{getscore}",
+  ...placeholderColumns("DBNation", [
+    "getid",
+    "getmarkdownurl",
+    "getallianceurlmarkup",
+    "getcities",
+    "getfreeprojectslots",
+    "projectslots",
+    "getnumprojects",
+    "getavg_infra",
+    "getavgland",
+    "getcolor",
+    "getscore",
+  ]),
 ] as const;
 
-export const TAX_EXPENSE_RESOURCE_PRICE_COLUMNS = ["{getname}", "{getmarketvalue}"] as const;
+export const TAX_EXPENSE_RESOURCE_PRICE_COLUMNS = placeholderColumns("ResourceType", ["getname", "getmarketvalue"]);
 
 const SUMMARY_FILTER_PARAM_SPEC: SearchParamStringSpec<TaxExpenseSummaryFilters> = {
   start: { defaultValue: TAX_EXPENSE_DEFAULT_START, omitWhen: isDefaultTaxExpenseStart },

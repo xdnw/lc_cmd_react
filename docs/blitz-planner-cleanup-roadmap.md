@@ -4,8 +4,8 @@ Live workstream for `/war/blitz` (frontend at `lc_cmd_react`, backend at
 `H:\Github\locutus3`). Companion to `docs/ACTIVE_FRONTIER.md` and
 `H:/Github/locutus3/docs/BLITZ_PLANNER_REPLAY_PLAN.md`. The page is reachable
 at e.g.
-`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Event%20Horizon%2C%23ismember&includeExistingWars=false`.
-`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=Event%20Horizon%2C%23ismember&includeExistingWars=false&forceActive=true&clearBeige=true&clearVM=true&unitMmr=5553&avgInfra=2500`
+`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=The+Knights+Radiant%2C%23ismember&includeExistingWars=false`.
+`http://localhost:5173/conflict?id=161&layout=nation#/war/blitz?attackers=Singularity%2C%23ismember&defenders=The+Knights+Radiant%2C%23ismember&includeExistingWars=false&forceActive=true&clearBeige=true&clearVM=true&unitMmr=5553&avgInfra=2500`
 
 
 This roadmap intentionally retains specifics. Do not collapse items into vague
@@ -633,12 +633,16 @@ treatments. Matched rows stay opaque; unrelated rows dim:
 
 ### 4.5 Placeholders typed end-to-end
 
-- [ ] All placeholder column lists go through
-  `src/lib/placeholders.ts` typed builders (`dbn` / `dbwar`). No raw
-  `"{getX}"` strings.
-  Progress: the blitz row-matcher TABLE lookup now uses the shared typed
-  placeholder builder for its `getid` column instead of a raw `"{getid}"`
-  string. Broader shared lookup / table audit remains open.
+- [x] All production placeholder column lists audited in this frontend now go
+  through `src/lib/placeholders.ts` typed builders. Done: blitz row-matcher
+  TABLE lookup uses `placeholderColumns("DBNation", ["getid"])`; rankings
+  hydration uses typed `DBNation` / `DBAlliance` hydration columns; server role
+  entity-name lookups use separate typed nation/alliance column lists; tax
+  expense nation/resource/city/project table columns use `placeholder`,
+  `placeholderColumns`, or `placeholderWithArgs` for positional project
+  checks. A focused `src/pages/**` scan now finds only tests or non-column
+  command argument expressions such as attribute-ranking inputs, not raw
+  production TABLE column lists.
 - [ ] Audit shared lookup / table layers to fix the broader
   "placeholder text rendered as literal text" issue. Bare label strings
   must not round-trip as user-visible cell contents.
@@ -688,13 +692,13 @@ user explicitly rejected.
   is required; backend objective expansion is the prerequisite.
 - [x] §1.1 "MVP objective is `DamageObjective` only" — supersede with
   §1.5 above for end state.
-- [ ] §9.5 "Show alliance, VM state, beige state, and reset hour via
+- [x] §9.5 "Show alliance, VM state, beige state, and reset hour via
   row styling or compact badges" — must specifically:
-  - [ ] Render VM state as `VM:N` in the off|def cell.
-  - [ ] Render beige state via the `Color` renderer's swatch (already
+  - [x] Render VM state as `VM:N` in the off|def cell.
+  - [x] Render beige state via the `Color` renderer's swatch (already
     surfaces beige turns).
-  - [ ] Reset hour stays in the expander info line, not the table.
-- [ ] §9.5 expander details — supersede card-styled assignment /
+  - [x] Reset hour stays in the expander info line, not the table.
+- [x] §9.5 expander details — supersede card-styled assignment /
   existing-war sections with the inline compact entries described in
   §2.5.
 - [x] §9.6 `Use planner assignments as draft` — remove (see §2.8).
@@ -738,6 +742,10 @@ user explicitly rejected.
   positions for compact tables, TSV export, exact missile/nuke overrides, or
   missile/nuke buy math; those paths all go through generated
   `COMMANDS.options.MilitaryUnit` metadata in `blitzMilitaryUnits.ts`.
+  Blitz TABLE lookup columns now go through `src/lib/placeholders.ts`, and
+  bulk project/research override parsing is owned by the planner reducer
+  before request serialization so page composition no longer imports the
+  typed input parsers.
 - [ ] Compact tables show exactly the columns listed in §2.3 with the
   styling rules above.
 - [ ] Hover, expand, frame-step interaction lag is sub-frame in

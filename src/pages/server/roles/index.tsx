@@ -51,6 +51,7 @@ import {
     REMOVE_TAX_ROLE,
     TABLE,
 } from "@/lib/endpoints";
+import { placeholderColumns } from "@/lib/placeholders";
 import { bulkQueryOptions, singleQueryOptions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
@@ -94,7 +95,8 @@ import {
 const ROLE_SET_ALIAS_COMMAND: ["role", "setalias"] = ["role", "setalias"];
 const ROLE_AUTOROLE_COMMAND: ["role", "autorole"] = ["role", "autorole"];
 const ROLE_AUTOASSIGN_COMMAND: ["role", "autoassign"] = ["role", "autoassign"];
-const ENTITY_NAME_QUERY_COLUMNS = ["{getid}", "{getname}"];
+const ALLIANCE_NAME_QUERY_COLUMNS = placeholderColumns("DBAlliance", ["getid", "getname"]);
+const NATION_NAME_QUERY_COLUMNS = placeholderColumns("DBNation", ["getid", "getname"]);
 
 type RoleSetAliasArgs = Partial<CommandArguments<typeof COMMANDS.commands, ["role", "setalias"]>>;
 type RoleFormArgs = Record<string, string>;
@@ -1638,7 +1640,7 @@ export default function RoleManagementPage() {
         ...bulkQueryOptions(TABLE.endpoint, {
             type: "DBAlliance",
             selection_str: allianceSelection,
-            columns: ENTITY_NAME_QUERY_COLUMNS,
+            columns: ALLIANCE_NAME_QUERY_COLUMNS,
         }),
         enabled: Boolean(session?.guild) && allianceIds.length > 0,
     });
@@ -1651,7 +1653,7 @@ export default function RoleManagementPage() {
         ...bulkQueryOptions(TABLE.endpoint, {
             type: "DBNation",
             selection_str: nationSelection,
-            columns: ENTITY_NAME_QUERY_COLUMNS,
+            columns: NATION_NAME_QUERY_COLUMNS,
         }),
         enabled: Boolean(session?.guild) && nationIds.length > 0,
     });

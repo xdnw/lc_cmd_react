@@ -31,7 +31,7 @@ import {
   type BlitzWarReplayState,
   labelFromOrdinal,
 } from "./blitzApi";
-import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation } from "./blitzNationMath";
+import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation, parseProjectBitsInput, parseResearchBitsInput } from "./blitzNationMath";
 import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
 
 export type BlitzResultMode = "preview" | "run";
@@ -145,6 +145,7 @@ export type BlitzPlannerAction =
   | { type: "set-nation-edit-field-bulk"; nationIds: readonly number[]; field: "forceActive" | "policyOrdinal" | "avgInfraCents" | "resetHour"; value: string }
   | { type: "set-nation-toggle-field-bulk"; nationIds: readonly number[]; field: "clearBeige" | "clearVacationMode"; value: boolean }
   | { type: "replace-nation-bit-field-bulk"; nationIds: readonly number[]; field: "projectBits" | "researchBits"; value: number }
+  | { type: "replace-nation-typed-bit-field-bulk"; nationIds: readonly number[]; field: "projects" | "research"; value: string }
   | { type: "set-nation-unit-field"; nationId: number; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-unit-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; ordinal: number; value: string }
   | { type: "set-nation-mmr-field-bulk"; nationIds: readonly number[]; bucket: "unitCounts" | "unitsBoughtToday"; value: string }
@@ -304,6 +305,51 @@ export function writeBlitzPlannerSearchParamState(
   );
 }
 
+function replaceNationBitFieldBulk(
+  state: BlitzPlannerState,
+  nationIds: readonly number[],
+  field: "projectBits" | "researchBits",
+  value: number,
+): BlitzPlannerState {
+  if (nationIds.length === 0) {
+    return state;
+  }
+
+  const activeResponse = getActiveBlitzResponse(state);
+  const rules = activeResponse?.rules;
+  if (!rules) {
+    return state;
+  }
+
+  const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
+  const nextEdits = { ...state.nationEditsById };
+  nationIds.forEach((nationId) => {
+    const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
+    const baseNation = baseNationById.get(nationId);
+    const baseBits = field === "projectBits"
+      ? baseNation?.projectBits ?? 0
+      : baseNation?.researchBits ?? 0;
+    const { setBits, clearBits } = diffBits(baseBits, value, rules);
+    nextEdits[nationId] = {
+      ...currentEdit,
+      ...(field === "projectBits"
+        ? {
+          projectBitsSet: setBits,
+          projectBitsClear: clearBits,
+        }
+        : {
+          researchBitsSet: setBits,
+          researchBitsClear: clearBits,
+        }),
+    };
+  });
+
+  return {
+    ...state,
+    nationEditsById: nextEdits,
+  };
+}
+
 export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlannerAction): BlitzPlannerState {
   switch (action.type) {
     case "set-text-field":
@@ -447,42 +493,21 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       };
     }
     case "replace-nation-bit-field-bulk": {
-      if (action.nationIds.length === 0) {
-        return state;
-      }
-
+      return replaceNationBitFieldBulk(state, action.nationIds, action.field, action.value);
+    }
+    case "replace-nation-typed-bit-field-bulk": {
       const activeResponse = getActiveBlitzResponse(state);
       const rules = activeResponse?.rules;
       if (!rules) {
         return state;
       }
-      const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
-      const nextEdits = { ...state.nationEditsById };
-      action.nationIds.forEach((nationId) => {
-        const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
-        const baseNation = baseNationById.get(nationId);
-        const baseBits = action.field === "projectBits"
-          ? baseNation?.projectBits ?? 0
-          : baseNation?.researchBits ?? 0;
-        const { setBits, clearBits } = diffBits(baseBits, action.value, rules);
-        nextEdits[nationId] = {
-          ...currentEdit,
-          ...(action.field === "projectBits"
-            ? {
-              projectBitsSet: setBits,
-              projectBitsClear: clearBits,
-            }
-            : {
-              researchBitsSet: setBits,
-              researchBitsClear: clearBits,
-            }),
-        };
-      });
 
-      return {
-        ...state,
-        nationEditsById: nextEdits,
-      };
+      return replaceNationBitFieldBulk(
+        state,
+        action.nationIds,
+        action.field === "projects" ? "projectBits" : "researchBits",
+        action.field === "projects" ? parseProjectBitsInput(action.value) : parseResearchBitsInput(action.value, rules),
+      );
     }
     case "set-nation-unit-field": {
       const currentEdit = state.nationEditsById[action.nationId] ?? createEmptyNationEdit(action.nationId);

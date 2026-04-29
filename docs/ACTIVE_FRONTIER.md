@@ -192,6 +192,24 @@ Use note: stop using this file as a changelog/history dump.
   planner assignments back into manual planned wars is gone too, so assignments
   no longer have a hidden retention path.
 
+## Recent (2026-04-29 typed placeholder + override parsing pass)
+
+- Closed the production table-column placeholder audit for the frontend pages
+  touched by the blitz roadmap. `src/lib/placeholders.ts` now also exposes
+  `placeholderWithArgs` for existing positional placeholder calls whose command
+  names still need type checking. Blitz row matching, rankings hydration,
+  server role entity lookups, and tax expense nation/resource/city/project
+  table columns all build their column strings through typed placeholder
+  helpers. A focused `src/pages/**` scan now leaves only tests and non-column
+  command argument expressions as raw placeholder-looking strings.
+- Moved blitz bulk project/research override interpretation out of page
+  composition. `index.tsx` dispatches typed input strings, while
+  `blitzState.ts` resolves them through the existing typed `ArgInput` parsers
+  and stores only ordinal bit deltas in draft edits and requests.
+- Verification: focused unit tests passed for blitz state, tax expense state,
+  server roles, and rankings tables; focused ESLint passed on touched files;
+  full `npm run typecheck` passed.
+
 ## Recent (2026-04-29 unit metadata cleanup pass)
 
 - Closed the remaining production hard-coded MilitaryUnit ordinal usage in the

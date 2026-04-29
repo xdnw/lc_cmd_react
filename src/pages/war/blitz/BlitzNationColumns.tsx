@@ -144,7 +144,7 @@ export const NATION_COLUMNS: ConfigColumns[] = [
     }),
   },
   { title: "💂", headerTitle: "Soldier percentage", index: 3, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 0) },
-  { title: "🛡️", headerTitle: "Tank percentage", index: 4, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 1) },
+  { title: "⚙️", headerTitle: "Tank percentage", index: 4, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 1) },
   { title: "✈️", headerTitle: "Aircraft percentage", index: 5, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 2) },
   { title: "🚢", headerTitle: "Ship percentage", index: 6, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 3) },
   {

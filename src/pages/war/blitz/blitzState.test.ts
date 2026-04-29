@@ -320,10 +320,13 @@ describe("buildBlitzPlanRequest", () => {
     const state = createInitialBlitzPlannerState();
 
     state.horizonTurns = "20";
-    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(12);
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(20);
+
+    state.horizonTurns = "999";
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(720);
 
     state.horizonTurns = "-1";
-    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(6);
+    expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(72);
 
     state.horizonTurns = "1";
     expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(1);

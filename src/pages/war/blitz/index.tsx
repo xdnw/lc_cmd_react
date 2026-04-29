@@ -28,6 +28,7 @@ import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
   buildReplayFrameViews,
+  clampHorizonTurns,
   createInitialBlitzPlannerState,
   getActiveBlitzResponse,
   hasBlitzRouteOverrideValues,
@@ -133,12 +134,7 @@ function parseNationIdTable(table: { cells?: unknown[][] } | null | undefined): 
 }
 
 function parseHorizonTurns(value: string): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    return 6;
-  }
-
-  return Math.min(12, Math.trunc(parsed));
+  return clampHorizonTurns(value);
 }
 
 function selectedSideIds(selectedNationIds: ReadonlySet<number>, rows: readonly BlitzNationRow[]): number[] {

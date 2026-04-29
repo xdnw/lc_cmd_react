@@ -156,6 +156,9 @@ export type BlitzPlannerAction =
 
 let manualWarCounter = 0;
 
+export const BLITZ_DEFAULT_HORIZON_TURNS = 72;
+export const BLITZ_MAX_HORIZON_TURNS = 720;
+
 export const BLITZ_SHEET_HEADER = [
   "alliance",
   "nation",
@@ -229,7 +232,7 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
     rebuyModeOrdinal: 0,
     objectiveOrdinal: 0,
     turn1DeclarePolicyOrdinal: DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
-    horizonTurns: "6",
+    horizonTurns: String(BLITZ_DEFAULT_HORIZON_TURNS),
     includeExistingWars: true,
     assume5553Buildings: true,
     captureTrace: false,
@@ -727,10 +730,10 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
   }
 }
 
-function clampHorizonTurns(value: string | number | null | undefined): number {
+export function clampHorizonTurns(value: string | number | null | undefined): number {
   const parsed = parsePositiveInt(value);
-  if (parsed == null) return 6;
-  return Math.min(12, Math.max(1, parsed));
+  if (parsed == null) return BLITZ_DEFAULT_HORIZON_TURNS;
+  return Math.min(BLITZ_MAX_HORIZON_TURNS, Math.max(1, parsed));
 }
 
 function mergeOrdinalArray(base: readonly number[], overrides: Partial<Record<number, string>>): number[] | null {

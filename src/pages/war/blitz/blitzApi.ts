@@ -52,7 +52,7 @@ export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverr
 
 export type BlitzPlanResponse = Omit<ApiTypes.BlitzPlanResponse, "objective" | "trace"> & {
   objective: ApiTypes.BlitzObjectiveSummary | null;
-  trace: ApiTypes.BlitzReplayTrace | null;
+  trace: BlitzReplayTrace | null;
 };
 
 export type BlitzPlannedWar = ApiTypes.BlitzPlannedWar;
@@ -65,15 +65,79 @@ export type BlitzWarning = ApiTypes.BlitzPlanWarning;
 export type BlitzWarningCode = ApiTypes.BlitzWarningCode;
 export type PlannerDiagnostic = ApiTypes.PlannerDiagnostic;
 export type BlitzObjectiveSummary = ApiTypes.BlitzObjectiveSummary;
-export type BlitzNationReplayState = ApiTypes.BlitzNationReplayState;
-export type BlitzWarReplayState = ApiTypes.BlitzWarReplayState;
-export type BlitzReplayAttackSummary = ApiTypes.BlitzReplayAttackSummary;
-export type BlitzReplayDeclaredWar = ApiTypes.BlitzReplayDeclaredWar;
-export type BlitzReplayConcludedWar = ApiTypes.BlitzReplayConcludedWar;
-export type BlitzReplayFrame = ApiTypes.BlitzReplayFrame;
-export type BlitzReplayDelta = ApiTypes.BlitzReplayDelta;
-export type BlitzReplayTrace = ApiTypes.BlitzReplayTrace;
 export type BlitzOutsiderNation = ApiTypes.BlitzOutsiderNation;
+
+// The backend compact replay contract landed ahead of the generated frontend
+// typings refresh. Define the replay trace locally here so the blitz page can
+// consume the shipped wire format without reconstructing the deleted verbose
+// DTO tree.
+export interface BlitzReplayTrace {
+  startTurn: number;
+  initialWarPairs: number[];
+  initialWarLanes: number[];
+  turns: BlitzReplayTurnDelta[];
+}
+
+export interface BlitzReplayTurnDelta {
+  turn: number;
+  changedNationIndexes: number[];
+  changedNationMasks: number[];
+  changedNationLanes: number[];
+  changedWarIndexes: number[];
+  changedWarMasks: number[];
+  changedWarLanes: number[];
+  declaredWarLanes: number[];
+  concludedWarLanes: number[];
+  summaryScalarLanes: number[];
+  summaryWarTypeCounts: number[];
+  summaryAttackOutcomeCounts: number[];
+  summaryUnitLossCounts: number[];
+  summaryInfraLossCents: number[];
+}
+
+export interface BlitzNationReplayState {
+  nationId: number;
+  avgInfraCents: number;
+  unitsByMilitaryUnitOrdinal: number[];
+  beigeTurns: number;
+}
+
+export interface BlitzWarReplayState {
+  warIndex: number;
+  declarerNationId: number;
+  targetNationId: number;
+  warTypeOrdinal: number;
+  startTurn: number;
+  statusOrdinal: number;
+  attackerMaps: number;
+  defenderMaps: number;
+  attackerResistance: number;
+  defenderResistance: number;
+  groundControlOwnerOrdinal: number;
+  airSuperiorityOwnerOrdinal: number;
+  blockadeOwnerOrdinal: number;
+  attackerFortified: boolean;
+  defenderFortified: boolean;
+}
+
+export interface BlitzReplayDeclaredWar {
+  warIndex: number;
+  declarerNationId: number;
+  targetNationId: number;
+  warTypeOrdinal: number;
+  startTurn: number;
+}
+
+export interface BlitzReplayConcludedWar {
+  warIndex: number;
+  declarerNationId: number;
+  targetNationId: number;
+  endStatusOrdinal: number;
+}
+
+export function coerceBlitzPlanResponse(response: ApiTypes.BlitzPlanResponse): BlitzPlanResponse {
+  return response as unknown as BlitzPlanResponse;
+}
 
 // ---------------------------------------------------------------------------
 // Display labels for backend enums. Source of truth is `COMMANDS.options`,
@@ -89,7 +153,9 @@ const titleCaseEnum = (key: string): readonly string[] => enumNames(key).map(tit
 
 export const WAR_TYPE_LABELS = titleCaseEnum("WarType");
 export const ATTACK_TYPE_LABELS = titleCaseEnum("AttackType");
+export const SUCCESS_TYPE_LABELS = titleCaseEnum("SuccessType");
 export const WAR_POLICY_LABELS = titleCaseEnum("WarPolicy");
+export const WAR_STATUS_NAMES = enumNames("WarStatus");
 export const WAR_STATUS_LABELS = titleCaseEnum("WarStatus");
 export const MILITARY_UNIT_LABELS = titleCaseEnum("MilitaryUnit");
 // Color renderer keys off the enum NAME (uppercase), so do not title-case.

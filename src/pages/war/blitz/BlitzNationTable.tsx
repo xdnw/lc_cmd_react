@@ -139,8 +139,8 @@ type NationRowCacheEntry = {
   trace: BlitzNationReplayState | undefined;
   fightingIds: readonly number[] | undefined;
   legalIds: readonly number[] | undefined;
-  draftOffensive: number;
-  draftDefensive: number;
+  visibleOffensive: number;
+  visibleDefensive: number;
   rules: BlitzMilitaryRules;
   labelMap: Map<number, BlitzNationLabel>;
   tuple: NationRowTuple;
@@ -171,17 +171,16 @@ export function buildNationTableData(options: {
   cache: NationRowCache;
 }): NationRowTuple[] {
   const defensiveSlotCap = options.rules.defensiveSlotCap;
-  // Precompute draft slot use across the war facts ONCE per call instead of
-  // re-iterating warFacts per row (was O(rows × wars) before).
-  const draftSlotUseByNationId = new Map<number, { offensive: number; defensive: number }>();
+  // Precompute visible slot use across the current war facts ONCE per call
+  // instead of re-iterating wars per row.
+  const visibleSlotUseByNationId = new Map<number, { offensive: number; defensive: number }>();
   options.warFacts.forEach((fact) => {
-    if (fact.source === "existing") return;
-    const declarerBucket = draftSlotUseByNationId.get(fact.declarerNationId) ?? { offensive: 0, defensive: 0 };
+    const declarerBucket = visibleSlotUseByNationId.get(fact.declarerNationId) ?? { offensive: 0, defensive: 0 };
     declarerBucket.offensive += 1;
-    draftSlotUseByNationId.set(fact.declarerNationId, declarerBucket);
-    const targetBucket = draftSlotUseByNationId.get(fact.targetNationId) ?? { offensive: 0, defensive: 0 };
+    visibleSlotUseByNationId.set(fact.declarerNationId, declarerBucket);
+    const targetBucket = visibleSlotUseByNationId.get(fact.targetNationId) ?? { offensive: 0, defensive: 0 };
     targetBucket.defensive += 1;
-    draftSlotUseByNationId.set(fact.targetNationId, targetBucket);
+    visibleSlotUseByNationId.set(fact.targetNationId, targetBucket);
   });
 
   const seen = new Set<number>();
@@ -193,7 +192,7 @@ export function buildNationTableData(options: {
     const trace = options.traceByNationId.get(nation.nationId);
     const fightingIds = options.fightingOpponentIdsByNationId.get(nation.nationId);
     const legalIds = options.legalOpponentIdsByNationId.get(nation.nationId);
-    const draftSlotUse = draftSlotUseByNationId.get(nation.nationId) ?? { offensive: 0, defensive: 0 };
+    const visibleSlotUse = visibleSlotUseByNationId.get(nation.nationId) ?? { offensive: 0, defensive: 0 };
 
     const cached = options.cache.get(nation.nationId);
     if (
@@ -204,8 +203,8 @@ export function buildNationTableData(options: {
       && cached.trace === trace
       && cached.fightingIds === fightingIds
       && cached.legalIds === legalIds
-      && cached.draftOffensive === draftSlotUse.offensive
-      && cached.draftDefensive === draftSlotUse.defensive
+      && cached.visibleOffensive === visibleSlotUse.offensive
+      && cached.visibleDefensive === visibleSlotUse.defensive
       && cached.rules === options.rules
       && cached.labelMap === options.lookupByNationId
     ) {
@@ -213,13 +212,11 @@ export function buildNationTableData(options: {
     }
 
     const units = trace?.unitsByMilitaryUnitOrdinal ?? effectiveNation.unitsByMilitaryUnitOrdinal;
-    const infra = trace?.cityInfra.length
-      ? trace.cityInfra.reduce((total, value) => total + value, 0) / trace.cityInfra.length
-      : effectiveNation.avgInfraCents / 100;
+    const infra = (trace?.avgInfraCents ?? effectiveNation.avgInfraCents) / 100;
     const missiles = unitCountByName(units, "MISSILE");
     const nukes = unitCountByName(units, "NUKE");
-    const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, (nation.maxOffensiveSlots - nation.freeOffensiveSlots) + draftSlotUse.offensive));
-    const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, (defensiveSlotCap - nation.freeDefensiveSlots) + draftSlotUse.defensive));
+    const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, visibleSlotUse.offensive));
+    const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, visibleSlotUse.defensive));
     const effectiveBeigeTurns = Math.max(0, trace?.beigeTurns ?? effectiveNation.beigeTurns ?? 0);
     const effectiveVmTurns = Math.max(0, effectiveNation.vmTurns ?? 0);
     const offDefLabel = effectiveVmTurns > 0
@@ -256,8 +253,8 @@ export function buildNationTableData(options: {
       trace,
       fightingIds,
       legalIds,
-      draftOffensive: draftSlotUse.offensive,
-      draftDefensive: draftSlotUse.defensive,
+      visibleOffensive: visibleSlotUse.offensive,
+      visibleDefensive: visibleSlotUse.defensive,
       rules: options.rules,
       labelMap: options.lookupByNationId,
       tuple,

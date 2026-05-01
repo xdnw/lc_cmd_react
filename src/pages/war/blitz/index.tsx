@@ -17,6 +17,7 @@ import {
 
 import {
   BLITZ_SIDE_MODE_NAMES,
+  coerceBlitzPlanResponse,
   DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
   TURN_1_COUNTER_POLICY_ORDINAL,
   WAR_POLICY_LABELS,
@@ -27,7 +28,7 @@ import {
 import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
-  buildReplayFrameViews,
+  buildReplayTimeline,
   clampHorizonTurns,
   createInitialBlitzPlannerState,
   getActiveBlitzResponse,
@@ -309,7 +310,7 @@ export default function BlitzPlannerPage() {
       dispatch({
         type: "apply-response",
         mode: "preview",
-        response: result.data,
+        response: coerceBlitzPlanResponse(result.data),
       });
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : String(error));
@@ -327,7 +328,7 @@ export default function BlitzPlannerPage() {
       }
       setTraceFrameIndex(0);
       setRemovedAssignmentKeys(new Set());
-      dispatch({ type: "apply-response", mode: "run", response: result.data });
+      dispatch({ type: "apply-response", mode: "run", response: coerceBlitzPlanResponse(result.data) });
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -378,14 +379,12 @@ export default function BlitzPlannerPage() {
     return next;
   }, [nationRows, rules, state.nationEditsById]);
   const hasTables = attackerRows.length > 0 || defenderRows.length > 0;
-  const traceFrames = useMemo(
-    () => buildReplayFrameViews(activeResponse?.trace, activeResponse?.attackerNationIds ?? [], activeResponse?.defenderNationIds ?? []),
-    [activeResponse?.attackerNationIds, activeResponse?.defenderNationIds, activeResponse?.trace],
-  );
-  const traceFrame = traceFrames[Math.min(deferredTraceFrameIndex, Math.max(0, traceFrames.length - 1))];
+  const replayTimeline = useMemo(() => buildReplayTimeline(activeResponse), [activeResponse]);
+  const traceFrameCount = replayTimeline.frameCount;
+  const traceFrame = useMemo(() => replayTimeline.getFrame(deferredTraceFrameIndex), [deferredTraceFrameIndex, replayTimeline]);
   const traceByNationId = useMemo(() => new Map((traceFrame?.nations ?? []).map((nation) => [nation.nationId, nation])), [traceFrame?.nations]);
   const canRemoveWarFacts = deferredTraceFrameIndex === 0;
-  const editLockedByTrace = traceFrames.length > 0 && traceFrameIndex !== 0;
+  const editLockedByTrace = traceFrameCount > 0 && traceFrameIndex !== 0;
 
   useEffect(() => {
     const visibleNationIds = new Set(nationRows.map((nation) => nation.nationId));
@@ -416,8 +415,8 @@ export default function BlitzPlannerPage() {
   }, [routeOverrideKey, routeOverrideValues, state.previewResponse]);
 
   useEffect(() => {
-    setTraceFrameIndex((current) => Math.min(current, Math.max(0, traceFrames.length - 1)));
-  }, [traceFrames.length]);
+    setTraceFrameIndex((current) => Math.min(current, Math.max(0, traceFrameCount - 1)));
+  }, [traceFrameCount]);
 
   const selectedNationIdList = useMemo(() => Array.from(selectedNationIds).sort((left, right) => left - right), [selectedNationIds]);
   const selectMatchedNationRows = useCallback(async () => {
@@ -553,6 +552,7 @@ export default function BlitzPlannerPage() {
     assignments,
     existingWars,
     warFacts,
+    visibleWarFacts,
     warFactsByNationId,
     fightingOpponentIdsByNationId,
     localLegalEdges,
@@ -765,7 +765,7 @@ export default function BlitzPlannerPage() {
       ) : null}
         {requestError ? <div className="text-sm text-destructive">{requestError}</div> : null}
         <BlitzTraceSlider
-          frameCount={traceFrames.length}
+          frameCount={traceFrameCount}
           frameIndex={traceFrameIndex}
           label={traceFrame?.label ?? ""}
           activeWarCount={traceFrame?.wars.length ?? 0}
@@ -784,7 +784,7 @@ export default function BlitzPlannerPage() {
           lookupByNationId={lookupByNationId}
           fightingOpponentIdsByNationId={fightingOpponentIdsByNationId}
           warFactsByNationId={warFactsByNationId}
-          warFacts={warFacts}
+          warFacts={visibleWarFacts}
           legalOpponentIdsByNationId={legalOpponentIdsByNationId}
           traceByNationId={traceByNationId}
           selectedNationIds={selectedNationIds}

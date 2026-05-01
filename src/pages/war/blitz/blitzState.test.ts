@@ -5,10 +5,16 @@ import {
   type BlitzPlanResponse,
 } from "./blitzApi";
 import {
+  buildNationTableData,
+  buildTraceDirectedWarFacts,
+  createNationRowCache,
+  passthroughEffectiveNation,
+} from "./BlitzNationTable";
+import {
   blitzPlannerReducer,
   buildBlitzPlanRequest,
   buildBlitzSheetTsv,
-  buildReplayFrameViews,
+  buildReplayTimeline,
   createInitialBlitzPlannerState,
   getMatchingBlitzNationIds,
   hasBlitzRouteOverrideValues,
@@ -206,63 +212,34 @@ function createResponse(): BlitzPlanResponse {
       sampleCount: 1,
     },
     rules: MOCK_BLITZ_MILITARY_RULES,
-    trace: {
-      initialFrame: {
-        currentTurn: 120,
-        nations: [
-          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, freeOffensiveSlots: 2, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [10] },
-        ],
-        wars: [
-          {
-            declarerNationId: 101,
-            targetNationId: 201,
-            warTypeOrdinal: 1,
-            startTurn: 120,
-            statusOrdinal: 0,
-            attackerMaps: 12,
-            defenderMaps: 12,
-            attackerResistance: 100,
-            defenderResistance: 100,
-            groundControlOwnerOrdinal: 0,
-            airSuperiorityOwnerOrdinal: 0,
-            blockadeOwnerOrdinal: 0,
-            attackerFortified: false,
-            defenderFortified: false,
-          },
-        ],
-      },
-      deltas: [
-        {
-          turn: 121,
-          nations: [
-            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, freeOffensiveSlots: 1, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [8] },
-          ],
-          wars: [
-            {
-              declarerNationId: 101,
-              targetNationId: 201,
-              warTypeOrdinal: 1,
-              startTurn: 120,
-              statusOrdinal: 0,
-              attackerMaps: 9,
-              defenderMaps: 12,
-              attackerResistance: 100,
-              defenderResistance: 92,
-              groundControlOwnerOrdinal: 1,
-              airSuperiorityOwnerOrdinal: 0,
-              blockadeOwnerOrdinal: 0,
-              attackerFortified: false,
-              defenderFortified: false,
-            },
-          ],
-          declaredWars: [],
-          concludedWars: [],
-          attackSummaries: [],
-        },
-      ],
-      warnings: [],
-    },
+    trace: null,
   };
+}
+
+function packCombatState(attackerMaps: number, defenderMaps: number, attackerResistance: number, defenderResistance: number): number {
+  return (attackerMaps & 0xF)
+    | ((defenderMaps & 0xF) << 4)
+    | ((attackerResistance & 0x7F) << 8)
+    | ((defenderResistance & 0x7F) << 15);
+}
+
+function packFlags(
+  warTypeOrdinal: number,
+  statusOrdinal: number,
+  groundControlOwnerOrdinal: number,
+  airSuperiorityOwnerOrdinal: number,
+  blockadeOwnerOrdinal: number,
+  attackerFortified = false,
+  defenderFortified = false,
+): number {
+  let flags = (warTypeOrdinal & 0x3F)
+    | ((statusOrdinal & 0x1F) << 6)
+    | ((groundControlOwnerOrdinal & 0x3) << 11)
+    | ((airSuperiorityOwnerOrdinal & 0x3) << 13)
+    | ((blockadeOwnerOrdinal & 0x3) << 15);
+  if (attackerFortified) flags |= (1 << 17);
+  if (defenderFortified) flags |= (1 << 18);
+  return flags;
 }
 
 describe("buildBlitzPlanRequest", () => {
@@ -865,104 +842,193 @@ describe("buildBlitzSheetTsv", () => {
   });
 });
 
-describe("buildReplayFrameViews", () => {
-  it("expands relative replay frames from the changed-only delta stream and removes concluded wars", () => {
+describe("buildReplayTimeline", () => {
+  it("reduces compact replay lanes into derived beige, war-table, and cumulative summary state", () => {
     const response = createResponse();
+    response.nations[1] = {
+      ...response.nations[1]!,
+      beigeTurns: 3,
+    };
+    const alphaUnits = [...response.nations[0]!.unitsByMilitaryUnitOrdinal];
+    alphaUnits[0] = 9800;
+    const attackOutcomeCounts = new Array(2 * 11 * 7).fill(0);
+    attackOutcomeCounts[0] = 2;
+    const unitLossCounts = new Array(12).fill(0);
+    unitLossCounts[6] = 120;
     response.trace = {
-      initialFrame: {
-        currentTurn: 120,
-        nations: [
-          { nationId: 101, unitsByMilitaryUnitOrdinal: [10000], cityInfra: [1500], score: 2000, beigeTurns: 0, freeOffensiveSlots: 2, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [10] },
-        ],
-        wars: [
-          {
-            declarerNationId: 101,
-            targetNationId: 201,
-            warTypeOrdinal: 1,
-            startTurn: 120,
-            statusOrdinal: 0,
-            attackerMaps: 12,
-            defenderMaps: 12,
-            attackerResistance: 100,
-            defenderResistance: 100,
-            groundControlOwnerOrdinal: 0,
-            airSuperiorityOwnerOrdinal: 0,
-            blockadeOwnerOrdinal: 0,
-            attackerFortified: false,
-            defenderFortified: false,
-          },
-        ],
-      },
-      deltas: [
+      startTurn: 120,
+      initialWarPairs: [101, 201],
+      initialWarLanes: [
+        120,
+        packCombatState(12, 12, 100, 100),
+        packFlags(1, 0, 0, 0, 0),
+      ],
+      turns: [
         {
           turn: 121,
-          nations: [
-            { nationId: 101, unitsByMilitaryUnitOrdinal: [9800], cityInfra: [1490], score: 1985, beigeTurns: 0, freeOffensiveSlots: 1, freeDefensiveSlots: 3, maxOffensiveSlots: 5, resources: [8] },
+          changedNationIndexes: [0],
+          changedNationMasks: [0x3],
+          changedNationLanes: [299000, ...alphaUnits],
+          changedWarIndexes: [],
+          changedWarMasks: [],
+          changedWarLanes: [],
+          declaredWarLanes: [
+            102,
+            202,
+            121,
+            packCombatState(12, 12, 100, 100),
+            packFlags(2, 0, 0, 0, 0),
           ],
-          wars: [
-            {
-              declarerNationId: 102,
-              targetNationId: 202,
-              warTypeOrdinal: 2,
-              startTurn: 121,
-              statusOrdinal: 0,
-              attackerMaps: 12,
-              defenderMaps: 12,
-              attackerResistance: 100,
-              defenderResistance: 100,
-              groundControlOwnerOrdinal: 0,
-              airSuperiorityOwnerOrdinal: 0,
-              blockadeOwnerOrdinal: 0,
-              attackerFortified: false,
-              defenderFortified: false,
-            },
-          ],
-          declaredWars: [
-            { declarerNationId: 102, targetNationId: 202, warTypeOrdinal: 2, startTurn: 121 },
-          ],
-          concludedWars: [
-            { declarerNationId: 101, targetNationId: 201, endStatusOrdinal: 2 },
-          ],
-          attackSummaries: [
-            {
-              actorNationId: 102,
-              targetNationId: 202,
-              attackTypeOrdinal: 0,
-              count: 2,
-              actorUnitLossesByMilitaryUnitOrdinal: [12],
-              targetUnitLossesByMilitaryUnitOrdinal: [120],
-              targetInfraDestroyed: 80,
-            },
-          ],
+          concludedWarLanes: [],
+          summaryScalarLanes: [1, 0, 0, 0, 0, 0, 0, 0],
+          summaryWarTypeCounts: [0, 0, 1, 0, 0, 0],
+          summaryAttackOutcomeCounts: new Array(2 * 11 * 7).fill(0),
+          summaryUnitLossCounts: new Array(12).fill(0),
+          summaryInfraLossCents: [0, 0],
+        },
+        {
+          turn: 122,
+          changedNationIndexes: [],
+          changedNationMasks: [],
+          changedNationLanes: [],
+          changedWarIndexes: [],
+          changedWarMasks: [],
+          changedWarLanes: [],
+          declaredWarLanes: [],
+          concludedWarLanes: [1, 2],
+          summaryScalarLanes: [0, 1, 0, 0, 0, 0, 1, 0],
+          summaryWarTypeCounts: [0, 0, 0, 0, 0, 0],
+          summaryAttackOutcomeCounts: attackOutcomeCounts,
+          summaryUnitLossCounts: unitLossCounts,
+          summaryInfraLossCents: [0, 8000],
         },
       ],
-      warnings: [],
     };
 
-    const frames = buildReplayFrameViews(response.trace, response.attackerNationIds, response.defenderNationIds);
+    const timeline = buildReplayTimeline(response);
+    const initial = timeline.getFrame(0);
+    const first = timeline.getFrame(1);
+    const second = timeline.getFrame(2);
 
-    expect(frames).toHaveLength(2);
-    expect(frames[0]?.currentTurn).toBe(0);
-    expect(frames[0]?.absoluteTurn).toBe(120);
-    expect(frames[1]?.currentTurn).toBe(1);
-    expect(frames[1]?.absoluteTurn).toBe(121);
-    expect(frames[1]?.nations[0]?.unitsByMilitaryUnitOrdinal[0]).toBe(9800);
-    expect(frames[1]?.wars).toEqual([
-      expect.objectContaining({ declarerNationId: 102, targetNationId: 202 }),
-    ]);
-    expect(frames[1]?.declaredWarCount).toBe(1);
-    expect(frames[1]?.concludedWarCount).toBe(1);
-    expect(frames[1]?.deltaDeclaredWars).toEqual([
-      expect.objectContaining({ declarerNationId: 102, targetNationId: 202 }),
-    ]);
-    expect(frames[1]?.deltaConcludedWars).toEqual([
+    expect(timeline.frameCount).toBe(3);
+    expect(initial?.currentTurn).toBe(0);
+    expect(initial?.absoluteTurn).toBe(120);
+    expect(first?.currentTurn).toBe(1);
+    expect(first?.absoluteTurn).toBe(121);
+    expect(first?.nations.find((nation) => nation.nationId === 101)?.avgInfraCents).toBe(299000);
+    expect(first?.nations.find((nation) => nation.nationId === 102)?.beigeTurns).toBe(0);
+    expect(first?.wars).toEqual(expect.arrayContaining([
       expect.objectContaining({ declarerNationId: 101, targetNationId: 201 }),
+      expect.objectContaining({ declarerNationId: 102, targetNationId: 202, warIndex: 1 }),
+    ]));
+    expect(first?.declaredWarCount).toBe(1);
+    expect(first?.concludedWarCount).toBe(0);
+    expect(first?.deltaDeclaredWars).toEqual([
+      expect.objectContaining({ declarerNationId: 102, targetNationId: 202, warIndex: 1 }),
     ]);
-    expect(frames[1]?.summary.attackers.warsDeclared).toBe(1);
-    expect(frames[1]?.summary.attackers.warsWon).toBe(1);
-    expect(frames[1]?.summary.attackers.attackCountsByTypeOrdinal[0]).toBe(2);
-    expect(frames[1]?.summary.defenders.warsLost).toBe(1);
-    expect(frames[1]?.summary.defenders.infraLost).toBe(80);
-    expect(frames[1]?.summary.defenders.unitLossesByMilitaryUnitOrdinal[0]).toBe(120);
+    expect(first?.summary.attackers.warsDeclared).toBe(1);
+
+    expect(second?.currentTurn).toBe(2);
+    expect(second?.absoluteTurn).toBe(122);
+    expect(second?.wars).toEqual([
+      expect.objectContaining({ declarerNationId: 101, targetNationId: 201, warIndex: 0 }),
+    ]);
+    expect(second?.declaredWarCount).toBe(1);
+    expect(second?.concludedWarCount).toBe(1);
+    expect(second?.deltaConcludedWars).toEqual([
+      expect.objectContaining({ declarerNationId: 102, targetNationId: 202, warIndex: 1, endStatusOrdinal: 2 }),
+    ]);
+    expect(second?.summary.attackers.warsDeclared).toBe(1);
+    expect(second?.summary.attackers.warsWon).toBe(1);
+    expect(second?.summary.attackers.attackCountsByTypeOrdinal[0]).toBe(2);
+    expect(second?.summary.defenders.warsLost).toBe(1);
+    expect(second?.summary.defenders.infraLost).toBe(80);
+    expect(second?.summary.defenders.unitLossesByMilitaryUnitOrdinal[0]).toBe(120);
+    expect(second?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(24);
+  });
+
+  it("replays from sparse checkpoints for later slider jumps", () => {
+    const response = createResponse();
+    response.trace = {
+      startTurn: 120,
+      initialWarPairs: [],
+      initialWarLanes: [],
+      turns: Array.from({ length: 65 }, (_, index) => ({
+        turn: 121 + index,
+        changedNationIndexes: [0],
+        changedNationMasks: [0x1],
+        changedNationLanes: [100000 + index + 1],
+        changedWarIndexes: [],
+        changedWarMasks: [],
+        changedWarLanes: [],
+        declaredWarLanes: [],
+        concludedWarLanes: [],
+        summaryScalarLanes: [0, 0, 0, 0, 0, 0, 0, 0],
+        summaryWarTypeCounts: [0, 0, 0, 0, 0, 0],
+        summaryAttackOutcomeCounts: [],
+        summaryUnitLossCounts: [],
+        summaryInfraLossCents: [0, 0],
+      })),
+    };
+
+    const timeline = buildReplayTimeline(response);
+    const lateFrame = timeline.getFrame(65);
+
+    expect(timeline.frameCount).toBe(66);
+    expect(lateFrame?.currentTurn).toBe(65);
+    expect(lateFrame?.nations[0]?.avgInfraCents).toBe(100065);
+  });
+
+  it("renders replay infra from avgInfraCents and derives slot counts from visible active wars", () => {
+    const response = createResponse();
+    response.trace = {
+      startTurn: 120,
+      initialWarPairs: [],
+      initialWarLanes: [],
+      turns: [
+        {
+          turn: 121,
+          changedNationIndexes: [0],
+          changedNationMasks: [0x1],
+          changedNationLanes: [299000],
+          changedWarIndexes: [],
+          changedWarMasks: [],
+          changedWarLanes: [],
+          declaredWarLanes: [
+            101,
+            201,
+            121,
+            packCombatState(12, 12, 100, 100),
+            packFlags(1, 0, 0, 0, 0),
+          ],
+          concludedWarLanes: [],
+          summaryScalarLanes: [1, 0, 0, 0, 0, 0, 0, 0],
+          summaryWarTypeCounts: [0, 1, 0, 0, 0, 0],
+          summaryAttackOutcomeCounts: [],
+          summaryUnitLossCounts: [],
+          summaryInfraLossCents: [0, 0],
+        },
+      ],
+    };
+
+    const frame = buildReplayTimeline(response).getFrame(1)!;
+    const traceByNationId = new Map(frame.nations.map((nation) => [nation.nationId, nation]));
+    const effectiveNationById = new Map(response.nations.map((nation) => [nation.nationId, passthroughEffectiveNation(nation)]));
+    const rowData = buildNationTableData({
+      rows: [response.nations[0]!, response.nations[2]!],
+      nationEditsById: {},
+      effectiveNationById,
+      lookupByNationId: new Map(),
+      fightingOpponentIdsByNationId: new Map(),
+      warFacts: buildTraceDirectedWarFacts(frame.wars),
+      legalOpponentIdsByNationId: new Map(),
+      traceByNationId,
+      rules: response.rules,
+      cache: createNationRowCache(),
+    });
+
+    expect(rowData[0]?.[2]).toBe("2990");
+    expect(rowData[0]?.[8]).toBe("1/5|0/3");
+    expect(rowData[1]?.[8]).toBe("0/5|1/3");
   });
 });

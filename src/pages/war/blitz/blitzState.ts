@@ -22,7 +22,6 @@ import {
   DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
-  type BlitzReplayAttackSummary,
   type BlitzNationReplayState,
   type BlitzNationRow,
   type BlitzPlanRequest,
@@ -31,7 +30,9 @@ import {
   type BlitzReplayTrace,
   type BlitzWarReplayState,
   labelFromOrdinal,
-  WAR_STATUS_LABELS,
+  MILITARY_UNIT_LABELS,
+  SUCCESS_TYPE_LABELS,
+  WAR_STATUS_NAMES,
 } from "./blitzApi";
 import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation, parseProjectBitsInput, parseResearchBitsInput } from "./blitzNationMath";
 import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
@@ -120,6 +121,11 @@ export type BlitzReplayFrameView = {
   declaredWarCount: number;
   concludedWarCount: number;
   summary: BlitzTraceSummary;
+};
+
+export type BlitzReplayTimeline = {
+  frameCount: number;
+  getFrame: (frameIndex: number) => BlitzReplayFrameView | null;
 };
 
 export type BlitzTraceSideSummary = {
@@ -1020,9 +1026,58 @@ export function getMatchingBlitzNationIds(
     .sort((left, right) => left - right);
 }
 
-function replayWarKey(war: Pick<BlitzWarReplayState, "declarerNationId" | "targetNationId">): string {
-  return `${war.declarerNationId}:${war.targetNationId}`;
-}
+const REPLAY_CHECKPOINT_INTERVAL = 64;
+const NATION_MASK_AVG_INFRA_CENTS = 0x1;
+const NATION_MASK_UNIT_COUNTS = 0x2;
+const WAR_MASK_COMBAT_STATE = 0x1;
+const WAR_MASK_FLAGS = 0x2;
+const INITIAL_WAR_LANE_STRIDE = 3;
+const DECLARED_WAR_LANE_STRIDE = 5;
+const CONCLUDED_WAR_LANE_STRIDE = 2;
+const PURCHASABLE_SUMMARY_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP", "MISSILE", "NUKE"] as const;
+const PURCHASABLE_SUMMARY_UNIT_ORDINALS = PURCHASABLE_SUMMARY_UNIT_NAMES
+  .map((name) => blitzUnitByName(name)?.ordinal)
+  .filter((ordinal): ordinal is number => ordinal != null);
+
+type ReplayMutableNation = {
+  nationId: number;
+  avgInfraCents: number;
+  unitsByMilitaryUnitOrdinal: number[];
+  beigeUntilTurn: number;
+};
+
+type ReplayMutableWar = {
+  warIndex: number;
+  active: boolean;
+  declarerNationId: number;
+  targetNationId: number;
+  warTypeOrdinal: number;
+  startTurn: number;
+  statusOrdinal: number;
+  attackerMaps: number;
+  defenderMaps: number;
+  attackerResistance: number;
+  defenderResistance: number;
+  groundControlOwnerOrdinal: number;
+  airSuperiorityOwnerOrdinal: number;
+  blockadeOwnerOrdinal: number;
+  attackerFortified: boolean;
+  defenderFortified: boolean;
+};
+
+type ReplayReductionState = {
+  nations: ReplayMutableNation[];
+  wars: ReplayMutableWar[];
+  activeWarCount: number;
+  declaredWarCount: number;
+  concludedWarCount: number;
+  summary: BlitzTraceSummary;
+};
+
+const EMPTY_REPLAY_TIMELINE: BlitzReplayTimeline = {
+  frameCount: 0,
+  getFrame: () => null,
+};
 
 function createTraceSideSummary(): BlitzTraceSideSummary {
   return {
@@ -1066,134 +1121,381 @@ function incrementOrdinal(values: number[], ordinal: number, amount: number): vo
   values[ordinal] += amount;
 }
 
-function addOrdinalLosses(target: number[], losses: readonly number[] | null | undefined): void {
-  if (!losses) return;
-  losses.forEach((loss, ordinal) => incrementOrdinal(target, ordinal, loss));
+function cloneReplayReductionState(state: ReplayReductionState): ReplayReductionState {
+  return {
+    nations: state.nations.map((nation) => ({
+      ...nation,
+      unitsByMilitaryUnitOrdinal: [...nation.unitsByMilitaryUnitOrdinal],
+    })),
+    wars: state.wars.map((war) => ({ ...war })),
+    activeWarCount: state.activeWarCount,
+    declaredWarCount: state.declaredWarCount,
+    concludedWarCount: state.concludedWarCount,
+    summary: cloneTraceSummary(state.summary),
+  };
 }
 
-function sideForNation(nationId: number, attackerIds: ReadonlySet<number>, defenderIds: ReadonlySet<number>): "attackers" | "defenders" | null {
-  if (attackerIds.has(nationId)) return "attackers";
-  if (defenderIds.has(nationId)) return "defenders";
-  return null;
+function decodeCombatState(war: ReplayMutableWar, packedCombatState: number): void {
+  war.attackerMaps = packedCombatState & 0xF;
+  war.defenderMaps = (packedCombatState >>> 4) & 0xF;
+  war.attackerResistance = (packedCombatState >>> 8) & 0x7F;
+  war.defenderResistance = (packedCombatState >>> 15) & 0x7F;
 }
 
-function applyDeclaredWarSummary(
-  summary: BlitzTraceSummary,
-  war: BlitzReplayDeclaredWar,
-  attackerIds: ReadonlySet<number>,
-  defenderIds: ReadonlySet<number>,
-): void {
-  const side = sideForNation(war.declarerNationId, attackerIds, defenderIds);
-  if (!side) return;
-  summary[side].warsDeclared += 1;
-  incrementOrdinal(summary[side].warDeclarationsByTypeOrdinal, war.warTypeOrdinal, 1);
+function decodeFlags(war: ReplayMutableWar, packedFlags: number): void {
+  war.warTypeOrdinal = packedFlags & 0x3F;
+  war.statusOrdinal = (packedFlags >>> 6) & 0x1F;
+  war.groundControlOwnerOrdinal = (packedFlags >>> 11) & 0x3;
+  war.airSuperiorityOwnerOrdinal = (packedFlags >>> 13) & 0x3;
+  war.blockadeOwnerOrdinal = (packedFlags >>> 15) & 0x3;
+  war.attackerFortified = ((packedFlags >>> 17) & 0x1) === 1;
+  war.defenderFortified = ((packedFlags >>> 18) & 0x1) === 1;
 }
 
-function applyConcludedWarSummary(
-  summary: BlitzTraceSummary,
-  war: BlitzReplayConcludedWar,
-  attackerIds: ReadonlySet<number>,
-  defenderIds: ReadonlySet<number>,
-): void {
-  const declarerSide = sideForNation(war.declarerNationId, attackerIds, defenderIds);
-  const targetSide = sideForNation(war.targetNationId, attackerIds, defenderIds);
-  const statusLabel = labelFromOrdinal(WAR_STATUS_LABELS, war.endStatusOrdinal, "").toLowerCase();
-  if (statusLabel.includes("expired")) {
-    if (declarerSide) summary[declarerSide].warsExpired += 1;
-    if (targetSide) summary[targetSide].warsExpired += 1;
-    return;
+function createMutableWar(
+  warIndex: number,
+  declarerNationId: number,
+  targetNationId: number,
+  startTurn: number,
+  packedCombatState: number,
+  packedFlags: number,
+): ReplayMutableWar {
+  const war: ReplayMutableWar = {
+    warIndex,
+    active: true,
+    declarerNationId,
+    targetNationId,
+    warTypeOrdinal: 0,
+    startTurn,
+    statusOrdinal: 0,
+    attackerMaps: 0,
+    defenderMaps: 0,
+    attackerResistance: 0,
+    defenderResistance: 0,
+    groundControlOwnerOrdinal: 0,
+    airSuperiorityOwnerOrdinal: 0,
+    blockadeOwnerOrdinal: 0,
+    attackerFortified: false,
+    defenderFortified: false,
+  };
+  decodeCombatState(war, packedCombatState);
+  decodeFlags(war, packedFlags);
+  return war;
+}
+
+function createInitialReplayState(response: BlitzPlanResponse, trace: BlitzReplayTrace): ReplayReductionState {
+  const nations = response.nations.map((nation) => ({
+    nationId: nation.nationId,
+    avgInfraCents: nation.avgInfraCents,
+    unitsByMilitaryUnitOrdinal: [...nation.unitsByMilitaryUnitOrdinal],
+    beigeUntilTurn: trace.startTurn + Math.max(0, nation.beigeTurns),
+  }));
+  const wars: ReplayMutableWar[] = [];
+  let activeWarCount = 0;
+
+  for (let warIndex = 0; warIndex < Math.floor(trace.initialWarPairs.length / 2); warIndex += 1) {
+    const pairOffset = warIndex * 2;
+    const laneOffset = warIndex * INITIAL_WAR_LANE_STRIDE;
+    const war = createMutableWar(
+      warIndex,
+      trace.initialWarPairs[pairOffset] ?? 0,
+      trace.initialWarPairs[pairOffset + 1] ?? 0,
+      trace.initialWarLanes[laneOffset] ?? trace.startTurn,
+      trace.initialWarLanes[laneOffset + 1] ?? 0,
+      trace.initialWarLanes[laneOffset + 2] ?? 0,
+    );
+    wars.push(war);
+    if (war.active) {
+      activeWarCount += 1;
+    }
   }
-  const winningSide = statusLabel.includes("attacker victory") ? declarerSide
-    : statusLabel.includes("defender victory") ? targetSide
-      : null;
-  const losingSide = winningSide === declarerSide ? targetSide
-    : winningSide === targetSide ? declarerSide
-      : null;
-  if (winningSide) summary[winningSide].warsWon += 1;
-  if (losingSide) summary[losingSide].warsLost += 1;
-}
 
-function applyAttackSummary(
-  summary: BlitzTraceSummary,
-  attack: BlitzReplayAttackSummary,
-  attackerIds: ReadonlySet<number>,
-  defenderIds: ReadonlySet<number>,
-): void {
-  const actorSide = sideForNation(attack.actorNationId, attackerIds, defenderIds);
-  const targetSide = sideForNation(attack.targetNationId, attackerIds, defenderIds);
-  if (actorSide) {
-    incrementOrdinal(summary[actorSide].attackCountsByTypeOrdinal, attack.attackTypeOrdinal, attack.count);
-    addOrdinalLosses(summary[actorSide].unitLossesByMilitaryUnitOrdinal, attack.actorUnitLossesByMilitaryUnitOrdinal);
-  }
-  if (targetSide) {
-    addOrdinalLosses(summary[targetSide].unitLossesByMilitaryUnitOrdinal, attack.targetUnitLossesByMilitaryUnitOrdinal);
-    summary[targetSide].infraLost += Math.max(0, attack.targetInfraDestroyed);
-  }
-}
-
-export function buildReplayFrameViews(
-  trace: BlitzReplayTrace | null | undefined,
-  attackerNationIds: readonly number[] = [],
-  defenderNationIds: readonly number[] = [],
-): BlitzReplayFrameView[] {
-  if (!trace) {
-    return [];
-  }
-
-  const initialAbsoluteTurn = trace.initialFrame.currentTurn;
-  const attackerIds = new Set(attackerNationIds);
-  const defenderIds = new Set(defenderNationIds);
-  const nationById = new Map<number, BlitzNationReplayState>(trace.initialFrame.nations.map((nation) => [nation.nationId, nation]));
-  const warByKey = new Map<string, BlitzWarReplayState>(trace.initialFrame.wars.map((war) => [replayWarKey(war), war]));
-  let declaredWarCount = 0;
-  let concludedWarCount = 0;
-  const summary = createTraceSummary();
-  const frames: BlitzReplayFrameView[] = [{
-    key: "initial",
-    label: "Turn 0",
-    currentTurn: 0,
-    absoluteTurn: initialAbsoluteTurn,
-    nations: Array.from(nationById.values()).sort((left, right) => left.nationId - right.nationId),
-    wars: Array.from(warByKey.values()).sort((left, right) => replayWarKey(left).localeCompare(replayWarKey(right))),
-    deltaDeclaredWars: [],
-    deltaConcludedWars: [],
+  return {
+    nations,
+    wars,
+    activeWarCount,
     declaredWarCount: 0,
     concludedWarCount: 0,
-    summary: cloneTraceSummary(summary),
-  }];
+    summary: createTraceSummary(),
+  };
+}
 
-  trace.deltas.forEach((delta, index) => {
-    delta.nations.forEach((nation) => {
-      nationById.set(nation.nationId, nation);
-    });
-    delta.wars.forEach((war) => {
-      warByKey.set(replayWarKey(war), war);
-    });
-    delta.concludedWars.forEach((war) => {
-      warByKey.delete(`${war.declarerNationId}:${war.targetNationId}`);
-    });
-    delta.declaredWars.forEach((war) => applyDeclaredWarSummary(summary, war, attackerIds, defenderIds));
-    delta.concludedWars.forEach((war) => applyConcludedWarSummary(summary, war, attackerIds, defenderIds));
-    (delta.attackSummaries ?? []).forEach((attack) => applyAttackSummary(summary, attack, attackerIds, defenderIds));
-    declaredWarCount += delta.declaredWars.length;
-    concludedWarCount += delta.concludedWars.length;
+function updateBeigeUntil(
+  state: ReplayReductionState,
+  nationIndexById: ReadonlyMap<number, number>,
+  nationId: number,
+  untilTurn: number,
+): void {
+  const nationIndex = nationIndexById.get(nationId);
+  if (nationIndex == null) {
+    return;
+  }
+  const nation = state.nations[nationIndex];
+  if (!nation) {
+    return;
+  }
+  nation.beigeUntilTurn = Math.max(nation.beigeUntilTurn, untilTurn);
+}
 
-    frames.push({
-      key: `delta-${index}`,
-      label: `Turn ${Math.max(0, delta.turn - initialAbsoluteTurn)}`,
-      currentTurn: Math.max(0, delta.turn - initialAbsoluteTurn),
-      absoluteTurn: delta.turn,
-      nations: Array.from(nationById.values()).sort((left, right) => left.nationId - right.nationId),
-      wars: Array.from(warByKey.values()).sort((left, right) => replayWarKey(left).localeCompare(replayWarKey(right))),
-      deltaDeclaredWars: [...delta.declaredWars],
-      deltaConcludedWars: [...delta.concludedWars],
-      declaredWarCount,
-      concludedWarCount,
-      summary: cloneTraceSummary(summary),
+function resetBeigeToCurrentTurn(
+  state: ReplayReductionState,
+  nationIndexById: ReadonlyMap<number, number>,
+  nationId: number,
+  currentTurn: number,
+): void {
+  const nationIndex = nationIndexById.get(nationId);
+  if (nationIndex == null) {
+    return;
+  }
+  const nation = state.nations[nationIndex];
+  if (!nation) {
+    return;
+  }
+  nation.beigeUntilTurn = currentTurn;
+}
+
+function applySummaryDelta(summary: BlitzTraceSummary, turn: BlitzReplayTrace["turns"][number]): void {
+  summary.attackers.warsDeclared += turn.summaryScalarLanes[0] ?? 0;
+  summary.attackers.warsWon += turn.summaryScalarLanes[1] ?? 0;
+  summary.attackers.warsLost += turn.summaryScalarLanes[2] ?? 0;
+  summary.attackers.warsExpired += turn.summaryScalarLanes[3] ?? 0;
+  summary.defenders.warsDeclared += turn.summaryScalarLanes[4] ?? 0;
+  summary.defenders.warsWon += turn.summaryScalarLanes[5] ?? 0;
+  summary.defenders.warsLost += turn.summaryScalarLanes[6] ?? 0;
+  summary.defenders.warsExpired += turn.summaryScalarLanes[7] ?? 0;
+
+  const sides: BlitzTraceSideSummary[] = [summary.attackers, summary.defenders];
+  sides.forEach((sideSummary, sideIndex) => {
+    for (let warTypeOrdinal = 0; warTypeOrdinal < WAR_TYPE_LABELS.length; warTypeOrdinal += 1) {
+      incrementOrdinal(
+        sideSummary.warDeclarationsByTypeOrdinal,
+        warTypeOrdinal,
+        turn.summaryWarTypeCounts[(sideIndex * WAR_TYPE_LABELS.length) + warTypeOrdinal] ?? 0,
+      );
+    }
+
+    for (let attackTypeOrdinal = 0; attackTypeOrdinal < ATTACK_TYPE_LABELS.length; attackTypeOrdinal += 1) {
+      let total = 0;
+      for (let successOrdinal = 0; successOrdinal < SUCCESS_TYPE_LABELS.length; successOrdinal += 1) {
+        const bucket = ((sideIndex * ATTACK_TYPE_LABELS.length) + attackTypeOrdinal) * SUCCESS_TYPE_LABELS.length + successOrdinal;
+        total += turn.summaryAttackOutcomeCounts[bucket] ?? 0;
+      }
+      incrementOrdinal(sideSummary.attackCountsByTypeOrdinal, attackTypeOrdinal, total);
+    }
+
+    PURCHASABLE_SUMMARY_UNIT_ORDINALS.forEach((unitOrdinal, unitIndex) => {
+      incrementOrdinal(
+        sideSummary.unitLossesByMilitaryUnitOrdinal,
+        unitOrdinal,
+        turn.summaryUnitLossCounts[(sideIndex * PURCHASABLE_SUMMARY_UNIT_ORDINALS.length) + unitIndex] ?? 0,
+      );
     });
+
+    sideSummary.infraLost += (turn.summaryInfraLossCents[sideIndex] ?? 0) / 100;
+  });
+}
+
+function materializeReplayFrame(
+  trace: BlitzReplayTrace,
+  state: ReplayReductionState,
+  frameIndex: number,
+  absoluteTurn: number,
+  deltaDeclaredWars: BlitzReplayDeclaredWar[],
+  deltaConcludedWars: BlitzReplayConcludedWar[],
+): BlitzReplayFrameView {
+  return {
+    key: frameIndex === 0 ? "initial" : `frame-${frameIndex}`,
+    label: `Turn ${Math.max(0, absoluteTurn - trace.startTurn)}`,
+    currentTurn: Math.max(0, absoluteTurn - trace.startTurn),
+    absoluteTurn,
+    nations: state.nations.map((nation) => ({
+      nationId: nation.nationId,
+      avgInfraCents: nation.avgInfraCents,
+      unitsByMilitaryUnitOrdinal: [...nation.unitsByMilitaryUnitOrdinal],
+      beigeTurns: Math.max(0, nation.beigeUntilTurn - absoluteTurn),
+    })),
+    wars: state.wars
+      .filter((war) => war.active)
+      .map((war) => ({
+        warIndex: war.warIndex,
+        declarerNationId: war.declarerNationId,
+        targetNationId: war.targetNationId,
+        warTypeOrdinal: war.warTypeOrdinal,
+        startTurn: war.startTurn,
+        statusOrdinal: war.statusOrdinal,
+        attackerMaps: war.attackerMaps,
+        defenderMaps: war.defenderMaps,
+        attackerResistance: war.attackerResistance,
+        defenderResistance: war.defenderResistance,
+        groundControlOwnerOrdinal: war.groundControlOwnerOrdinal,
+        airSuperiorityOwnerOrdinal: war.airSuperiorityOwnerOrdinal,
+        blockadeOwnerOrdinal: war.blockadeOwnerOrdinal,
+        attackerFortified: war.attackerFortified,
+        defenderFortified: war.defenderFortified,
+      })),
+    deltaDeclaredWars,
+    deltaConcludedWars,
+    declaredWarCount: state.declaredWarCount,
+    concludedWarCount: state.concludedWarCount,
+    summary: cloneTraceSummary(state.summary),
+  };
+}
+
+function applyReplayTurn(
+  state: ReplayReductionState,
+  turn: BlitzReplayTrace["turns"][number],
+  nationIndexById: ReadonlyMap<number, number>,
+): { declaredWars: BlitzReplayDeclaredWar[]; concludedWars: BlitzReplayConcludedWar[] } {
+  let nationLaneOffset = 0;
+  turn.changedNationIndexes.forEach((nationIndex, changeIndex) => {
+    const nation = state.nations[nationIndex];
+    const mask = turn.changedNationMasks[changeIndex] ?? 0;
+    if (!nation) {
+      if ((mask & NATION_MASK_AVG_INFRA_CENTS) !== 0) nationLaneOffset += 1;
+      if ((mask & NATION_MASK_UNIT_COUNTS) !== 0) nationLaneOffset += MILITARY_UNIT_LABELS.length;
+      return;
+    }
+
+    if ((mask & NATION_MASK_AVG_INFRA_CENTS) !== 0) {
+      nation.avgInfraCents = turn.changedNationLanes[nationLaneOffset] ?? nation.avgInfraCents;
+      nationLaneOffset += 1;
+    }
+    if ((mask & NATION_MASK_UNIT_COUNTS) !== 0) {
+      nation.unitsByMilitaryUnitOrdinal = turn.changedNationLanes.slice(nationLaneOffset, nationLaneOffset + MILITARY_UNIT_LABELS.length);
+      nationLaneOffset += MILITARY_UNIT_LABELS.length;
+    }
   });
 
-  return frames;
+  let warLaneOffset = 0;
+  turn.changedWarIndexes.forEach((warIndex, changeIndex) => {
+    const war = state.wars[warIndex];
+    const mask = turn.changedWarMasks[changeIndex] ?? 0;
+    if (!war) {
+      if ((mask & WAR_MASK_COMBAT_STATE) !== 0) warLaneOffset += 1;
+      if ((mask & WAR_MASK_FLAGS) !== 0) warLaneOffset += 1;
+      return;
+    }
+
+    if ((mask & WAR_MASK_COMBAT_STATE) !== 0) {
+      decodeCombatState(war, turn.changedWarLanes[warLaneOffset] ?? 0);
+      warLaneOffset += 1;
+    }
+    if ((mask & WAR_MASK_FLAGS) !== 0) {
+      decodeFlags(war, turn.changedWarLanes[warLaneOffset] ?? 0);
+      warLaneOffset += 1;
+    }
+  });
+
+  const declaredWars: BlitzReplayDeclaredWar[] = [];
+  for (let laneOffset = 0; laneOffset < turn.declaredWarLanes.length; laneOffset += DECLARED_WAR_LANE_STRIDE) {
+    const warIndex = state.wars.length;
+    const declarerNationId = turn.declaredWarLanes[laneOffset] ?? 0;
+    const targetNationId = turn.declaredWarLanes[laneOffset + 1] ?? 0;
+    const startTurn = turn.declaredWarLanes[laneOffset + 2] ?? turn.turn;
+    const war = createMutableWar(
+      warIndex,
+      declarerNationId,
+      targetNationId,
+      startTurn,
+      turn.declaredWarLanes[laneOffset + 3] ?? 0,
+      turn.declaredWarLanes[laneOffset + 4] ?? 0,
+    );
+    state.wars.push(war);
+    state.activeWarCount += 1;
+    state.declaredWarCount += 1;
+    resetBeigeToCurrentTurn(state, nationIndexById, declarerNationId, turn.turn);
+    declaredWars.push({
+      warIndex,
+      declarerNationId,
+      targetNationId,
+      warTypeOrdinal: war.warTypeOrdinal,
+      startTurn,
+    });
+  }
+
+  const concludedWars: BlitzReplayConcludedWar[] = [];
+  for (let laneOffset = 0; laneOffset < turn.concludedWarLanes.length; laneOffset += CONCLUDED_WAR_LANE_STRIDE) {
+    const warIndex = turn.concludedWarLanes[laneOffset] ?? -1;
+    const endStatusOrdinal = turn.concludedWarLanes[laneOffset + 1] ?? -1;
+    const war = state.wars[warIndex];
+    if (!war) {
+      continue;
+    }
+    if (war.active) {
+      war.active = false;
+      state.activeWarCount = Math.max(0, state.activeWarCount - 1);
+    }
+    war.statusOrdinal = endStatusOrdinal;
+    state.concludedWarCount += 1;
+    const statusName = WAR_STATUS_NAMES[endStatusOrdinal] ?? "";
+    if (statusName === "ATTACKER_VICTORY") {
+      updateBeigeUntil(state, nationIndexById, war.targetNationId, turn.turn + 24);
+    } else if (statusName === "DEFENDER_VICTORY") {
+      updateBeigeUntil(state, nationIndexById, war.declarerNationId, turn.turn + 24);
+    }
+    concludedWars.push({
+      warIndex,
+      declarerNationId: war.declarerNationId,
+      targetNationId: war.targetNationId,
+      endStatusOrdinal,
+    });
+  }
+
+  applySummaryDelta(state.summary, turn);
+  return { declaredWars, concludedWars };
+}
+
+export function buildReplayTimeline(response: BlitzPlanResponse | null | undefined): BlitzReplayTimeline {
+  const trace = response?.trace;
+  if (!response || !trace) {
+    return EMPTY_REPLAY_TIMELINE;
+  }
+
+  const nationIndexById = new Map<number, number>(response.nations.map((nation, nationIndex) => [nation.nationId, nationIndex]));
+  const frameCount = trace.turns.length + 1;
+  const checkpoints = new Map<number, ReplayReductionState>();
+  let rollingState = createInitialReplayState(response, trace);
+  checkpoints.set(0, cloneReplayReductionState(rollingState));
+
+  trace.turns.forEach((turn, turnIndex) => {
+    applyReplayTurn(rollingState, turn, nationIndexById);
+    const frameIndex = turnIndex + 1;
+    if (frameIndex % REPLAY_CHECKPOINT_INTERVAL === 0) {
+      checkpoints.set(frameIndex, cloneReplayReductionState(rollingState));
+    }
+  });
+
+  return {
+    frameCount,
+    getFrame(frameIndex) {
+      if (frameCount === 0) {
+        return null;
+      }
+
+      const clampedFrameIndex = Math.max(0, Math.min(frameIndex, frameCount - 1));
+      const checkpointFrameIndex = Math.floor(clampedFrameIndex / REPLAY_CHECKPOINT_INTERVAL) * REPLAY_CHECKPOINT_INTERVAL;
+      const checkpoint = checkpoints.get(checkpointFrameIndex) ?? checkpoints.get(0);
+      if (!checkpoint) {
+        return null;
+      }
+
+      const state = cloneReplayReductionState(checkpoint);
+      let deltaDeclaredWars: BlitzReplayDeclaredWar[] = [];
+      let deltaConcludedWars: BlitzReplayConcludedWar[] = [];
+      for (let sourceFrameIndex = checkpointFrameIndex; sourceFrameIndex < clampedFrameIndex; sourceFrameIndex += 1) {
+        const applied = applyReplayTurn(state, trace.turns[sourceFrameIndex]!, nationIndexById);
+        if (sourceFrameIndex + 1 === clampedFrameIndex) {
+          deltaDeclaredWars = applied.declaredWars;
+          deltaConcludedWars = applied.concludedWars;
+        }
+      }
+
+      const absoluteTurn = clampedFrameIndex === 0
+        ? trace.startTurn
+        : (trace.turns[clampedFrameIndex - 1]?.turn ?? trace.startTurn);
+      return materializeReplayFrame(trace, state, clampedFrameIndex, absoluteTurn, deltaDeclaredWars, deltaConcludedWars);
+    },
+  };
 }
 
 export function getActiveBlitzResponse(state: BlitzPlannerState): BlitzPlanResponse | null {

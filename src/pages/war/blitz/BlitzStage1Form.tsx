@@ -45,6 +45,9 @@ export function BlitzStage1Form(props: BlitzStage1FormProps) {
             </div>
           </div>
         </div>
+        <div className="rounded-sm border border-sky-300/80 bg-sky-50/85 px-2 py-1.5 text-xs text-sky-900 dark:border-sky-700/70 dark:bg-sky-950/35 dark:text-sky-100">
+          Note: selectors support expressions (example: Rose,#ismember,#vm_turns=0) and Google Sheet URLs.
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1 text-sm">
             <Input type="checkbox" checked={props.includeExistingWars} onChange={props.onIncludeExistingWarsChange} />

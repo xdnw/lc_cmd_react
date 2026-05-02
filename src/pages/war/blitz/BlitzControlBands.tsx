@@ -107,6 +107,9 @@ export function BlitzSelectRowsBand(props: BlitzSelectRowsBandProps) {
         <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">Select rows</div>
         <div className="text-[11px] text-muted-foreground">{props.selectedCount}/{props.visibleCount} selected</div>
       </div>
+      <div className="mb-1.5 rounded-sm border border-sky-300/80 bg-sky-50/85 px-2 py-1 text-xs text-sky-900 dark:border-sky-700/70 dark:bg-sky-950/35 dark:text-sky-100">
+        Select manually, or enter a selector (including a Google Sheet URL) and click Select matches.
+      </div>
       <div className="grid items-end gap-2 lg:grid-cols-[auto_minmax(18rem,1fr)_auto]">
         <div className="flex flex-wrap gap-1.5">
           <div className="inline-flex overflow-hidden rounded-sm border border-border/70">
@@ -180,6 +183,9 @@ export function BlitzBulkOverrideBand(props: BlitzBulkOverrideBandProps) {
   return (
     <div className="border-l-2 border-l-amber-500 bg-muted/10 px-2 py-1.5">
       <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-700 dark:text-amber-300">Override selected rows</div>
+      <div className="mb-1.5 rounded-sm border border-amber-300/80 bg-amber-50/85 px-2 py-1 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/35 dark:text-amber-100">
+        Overrides affect selected rows only. Click Apply overrides to commit changes.
+      </div>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <FieldShell label="Activity">
           <DropdownActionButton
@@ -315,7 +321,7 @@ export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
         </label>
         <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
           <Input type="checkbox" checked={props.captureTrace} onChange={props.onCaptureTraceChange} />
-          Capture trace
+          Generate replay
         </label>
         {props.showTurn1CounterToggle ? (
           <label className="flex items-center gap-2 rounded-sm border border-border/70 px-2 py-1">
@@ -362,7 +368,9 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
     <div className="border-l-2 border-l-emerald-500 bg-muted/10 px-2 py-1.5">
       <div className="mb-1.5">
         <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-300">Add or simulate declarations</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">Check nations on both sides, then declare, or run the planner to assign wars.</div>
+        <div className="mt-1 rounded-sm border border-emerald-300/80 bg-emerald-50/85 px-2 py-1 text-xs text-emerald-900 dark:border-emerald-700/70 dark:bg-emerald-950/35 dark:text-emerald-100">
+          Check rows on both sides, then Declare for manual pairs or Run planner for auto assignment.
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownActionButton

@@ -731,6 +731,9 @@ export default function BlitzPlannerPage() {
 
       {hasTables ? (
         <section className="space-y-2 border-y border-border/70 bg-background py-2">
+          <div className="rounded-sm border border-sky-300/80 bg-sky-50/85 px-2 py-1.5 text-xs text-sky-900 dark:border-sky-700/70 dark:bg-sky-950/35 dark:text-sky-100">
+            1) select rows, 2) set overrides and click Apply overrides, 3) Declare for specific pairs or Run planner for auto assignment.
+          </div>
           <div className="grid gap-2">
             <BlitzSelectRowsBand
               visibleCount={nationRows.length}

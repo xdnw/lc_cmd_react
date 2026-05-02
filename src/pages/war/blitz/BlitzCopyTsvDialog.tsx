@@ -11,12 +11,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { BlitzNationRow, BlitzPlanResponse } from "./blitzApi";
+import {
+  assignments as decodeAssignments,
+  plannerNationRows,
+  type BlitzMilitaryRules,
+  type BlitzNationRow,
+  type BlitzPlanResponse,
+} from "./blitzApi";
 import { buildBlitzSheetTsv } from "./blitzState";
 
 type BlitzCopyTsvDialogProps = {
   open: boolean;
   response: BlitzPlanResponse | null;
+  rules: BlitzMilitaryRules | null;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -44,10 +51,10 @@ function buildAttackerAllianceOptions(response: BlitzPlanResponse | null): Attac
     return [];
   }
 
-  const nationById = new Map(response.nations.map((row) => [row.nationId, row]));
+  const nationById = new Map(plannerNationRows(response).map((row) => [row.nationId, row]));
   const optionByAllianceId = new Map<number, AttackerAllianceOption>();
 
-  response.assignments.forEach((assignment) => {
+  decodeAssignments(response).forEach((assignment) => {
     const declarer = nationById.get(assignment.declarerNationId);
     const allianceId = declarer?.allianceId ?? 0;
     const existing = optionByAllianceId.get(allianceId);
@@ -85,7 +92,7 @@ function issueClassName(issue: CopyIssue | null): string {
   return "text-muted-foreground";
 }
 
-export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTsvDialogProps) {
+export function BlitzCopyTsvDialog({ open, response, rules, onOpenChange }: BlitzCopyTsvDialogProps) {
   const allianceOptions = useMemo(() => buildAttackerAllianceOptions(response), [response]);
   const [selectedAllianceIds, setSelectedAllianceIds] = useState<Set<number>>(new Set());
   const [includeWarType, setIncludeWarType] = useState(false);
@@ -109,25 +116,26 @@ export function BlitzCopyTsvDialog({ open, response, onOpenChange }: BlitzCopyTs
     () => Array.from(selectedAllianceIds).sort((left, right) => left - right),
     [selectedAllianceIds],
   );
-  const nationById = useMemo(() => new Map((response?.nations ?? []).map((row) => [row.nationId, row])), [response?.nations]);
+  const decodedAssignments = useMemo(() => decodeAssignments(response), [response]);
+  const nationById = useMemo(() => new Map(plannerNationRows(response).map((row) => [row.nationId, row])), [response]);
   const includedAssignmentCount = useMemo(() => {
     if (!response) {
       return 0;
     }
 
-    return response.assignments.filter((assignment) => selectedAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)).length;
-  }, [nationById, response, selectedAllianceIds]);
+    return decodedAssignments.filter((assignment) => selectedAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)).length;
+  }, [decodedAssignments, nationById, response, selectedAllianceIds]);
   const hasInitialAttackData = useMemo(
-    () => Boolean(response?.assignments.some((assignment) => Number.isFinite(assignment.initialAttackTypeOrdinal) && assignment.initialAttackTypeOrdinal >= 0)),
-    [response?.assignments],
+    () => decodedAssignments.some((assignment) => Number.isFinite(assignment.initialAttackTypeOrdinal) && assignment.initialAttackTypeOrdinal >= 0),
+    [decodedAssignments],
   );
-  const previewText = useMemo(() => buildBlitzSheetTsv(response, {
+  const previewText = useMemo(() => buildBlitzSheetTsv(response, rules, {
     attackerAllianceIds: selectedAllianceIdList,
     includeWarType,
     includeInitialAttacks: hasInitialAttackData && includeInitialAttacks,
-  }), [hasInitialAttackData, includeInitialAttacks, includeWarType, response, selectedAllianceIdList]);
+  }), [hasInitialAttackData, includeInitialAttacks, includeWarType, response, rules, selectedAllianceIdList]);
 
-  const totalAssignmentCount = response?.assignments.length ?? 0;
+  const totalAssignmentCount = decodedAssignments.length;
 
   const clearCopyState = useCallback(() => {
     setCopied(false);

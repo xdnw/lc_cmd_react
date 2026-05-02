@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { useDialog } from "@/components/layout/DialogContext";
+import { ApiEndpoint, type CommonEndpoint } from "@/lib/BulkQuery";
 import { BLITZPLAN, TABLE } from "@/lib/endpoints";
 import { placeholderColumns } from "@/lib/placeholders";
 import { bulkQueryOptions } from "@/lib/queries";
@@ -19,8 +20,13 @@ import {
   BLITZ_SIDE_MODE_NAMES,
   coerceBlitzPlanResponse,
   DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
+  diagnostics as decodeDiagnostics,
+  participantLabelByNationId,
+  plannerNationRows,
   TURN_1_COUNTER_POLICY_ORDINAL,
   WAR_POLICY_LABELS,
+  warnings as decodeWarnings,
+  type BlitzMilitaryRules,
   type BlitzNationRow,
   type BlitzPlanRequest,
   type BlitzPlanResponse,
@@ -67,6 +73,22 @@ import { BlitzCopyTsvDialog } from "./BlitzCopyTsvDialog";
 const EMPTY_NATION_ROWS: BlitzNationRow[] = [];
 const WAR_POLICY_OPTIONS = COMMANDS.options.WarPolicy?.options ?? WAR_POLICY_LABELS;
 const BOTH_SIDE_MODE_ORDINAL = BLITZ_SIDE_MODE_NAMES.indexOf("BOTH");
+const ATTACKER_SIDE_ORDINAL = 0;
+const DEFENDER_SIDE_ORDINAL = 1;
+
+const BLITZ_RULES: CommonEndpoint<BlitzMilitaryRules, Record<string, never>, Record<string, never>> = {
+  endpoint: new ApiEndpoint<BlitzMilitaryRules>(
+    "blitzrules",
+    "blitzRules",
+    {},
+    (data: unknown) => data as BlitzMilitaryRules,
+    3600,
+    "SessionStorage",
+    "BlitzMilitaryRules",
+    "Blitz planner static rules",
+    false,
+  ),
+};
 
 type BlitzSelectorField = "attackers" | "defenders";
 type BlitzRouteSearchParamOverrides = Partial<{
@@ -75,23 +97,20 @@ type BlitzRouteSearchParamOverrides = Partial<{
   includeExistingWars: boolean;
 }>;
 
-function getSideRows(activeResponse: BlitzPlanResponse | null, side: "attackers" | "defenders"): BlitzNationRow[] {
-  if (!activeResponse) {
+function getSideRows(activeResponse: BlitzPlanResponse | null, rules: BlitzMilitaryRules | null, side: "attackers" | "defenders"): BlitzNationRow[] {
+  if (!activeResponse || !rules) {
     return EMPTY_NATION_ROWS;
   }
 
-  const rules = activeResponse.rules;
-  const sideIds = new Set(side === "attackers" ? activeResponse.attackerNationIds : activeResponse.defenderNationIds);
+  const sideOrdinal = side === "attackers" ? ATTACKER_SIDE_ORDINAL : DEFENDER_SIDE_ORDINAL;
   // Sort by base (un-edited) score so display order stays stable while the
   // user edits overrides. computeBlitzNationScore mirrors the backend
   // formula so this matches what the planner sees on first build.
-  return activeResponse.nations
-    .filter((nation) => sideIds.has(nation.nationId))
+  return plannerNationRows(activeResponse)
+    .filter((nation) => nation.sideOrdinal === sideOrdinal)
     .map((nation) => ({
       nation,
-      score: rules
-        ? computeBlitzNationScore(nation.cities, nation.projectBits, nation.researchBits, nation.avgInfraCents, nation.unitsByMilitaryUnitOrdinal, rules)
-        : 0,
+      score: computeBlitzNationScore(nation.cities, nation.projectBits, nation.researchBits, nation.avgInfraCents, nation.unitsByMilitaryUnitOrdinal, rules),
     }))
     .sort((left, right) => {
       if (right.score !== left.score) {
@@ -179,7 +198,7 @@ export default function BlitzPlannerPage() {
   const appliedRouteOverrideKeyRef = useRef("");
 
   const activeResponse = useMemo(() => getActiveBlitzResponse(state), [state]);
-  const rules = activeResponse?.rules ?? null;
+  const rules = state.rules;
   // Refs handed to NationTableSection so useBlitzRowHover can attach
   // delegated pointer handlers and toggle hover classes imperatively.
   const attackerSectionRef = React.useRef<HTMLElement | null>(null);
@@ -196,16 +215,7 @@ export default function BlitzPlannerPage() {
     ...buildBlitzPlanRequest(stateRef.current, "run"),
     excludedWarIds: Array.from(removedExistingWarIdsRef.current).sort((left, right) => left - right),
   }), []);
-  const lookupByNationId = useMemo(() => {
-    const map = new Map<number, BlitzNationLabel>();
-    activeResponse?.nations.forEach((row) => map.set(row.nationId, row));
-    activeResponse?.outsiderNations.forEach((row) => {
-      if (!map.has(row.nationId)) {
-        map.set(row.nationId, row);
-      }
-    });
-    return map;
-  }, [activeResponse]);
+  const lookupByNationId = useMemo(() => participantLabelByNationId(activeResponse) as Map<number, BlitzNationLabel>, [activeResponse]);
 
 
   const setSelectorValue = useCallback((key: string, value: string) => {
@@ -279,6 +289,21 @@ export default function BlitzPlannerPage() {
     setRequestStatus("loading-tables");
     setRequestError(null);
     try {
+      let fetchedRules = state.rules;
+      if (!fetchedRules) {
+        fetchedRules = await queryClient.fetchQuery(bulkQueryOptions(BLITZ_RULES.endpoint, {}, undefined, 10)).then((result) => {
+          if (!result.data) {
+            throw new Error("Blitz planner rules response was empty");
+          }
+          return result.data as BlitzMilitaryRules;
+        });
+      }
+      if (!state.rules) {
+        if (!fetchedRules) {
+          throw new Error("Blitz planner rules response was empty");
+        }
+        dispatch({ type: "set-rules", rules: fetchedRules });
+      }
       const initialRequest: BlitzPlanRequest = {
         attackers: attackersSelection.trim() || "*",
         defenders: defendersSelection.trim() || "*",
@@ -317,7 +342,7 @@ export default function BlitzPlannerPage() {
     } finally {
       setRequestStatus("idle");
     }
-  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.objectiveOrdinal, state.rebuyModeOrdinal, state.sideModeOrdinal, state.turn1DeclarePolicyOrdinal, syncRouteSearchParams]);
+  }, [queryClient, selectorDrafts.attackers, selectorDrafts.defenders, state.assume5553Buildings, state.attackers, state.defenders, state.horizonTurns, state.includeExistingWars, state.objectiveOrdinal, state.rebuyModeOrdinal, state.rules, state.sideModeOrdinal, state.turn1DeclarePolicyOrdinal, syncRouteSearchParams]);
   const runPlanner = useCallback(async () => {
     setRequestStatus("running");
     setRequestError(null);
@@ -336,9 +361,9 @@ export default function BlitzPlannerPage() {
     }
   }, [buildRunRequestJson, queryClient]);
 
-  const attackerRows = useMemo(() => getSideRows(activeResponse, "attackers"), [activeResponse]);
-  const defenderRows = useMemo(() => getSideRows(activeResponse, "defenders"), [activeResponse]);
-  const nationRows = activeResponse?.nations ?? EMPTY_NATION_ROWS;
+  const attackerRows = useMemo(() => getSideRows(activeResponse, rules, "attackers"), [activeResponse, rules]);
+  const defenderRows = useMemo(() => getSideRows(activeResponse, rules, "defenders"), [activeResponse, rules]);
+  const nationRows = useMemo(() => plannerNationRows(activeResponse), [activeResponse]);
   // Per-nation effective-view cache. `applyBlitzNationEdit` is the per-keystroke
   // hot path: every override edit produces a fresh `state.nationEditsById` ref
   // and used to rebuild the entire 200-nation effective Map (including
@@ -404,7 +429,7 @@ export default function BlitzPlannerPage() {
       return;
     }
 
-    const nationIds = state.previewResponse.nations.map((nation) => nation.nationId);
+    const nationIds = plannerNationRows(state.previewResponse).map((nation) => nation.nationId);
     const applyKey = `${routeOverrideKey}|${nationIds.join(",")}`;
     if (appliedRouteOverrideKeyRef.current === applyKey) {
       return;
@@ -507,7 +532,7 @@ export default function BlitzPlannerPage() {
     const nextValue = event.target.checked;
     setBooleanField("includeExistingWars", nextValue);
     syncRouteSearchParams({ includeExistingWars: nextValue });
-    if ((activeResponse?.nations.length ?? 0) === 0 || nextValue === state.includeExistingWars) {
+    if (nationRows.length === 0 || nextValue === state.includeExistingWars) {
       return;
     }
 
@@ -519,7 +544,7 @@ export default function BlitzPlannerPage() {
     setTraceFrameIndex(0);
     setInitialStageOpen(true);
     setRequestError(null);
-  }, [activeResponse?.nations.length, setBooleanField, state.includeExistingWars, syncRouteSearchParams]);
+  }, [nationRows.length, setBooleanField, state.includeExistingWars, syncRouteSearchParams]);
   const handleAssume5553BuildingsChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setBooleanField("assume5553Buildings", event.target.checked);
   }, [setBooleanField]);
@@ -581,7 +606,7 @@ export default function BlitzPlannerPage() {
     legalOffensiveByDeclarer: localLegalEdges.legalOffensiveByDeclarer,
     legalDefensiveByTarget: localLegalEdges.legalDefensiveByTarget,
   }, hasTables);
-  const tsvResponse = useMemo(() => activeResponse ? { ...activeResponse, assignments } : null, [activeResponse, assignments]);
+  const tsvResponse = useMemo(() => activeResponse ?? null, [activeResponse]);
   const selectedAttackers = useMemo(() => selectedSideIds(selectedNationIds, attackerRows), [attackerRows, selectedNationIds]);
   const selectedDefenders = useMemo(() => selectedSideIds(selectedNationIds, defenderRows), [defenderRows, selectedNationIds]);
   const attackerNationIds = useMemo(() => attackerRows.map((row) => row.nationId), [attackerRows]);
@@ -797,11 +822,11 @@ export default function BlitzPlannerPage() {
           canRemoveWarFacts={canRemoveWarFacts}
           expandedNationIds={expandedNationIds}
           onExpandedNationIdsChange={handleExpandedNationIdsChange}
-          warnings={activeResponse?.warnings ?? []}
-          diagnostics={activeResponse?.diagnostics ?? []}
+          warnings={decodeWarnings(activeResponse)}
+          diagnostics={decodeDiagnostics(activeResponse)}
         />
       ) : null}
-      <BlitzCopyTsvDialog open={copyTsvOpen} response={tsvResponse} onOpenChange={setCopyTsvOpen} />
+      <BlitzCopyTsvDialog open={copyTsvOpen} response={tsvResponse} rules={rules} onOpenChange={setCopyTsvOpen} />
     </div>
     </BlitzRulesContext.Provider>
   );

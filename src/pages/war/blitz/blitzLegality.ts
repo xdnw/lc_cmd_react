@@ -9,13 +9,11 @@ import type { BlitzEffectiveNationMathView } from "./blitzNationMath";
 
 // Frontend-owned legality computation.
 //
-// Backend `BlitzPlanResponse.legalEdges` is the canonical answer for the
-// state THE BACKEND SAW LAST PLANNER RUN, but it goes stale the moment the
-// user edits anything (clearBeige, clearVacationMode, forceActive, MMR,
-// projects, research, etc.). The hover overlay and the manual-declare
-// validator both need to match what the user is looking at right now, so
-// they both consume the local computation here. A planner re-run still
-// re-derives canonical legality (slot accounting, 12-turn lockouts, etc.).
+// The backend validates submitted declarations for the state it sees during a
+// planner run. After the response arrives, edits to beige/vacation state,
+// activity, policy, MMR, projects, and research are frontend-local, so the
+// hover overlay and manual-declare validator both consume this computation.
+// Pair lockouts stay backend-owned and arrive as compact directed lanes.
 
 export type DirectedWarFactSource = "existing" | "assignment" | "manual" | "trace";
 

@@ -77,6 +77,7 @@ function row(nationId: number, nationName: string): BlitzNationRow {
     resetHourUtc: 0,
     resetHourUtcFallback: false,
     colorOrdinal: -1,
+    sideOrdinal: nationId < 200 ? 0 : 1,
   };
 }
 
@@ -113,8 +114,8 @@ describe("computeLocalLegalEdges", () => {
       effectiveNationById,
       warFacts: [],
       pairLockouts: [
-        { declarerNationId: 101, targetNationId: 201, warId: 9001, active: true },
-        { declarerNationId: 101, targetNationId: 202, warId: 9002, active: false },
+        { declarerNationId: 101, targetNationId: 201, turnsRemaining: 0, active: true },
+        { declarerNationId: 101, targetNationId: 202, turnsRemaining: 12, active: false },
       ],
       rules: RULES,
       sideModeOrdinal: 0,

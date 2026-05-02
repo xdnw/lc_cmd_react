@@ -4,7 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { BlitzPlanResponse } from "./blitzApi";
+import type { BlitzMilitaryRules, BlitzPlanResponse } from "./blitzApi";
+import { createCompactResponse } from "./blitzTestUtils";
 import BlitzPlannerPage from "./index";
 
 const showDialogMock = vi.fn();
@@ -85,13 +86,52 @@ vi.mock("./useBlitzRowHover", () => ({
   useBlitzRowHover: () => undefined,
 }));
 
+const MOCK_RULES: BlitzMilitaryRules = {
+  warRangeMin: 0.75,
+  warRangeMax: 2.5,
+  defensiveSlotCap: 3,
+  baseOffensiveSlotCap: 5,
+  sameOpponentLockoutTurns: 12,
+  researchMaxLevel: 20,
+  bitsPerResearchSlot: 5,
+  mmrUnitOrdinals: [0, 1, 2, 3],
+  mmrMaxByUnitOrdinal: [],
+  capacityPerBuildingByUnitOrdinal: [],
+  dailyBuyPerBuildingByUnitOrdinal: [],
+  capacityResearchOrdinalByUnitOrdinal: [],
+  capacityResearchBonusByUnitOrdinal: [],
+  dailyBuyResearchOrdinalByUnitOrdinal: [],
+  dailyBuyResearchBonusByUnitOrdinal: [],
+  propagandaAffectsDailyBuyByUnitOrdinal: [],
+  militaryProjectOrdinals: [],
+  propagandaProjectOrdinal: -1,
+  missileLaunchPadProjectOrdinal: -1,
+  spaceProgramProjectOrdinal: -1,
+  nuclearResearchProjectOrdinal: -1,
+  nuclearLaunchProjectOrdinal: -1,
+  intelligenceAgencyProjectOrdinal: -1,
+  spySatelliteProjectOrdinal: -1,
+  propagandaDailyBuyMultiplier: 1,
+  missileLaunchPadDailyBuy: 0,
+  spaceProgramDailyBuy: 0,
+  nuclearResearchDailyBuy: 0,
+  nuclearLaunchDailyBuy: 0,
+  spyBaseDailyBuy: 0,
+  spyIntelligenceAgencyDailyBuyBonus: 0,
+  spySatelliteDailyBuyBonus: 0,
+  spyBaseUnitCap: 0,
+  spyIntelligenceAgencyUnitCap: 0,
+  researchScoreByOrdinal: [],
+  projectScore: 0,
+  unitScoreByOrdinal: [],
+  unitScoreCappedAt50ByOrdinal: [],
+};
+
 function createPreviewResponse(overrides?: Partial<BlitzPlanResponse>): BlitzPlanResponse {
-  return {
+  const response = createCompactResponse({
     currentTurn: 120,
     horizonTurns: 6,
-    attackerNationIds: [101],
-    defenderNationIds: [201],
-    nations: [
+    rows: [
       {
         nationId: 101,
         nationName: "Alpha",
@@ -118,6 +158,7 @@ function createPreviewResponse(overrides?: Partial<BlitzPlanResponse>): BlitzPla
         resetHourUtc: 0,
         resetHourUtcFallback: false,
         colorOrdinal: 0,
+        sideOrdinal: 0,
       },
       {
         nationId: 201,
@@ -145,59 +186,13 @@ function createPreviewResponse(overrides?: Partial<BlitzPlanResponse>): BlitzPla
         resetHourUtc: 0,
         resetHourUtcFallback: false,
         colorOrdinal: 0,
+        sideOrdinal: 1,
       },
     ],
-    existingWars: [],
-    pairLockouts: [],
-    outsiderNations: [],
-    legalEdges: [],
-    assignments: [],
-    warnings: [],
-    diagnostics: [],
     objective: null,
-    rules: {
-      warRangeMin: 0.75,
-      warRangeMax: 2.5,
-      defensiveSlotCap: 3,
-      baseOffensiveSlotCap: 5,
-      sameOpponentLockoutTurns: 12,
-      researchMaxLevel: 20,
-      bitsPerResearchSlot: 5,
-      mmrUnitOrdinals: [0, 1, 2, 3],
-      mmrMaxByUnitOrdinal: [],
-      capacityPerBuildingByUnitOrdinal: [],
-      dailyBuyPerBuildingByUnitOrdinal: [],
-      capacityResearchOrdinalByUnitOrdinal: [],
-      capacityResearchBonusByUnitOrdinal: [],
-      dailyBuyResearchOrdinalByUnitOrdinal: [],
-      dailyBuyResearchBonusByUnitOrdinal: [],
-      propagandaAffectsDailyBuyByUnitOrdinal: [],
-      militaryProjectOrdinals: [],
-      propagandaProjectOrdinal: -1,
-      missileLaunchPadProjectOrdinal: -1,
-      spaceProgramProjectOrdinal: -1,
-      nuclearResearchProjectOrdinal: -1,
-      nuclearLaunchProjectOrdinal: -1,
-      intelligenceAgencyProjectOrdinal: -1,
-      spySatelliteProjectOrdinal: -1,
-      propagandaDailyBuyMultiplier: 1,
-      missileLaunchPadDailyBuy: 0,
-      spaceProgramDailyBuy: 0,
-      nuclearResearchDailyBuy: 0,
-      nuclearLaunchDailyBuy: 0,
-      spyBaseDailyBuy: 0,
-      spyIntelligenceAgencyDailyBuyBonus: 0,
-      spySatelliteDailyBuyBonus: 0,
-      spyBaseUnitCap: 0,
-      spyIntelligenceAgencyUnitCap: 0,
-      researchScoreByOrdinal: [],
-      projectScore: 0,
-      unitScoreByOrdinal: [],
-      unitScoreCappedAt50ByOrdinal: [],
-    },
     trace: null,
-    ...overrides,
-  } as BlitzPlanResponse;
+  });
+  return { ...response, ...overrides };
 }
 
 function renderPage(response: BlitzPlanResponse, initialEntry = "/war/blitz") {
@@ -206,7 +201,9 @@ function renderPage(response: BlitzPlanResponse, initialEntry = "/war/blitz") {
       queries: { retry: false },
     },
   });
-  vi.spyOn(queryClient, "fetchQuery").mockResolvedValue({ data: response } as never);
+  vi.spyOn(queryClient, "fetchQuery")
+    .mockResolvedValueOnce({ data: MOCK_RULES } as never)
+    .mockResolvedValue({ data: response } as never);
 
   render(
     <QueryClientProvider client={queryClient}>

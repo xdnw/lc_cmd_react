@@ -2,8 +2,15 @@ import { bench, describe } from "vitest";
 
 import type { BlitzMilitaryRules } from "@/lib/apitypes";
 
-import type { BlitzPlanResponse } from "./blitzApi";
+import {
+  ATTACK_TYPE_LABELS,
+  SUCCESS_TYPE_LABELS,
+  WAR_TYPE_LABELS,
+  type BlitzNationRow,
+  type BlitzPlanResponse,
+} from "./blitzApi";
 import { buildReplayTimeline } from "./blitzState";
+import { createCompactResponse, packCombatState, packFlags } from "./blitzTestUtils";
 
 const SYNTHETIC_RULES: BlitzMilitaryRules = {
   warRangeMin: 0.75,
@@ -48,29 +55,9 @@ const SYNTHETIC_RULES: BlitzMilitaryRules = {
 
 const UNIT_TEMPLATE = [12000, 1100, 220, 22, 0, 2, 1, 10, 0];
 const TURN_START = 120;
+const SUMMARY_UNIT_LOSS_STRIDE = 12;
 
-function packCombatState(attackerMaps: number, defenderMaps: number, attackerResistance: number, defenderResistance: number): number {
-  return (attackerMaps & 0xF)
-    | ((defenderMaps & 0xF) << 4)
-    | ((attackerResistance & 0x7F) << 8)
-    | ((defenderResistance & 0x7F) << 15);
-}
-
-function packFlags(
-  warTypeOrdinal: number,
-  statusOrdinal: number,
-  groundControlOwnerOrdinal: number,
-  airSuperiorityOwnerOrdinal: number,
-  blockadeOwnerOrdinal: number,
-): number {
-  return (warTypeOrdinal & 0x3F)
-    | ((statusOrdinal & 0x1F) << 6)
-    | ((groundControlOwnerOrdinal & 0x3) << 11)
-    | ((airSuperiorityOwnerOrdinal & 0x3) << 13)
-    | ((blockadeOwnerOrdinal & 0x3) << 15);
-}
-
-function syntheticNation(nationId: number, allianceId: number, nationName: string): BlitzPlanResponse["nations"][number] {
+function syntheticNation(nationId: number, allianceId: number, nationName: string, sideOrdinal: number): BlitzNationRow {
   return {
     nationId,
     nationName,
@@ -97,6 +84,7 @@ function syntheticNation(nationId: number, allianceId: number, nationName: strin
     resetHourUtc: 0,
     resetHourUtcFallback: false,
     colorOrdinal: -1,
+    sideOrdinal,
   };
 }
 
@@ -104,40 +92,69 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
   const attackerNationIds = Array.from({ length: populationPerSide }, (_, index) => 1_000 + index);
   const defenderNationIds = Array.from({ length: populationPerSide }, (_, index) => 200_000 + index);
   const nations = [
-    ...attackerNationIds.map((nationId) => syntheticNation(nationId, 1, `Attacker ${nationId}`)),
-    ...defenderNationIds.map((nationId) => syntheticNation(nationId, 2, `Defender ${nationId}`)),
+    ...attackerNationIds.map((nationId) => syntheticNation(nationId, 1, `Attacker ${nationId}`, 0)),
+    ...defenderNationIds.map((nationId) => syntheticNation(nationId, 2, `Defender ${nationId}`, 1)),
   ];
 
-  const initialWarPairs: number[] = [];
-  const initialWarLanes: number[] = [];
+  const existingWars = [];
   for (let index = 0; index < Math.min(6, populationPerSide); index += 1) {
-    initialWarPairs.push(attackerNationIds[index]!, defenderNationIds[index]!);
-    initialWarLanes.push(TURN_START, packCombatState(12, 12, 100, 100), packFlags(1, 0, 0, 0, 0));
+    existingWars.push({
+      attackerNationId: attackerNationIds[index]!,
+      defenderNationId: defenderNationIds[index]!,
+      warId: 9_000 + index,
+      startTurn: TURN_START,
+      turnsLeft: 60,
+      warTypeOrdinal: 1,
+      statusOrdinal: 0,
+      attackerMaps: 12,
+      defenderMaps: 12,
+      attackerResistance: 100,
+      defenderResistance: 100,
+      groundControlOwnerOrdinal: 0,
+      airSuperiorityOwnerOrdinal: 0,
+      blockadeOwnerOrdinal: 0,
+      attackerFortified: false,
+      defenderFortified: false,
+    });
   }
 
-  let nextWarIndex = initialWarPairs.length / 2;
+  let nextWarIndex = existingWars.length;
   const activeDeclaredWarIndexes: number[] = Array.from({ length: nextWarIndex }, (_, index) => index);
-  const turns = Array.from({ length: horizonTurns }, (_, turnIndex) => {
+  const declaredWarPairs: number[] = [];
+  const declaredWarLanes: number[] = [];
+  const concludedWarLanes: number[] = [];
+  const changedNationIndexes: number[] = [];
+  const changedNationMasks: number[] = [];
+  const changedNationLanes: number[] = [];
+  const turnMetaLanes: number[] = [];
+  const summaryScalarLanes: number[] = [];
+  const summaryWarTypeCounts: number[] = [];
+  const summaryAttackOutcomeCounts: number[] = [];
+  const summaryUnitLossCounts: number[] = [];
+  const summaryInfraLossCents: number[] = [];
+  Array.from({ length: horizonTurns }, (_, turnIndex) => {
     const attackerIndex = turnIndex % populationPerSide;
     const defenderIndex = populationPerSide + ((turnIndex * 3) % populationPerSide);
     const attackerUnits = [...UNIT_TEMPLATE];
     attackerUnits[0] = Math.max(0, attackerUnits[0] - ((turnIndex % 5) * 120));
     attackerUnits[2] = Math.max(0, attackerUnits[2] - (turnIndex % 3));
-    const changedNationIndexes = [attackerIndex, defenderIndex];
-    const changedNationMasks = [0x3, 0x1];
-    const changedNationLanes = [
+    const turnChangedNationEntryStart = changedNationIndexes.length;
+    const turnChangedNationLaneStart = changedNationLanes.length;
+    changedNationIndexes.push(attackerIndex, defenderIndex);
+    changedNationMasks.push(0x3, 0x1);
+    changedNationLanes.push(
       280000 - (turnIndex * 25),
       ...attackerUnits,
       275000 - (turnIndex * 15),
-    ];
+    );
 
-    const declaredWarLanes: number[] = [];
+    const turnDeclaredWarPairStart = declaredWarPairs.length;
+    const turnDeclaredWarLaneStart = declaredWarLanes.length;
     if (turnIndex % 8 === 0) {
       const declarerNationId = attackerNationIds[attackerIndex]!;
       const targetNationId = defenderNationIds[(turnIndex * 7) % populationPerSide]!;
+      declaredWarPairs.push(declarerNationId, targetNationId);
       declaredWarLanes.push(
-        declarerNationId,
-        targetNationId,
         TURN_START + turnIndex + 1,
         packCombatState(12, 12, 100, 100),
         packFlags((turnIndex % 3) + 1, 0, 0, 0, 0),
@@ -146,56 +163,66 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
       nextWarIndex += 1;
     }
 
-    const concludedWarLanes: number[] = [];
+    const turnConcludedWarLaneStart = concludedWarLanes.length;
     if (turnIndex % 12 === 6 && activeDeclaredWarIndexes.length > 0) {
       concludedWarLanes.push(activeDeclaredWarIndexes.shift()!, (turnIndex % 2 === 0) ? 2 : 3);
     }
 
-    const summaryAttackOutcomeCounts = new Array(2 * 11 * 7).fill(0);
-    summaryAttackOutcomeCounts[0] = 1;
-    const summaryUnitLossCounts = new Array(12).fill(0);
-    summaryUnitLossCounts[6] = 75;
+    const turnSummaryScalarStart = summaryScalarLanes.length;
+    summaryScalarLanes.push(turnDeclaredWarPairStart !== declaredWarPairs.length ? 1 : 0, turnConcludedWarLaneStart !== concludedWarLanes.length ? 1 : 0, 0, 0, 0, 0, turnConcludedWarLaneStart !== concludedWarLanes.length ? 1 : 0, 0);
+    const turnSummaryWarTypeStart = summaryWarTypeCounts.length;
+    summaryWarTypeCounts.push(...Array.from({ length: 2 * WAR_TYPE_LABELS.length }, (_, index) => index === 0 && turnDeclaredWarPairStart !== declaredWarPairs.length ? 1 : 0));
+    const turnSummaryAttackOutcomeStart = summaryAttackOutcomeCounts.length;
+    const attackOutcomeCounts = new Array(2 * ATTACK_TYPE_LABELS.length * SUCCESS_TYPE_LABELS.length).fill(0);
+    attackOutcomeCounts[0] = 1;
+    summaryAttackOutcomeCounts.push(...attackOutcomeCounts);
+    const turnSummaryUnitLossStart = summaryUnitLossCounts.length;
+    const unitLossCounts = new Array(SUMMARY_UNIT_LOSS_STRIDE).fill(0);
+    unitLossCounts[6] = 75;
+    summaryUnitLossCounts.push(...unitLossCounts);
+    const turnSummaryInfraStart = summaryInfraLossCents.length;
+    summaryInfraLossCents.push(0, 5000);
+    turnMetaLanes.push(
+      turnChangedNationEntryStart,
+      turnChangedNationLaneStart,
+      0,
+      0,
+      turnDeclaredWarPairStart,
+      turnDeclaredWarLaneStart,
+      turnConcludedWarLaneStart,
+      turnSummaryScalarStart,
+      turnSummaryWarTypeStart,
+      turnSummaryAttackOutcomeStart,
+      turnSummaryUnitLossStart,
+      turnSummaryInfraStart,
+    );
+  });
 
-    return {
-      turn: TURN_START + turnIndex + 1,
+  return createCompactResponse({
+    currentTurn: TURN_START,
+    horizonTurns,
+    rows: nations,
+    existingWars,
+    objective: null,
+    trace: {
+      startTurn: TURN_START,
+      turnMetaLanes,
       changedNationIndexes,
       changedNationMasks,
       changedNationLanes,
       changedWarIndexes: [],
       changedWarMasks: [],
       changedWarLanes: [],
+      declaredWarPairs,
       declaredWarLanes,
       concludedWarLanes,
-      summaryScalarLanes: [declaredWarLanes.length > 0 ? 1 : 0, concludedWarLanes.length > 0 ? 1 : 0, 0, 0, 0, 0, concludedWarLanes.length > 0 ? 1 : 0, 0],
-      summaryWarTypeCounts: [declaredWarLanes.length > 0 ? 1 : 0, 0, 0, 0, 0, 0],
+      summaryScalarLanes,
+      summaryWarTypeCounts,
       summaryAttackOutcomeCounts,
       summaryUnitLossCounts,
-      summaryInfraLossCents: [0, 5000],
-    };
-  });
-
-  return {
-    currentTurn: TURN_START,
-    horizonTurns,
-    attackerNationIds,
-    defenderNationIds,
-    nations,
-    existingWars: [],
-    pairLockouts: [],
-    outsiderNations: [],
-    legalEdges: [],
-    assignments: [],
-    warnings: [],
-    diagnostics: [],
-    objective: null,
-    rules: SYNTHETIC_RULES,
-    trace: {
-      startTurn: TURN_START,
-      initialWarPairs,
-      initialWarLanes,
-      turns,
+      summaryInfraLossCents,
     },
-  };
+  });
 }
 
 const scenarios = [
@@ -209,7 +236,7 @@ describe("blitz replay timeline", () => {
   scenarios.forEach(({ populationPerSide, horizonTurns }) => {
     const response = createSyntheticReplayResponse(populationPerSide, horizonTurns);
     const responseJson = JSON.stringify(response);
-    const finalFrameIndex = response.trace ? response.trace.turns.length : 0;
+    const finalFrameIndex = response.trace ? response.horizonTurns : 0;
     const midFrameIndex = Math.max(0, Math.floor(finalFrameIndex / 2));
     const quarterFrameIndex = Math.max(0, Math.floor(finalFrameIndex / 4));
     const label = `${populationPerSide}x${populationPerSide}-${horizonTurns}`;
@@ -227,6 +254,17 @@ describe("blitz replay timeline", () => {
       timeline.getFrame(quarterFrameIndex);
       timeline.getFrame(midFrameIndex);
       timeline.getFrame(finalFrameIndex);
+    });
+
+    bench(`selector render prep ${label}`, () => {
+      const timeline = buildReplayTimeline(response);
+      const frame = timeline.getFrame(midFrameIndex);
+      JSON.stringify({
+        responseBytes: responseJson.length,
+        frames: timeline.frameCount,
+        visibleWars: frame?.wars.length ?? 0,
+        summaryScalars: response.trace?.summaryScalarLanes.length ?? 0,
+      });
     });
   });
 });

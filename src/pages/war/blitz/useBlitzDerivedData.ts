@@ -11,6 +11,11 @@ import type {
   BlitzWarReplayState,
 } from "./blitzApi";
 import {
+  assignments as decodeAssignments,
+  existingWars as decodeExistingWars,
+  pairLockouts as decodePairLockouts,
+} from "./blitzApi";
+import {
   buildOpponentLookupFromFacts,
   buildWarFactLookup,
   computeLocalLegalEdges,
@@ -125,16 +130,16 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
   } = input;
 
   const assignments = useMemo(
-    () => (activeResponse?.assignments ?? []).filter((assignment) => !removedAssignmentKeys.has(`${assignment.declarerNationId}:${assignment.targetNationId}`)),
-    [activeResponse?.assignments, removedAssignmentKeys],
+    () => decodeAssignments(activeResponse).filter((assignment) => !removedAssignmentKeys.has(`${assignment.declarerNationId}:${assignment.targetNationId}`)),
+    [activeResponse, removedAssignmentKeys],
   );
   const existingWars = useMemo(
-    () => (activeResponse?.existingWars ?? []).filter((war) => !removedExistingWarIds.has(war.warId)),
-    [activeResponse?.existingWars, removedExistingWarIds],
+    () => decodeExistingWars(activeResponse).filter((war) => !removedExistingWarIds.has(war.warId)),
+    [activeResponse, removedExistingWarIds],
   );
   const pairLockouts = useMemo(
-    () => (activeResponse?.pairLockouts ?? []).filter((lockout) => !removedExistingWarIds.has(lockout.warId)),
-    [activeResponse?.pairLockouts, removedExistingWarIds],
+    () => decodePairLockouts(activeResponse),
+    [activeResponse],
   );
 
   const warFacts = useMemo(

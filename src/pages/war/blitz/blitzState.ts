@@ -17,9 +17,14 @@ import {
 import {
   ATTACK_TYPE_LABELS,
   WAR_TYPE_LABELS,
+  assignments as decodeAssignments,
+  type BlitzMilitaryRules,
   type BlitzAssignedWar,
   type BlitzDraftEdit,
   DEFAULT_TURN_1_DECLARE_POLICY_ORDINAL,
+  existingWars as decodeExistingWars,
+  plannerNationById,
+  plannerNationRows,
   type BlitzReplayConcludedWar,
   type BlitzReplayDeclaredWar,
   type BlitzNationReplayState,
@@ -145,6 +150,7 @@ export type BlitzTraceSummary = {
 };
 
 export type BlitzPlannerState = BlitzPlannerFieldState & {
+  rules: BlitzMilitaryRules | null;
   manualWars: BlitzManualWarDraft[];
   nationEditsById: Record<number, BlitzNationEditDraft>;
   previewResponse: BlitzPlanResponse | null;
@@ -156,6 +162,7 @@ export type BlitzPlannerAction =
   | { type: "set-text-field"; field: "attackers" | "defenders" | "horizonTurns"; value: string }
   | { type: "set-ordinal-field"; field: "sideModeOrdinal" | "rebuyModeOrdinal" | "objectiveOrdinal" | "turn1DeclarePolicyOrdinal"; value: number }
   | { type: "set-boolean-field"; field: "includeExistingWars" | "assume5553Buildings" | "captureTrace"; value: boolean }
+  | { type: "set-rules"; rules: BlitzMilitaryRules }
   | { type: "clear-built-state" }
   | { type: "apply-response"; mode: BlitzResultMode; response: BlitzPlanResponse }
   | { type: "set-active-result-mode"; value: BlitzResultMode }
@@ -261,6 +268,7 @@ export function createInitialBlitzPlannerState(): BlitzPlannerState {
     includeExistingWars: true,
     assume5553Buildings: true,
     captureTrace: false,
+    rules: null,
     manualWars: [],
     nationEditsById: {},
     previewResponse: null,
@@ -333,6 +341,20 @@ export function writeBlitzPlannerSearchParamState(
   );
 }
 
+function decodedPlannerRows(response: BlitzPlanResponse | null | undefined): BlitzNationRow[] {
+  return plannerNationRows(response);
+}
+
+function plannerNationMap(response: BlitzPlanResponse | null | undefined): Map<number, BlitzNationRow> {
+  return new Map(decodedPlannerRows(response).map((nation) => [nation.nationId, nation]));
+}
+
+function plannerNationIdsForSide(response: BlitzPlanResponse | null | undefined, sideOrdinal: number): number[] {
+  return decodedPlannerRows(response)
+    .filter((nation) => nation.sideOrdinal === sideOrdinal)
+    .map((nation) => nation.nationId);
+}
+
 function replaceNationBitFieldBulk(
   state: BlitzPlannerState,
   nationIds: readonly number[],
@@ -344,12 +366,12 @@ function replaceNationBitFieldBulk(
   }
 
   const activeResponse = getActiveBlitzResponse(state);
-  const rules = activeResponse?.rules;
+  const rules = state.rules;
   if (!rules) {
     return state;
   }
 
-  const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
+  const baseNationById = plannerNationMap(activeResponse);
   const nextEdits = { ...state.nationEditsById };
   nationIds.forEach((nationId) => {
     const currentEdit = nextEdits[nationId] ?? createEmptyNationEdit(nationId);
@@ -394,6 +416,11 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       return {
         ...state,
         [action.field]: action.value,
+      };
+    case "set-rules":
+      return {
+        ...state,
+        rules: action.rules,
       };
     case "clear-built-state":
       return {
@@ -524,8 +551,7 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       return replaceNationBitFieldBulk(state, action.nationIds, action.field, action.value);
     }
     case "replace-nation-typed-bit-field-bulk": {
-      const activeResponse = getActiveBlitzResponse(state);
-      const rules = activeResponse?.rules;
+      const rules = state.rules;
       if (!rules) {
         return state;
       }
@@ -585,12 +611,12 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
 
       const selectedIds = new Set(action.nationIds);
       const activeResponse = getActiveBlitzResponse(state);
-      const rules = activeResponse?.rules;
+      const rules = state.rules;
       if (!rules) {
         return state;
       }
       const nextEdits = { ...state.nationEditsById };
-      activeResponse?.nations.forEach((nation) => {
+      decodedPlannerRows(activeResponse).forEach((nation) => {
         if (!selectedIds.has(nation.nationId)) {
           return;
         }
@@ -622,8 +648,8 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       }
 
       const activeResponse = getActiveBlitzResponse(state);
-      const rules = activeResponse?.rules;
-      const baseNationById = new Map<number, BlitzNationRow>((activeResponse?.nations ?? []).map((nation) => [nation.nationId, nation]));
+      const rules = state.rules;
+      const baseNationById = plannerNationMap(activeResponse);
       const avgInfra = action.overrides.avgInfra?.trim() ? Number(action.overrides.avgInfra) : NaN;
       const avgInfraCents = Number.isFinite(avgInfra) && avgInfra >= 0 ? String(Math.round(avgInfra * 100)) : undefined;
       const nextEdits = { ...state.nationEditsById };
@@ -702,12 +728,12 @@ export function blitzPlannerReducer(state: BlitzPlannerState, action: BlitzPlann
       }
 
       const activeResponse = getActiveBlitzResponse(state);
-      const rules = activeResponse?.rules;
+      const rules = state.rules;
       if (!rules) {
         return state;
       }
       const nextEdits = { ...state.nationEditsById };
-      activeResponse?.nations.forEach((nation) => {
+      decodedPlannerRows(activeResponse).forEach((nation) => {
         if (!selectedIds.has(nation.nationId)) {
           return;
         }
@@ -849,12 +875,14 @@ function toPlannedWar(draft: BlitzManualWarDraft): BlitzPlannedWar | null {
 
 export function buildBlitzPlanRequest(state: BlitzPlannerState, mode: BlitzResultMode): BlitzPlanRequest {
   const referenceResponse = state.previewResponse ?? state.runResponse;
-  const nationById = new Map<number, BlitzNationRow>((referenceResponse?.nations ?? []).map((row) => [row.nationId, row]));
-  const attackerSelector = referenceResponse?.attackerNationIds.length
-    ? referenceResponse.attackerNationIds.join(",")
+  const nationById = plannerNationMap(referenceResponse);
+  const attackerNationIds = plannerNationIdsForSide(referenceResponse, 0);
+  const defenderNationIds = plannerNationIdsForSide(referenceResponse, 1);
+  const attackerSelector = attackerNationIds.length
+    ? attackerNationIds.join(",")
     : (state.attackers.trim() || "*");
-  const defenderSelector = referenceResponse?.defenderNationIds.length
-    ? referenceResponse.defenderNationIds.join(",")
+  const defenderSelector = defenderNationIds.length
+    ? defenderNationIds.join(",")
     : (state.defenders.trim() || "*");
   const edits = Object.values(state.nationEditsById)
     .map((edit) => toDraftEdit(edit, nationById.get(edit.nationId)))
@@ -942,18 +970,19 @@ function renderAssignmentCell(assignment: BlitzAssignedWar, nationById: Map<numb
   return `${base}${warTypeSuffix}${initialAttackSuffix}`;
 }
 
-export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, options: BlitzSheetTsvOptions = {}): string {
-  if (!response || response.assignments.length === 0) {
+export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, rules: BlitzMilitaryRules | null, options: BlitzSheetTsvOptions = {}): string {
+  const responseAssignments = decodeAssignments(response);
+  if (!response || responseAssignments.length === 0) {
     return BLITZ_SHEET_HEADER.join("\t");
   }
 
-  const nationById = new Map(response.nations.map((row) => [row.nationId, row]));
+  const nationById = plannerNationMap(response);
   const assignmentsByDefender = new Map<number, BlitzAssignedWar[]>();
   const includedAttackerAllianceIds = options.attackerAllianceIds
     ? new Set(options.attackerAllianceIds)
     : null;
 
-  response.assignments.forEach((assignment) => {
+  responseAssignments.forEach((assignment) => {
     if (includedAttackerAllianceIds && !includedAttackerAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)) {
       return;
     }
@@ -986,7 +1015,7 @@ export function buildBlitzSheetTsv(response: BlitzPlanResponse | null, options: 
       String(defender.cities),
       formatDecimal(defender.avgInfraCents / 100),
       ...compactTableUnitCounts(defender),
-      formatDecimal(response.rules ? computeBlitzNationScore(defender.cities, defender.projectBits, defender.researchBits, defender.avgInfraCents, defender.unitsByMilitaryUnitOrdinal, response.rules) : 0),
+      formatDecimal(rules ? computeBlitzNationScore(defender.cities, defender.projectBits, defender.researchBits, defender.avgInfraCents, defender.unitsByMilitaryUnitOrdinal, rules) : 0),
       String(defender.beigeTurns),
       formatInactiveMinutes(defender.inactiveMinutes),
       formatActivityBp(defender.loginDayChangeBp),
@@ -1034,10 +1063,29 @@ const WAR_MASK_FLAGS = 0x2;
 const INITIAL_WAR_LANE_STRIDE = 3;
 const DECLARED_WAR_LANE_STRIDE = 5;
 const CONCLUDED_WAR_LANE_STRIDE = 2;
+const TURN_META_LANE_STRIDE = 12;
 const PURCHASABLE_SUMMARY_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP", "MISSILE", "NUKE"] as const;
 const PURCHASABLE_SUMMARY_UNIT_ORDINALS = PURCHASABLE_SUMMARY_UNIT_NAMES
   .map((name) => blitzUnitByName(name)?.ordinal)
   .filter((ordinal): ordinal is number => ordinal != null);
+
+type ReplayTurnSlice = {
+  turn: number;
+  changedNationIndexes: number[];
+  changedNationMasks: number[];
+  changedNationLanes: number[];
+  changedWarIndexes: number[];
+  changedWarMasks: number[];
+  changedWarLanes: number[];
+  declaredWarPairs: number[];
+  declaredWarLanes: number[];
+  concludedWarLanes: number[];
+  summaryScalarLanes: number[];
+  summaryWarTypeCounts: number[];
+  summaryAttackOutcomeCounts: number[];
+  summaryUnitLossCounts: number[];
+  summaryInfraLossCents: number[];
+};
 
 type ReplayMutableNation = {
   nationId: number;
@@ -1183,8 +1231,61 @@ function createMutableWar(
   return war;
 }
 
+function traceTurnCount(trace: BlitzReplayTrace): number {
+  return Math.floor(trace.turnMetaLanes.length / TURN_META_LANE_STRIDE);
+}
+
+function replayTurnSlice(trace: BlitzReplayTrace, turnIndex: number): ReplayTurnSlice {
+  const metaOffset = turnIndex * TURN_META_LANE_STRIDE;
+  const nextMetaOffset = metaOffset + TURN_META_LANE_STRIDE;
+  const hasNext = turnIndex + 1 < traceTurnCount(trace);
+  const changedNationEntryStart = trace.turnMetaLanes[metaOffset] ?? 0;
+  const changedNationLaneStart = trace.turnMetaLanes[metaOffset + 1] ?? 0;
+  const changedWarEntryStart = trace.turnMetaLanes[metaOffset + 2] ?? 0;
+  const changedWarLaneStart = trace.turnMetaLanes[metaOffset + 3] ?? 0;
+  const declaredWarPairStart = trace.turnMetaLanes[metaOffset + 4] ?? 0;
+  const declaredWarLaneStart = trace.turnMetaLanes[metaOffset + 5] ?? 0;
+  const concludedWarLaneStart = trace.turnMetaLanes[metaOffset + 6] ?? 0;
+  const summaryScalarLaneStart = trace.turnMetaLanes[metaOffset + 7] ?? 0;
+  const summaryWarTypeLaneStart = trace.turnMetaLanes[metaOffset + 8] ?? 0;
+  const summaryAttackOutcomeLaneStart = trace.turnMetaLanes[metaOffset + 9] ?? 0;
+  const summaryUnitLossLaneStart = trace.turnMetaLanes[metaOffset + 10] ?? 0;
+  const summaryInfraLossLaneStart = trace.turnMetaLanes[metaOffset + 11] ?? 0;
+
+  const changedNationEntryEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset] ?? trace.changedNationIndexes.length) : trace.changedNationIndexes.length;
+  const changedNationLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 1] ?? trace.changedNationLanes.length) : trace.changedNationLanes.length;
+  const changedWarEntryEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 2] ?? trace.changedWarIndexes.length) : trace.changedWarIndexes.length;
+  const changedWarLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 3] ?? trace.changedWarLanes.length) : trace.changedWarLanes.length;
+  const declaredWarPairEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 4] ?? trace.declaredWarPairs.length) : trace.declaredWarPairs.length;
+  const declaredWarLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 5] ?? trace.declaredWarLanes.length) : trace.declaredWarLanes.length;
+  const concludedWarLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 6] ?? trace.concludedWarLanes.length) : trace.concludedWarLanes.length;
+  const summaryScalarLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 7] ?? trace.summaryScalarLanes.length) : trace.summaryScalarLanes.length;
+  const summaryWarTypeLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 8] ?? trace.summaryWarTypeCounts.length) : trace.summaryWarTypeCounts.length;
+  const summaryAttackOutcomeLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 9] ?? trace.summaryAttackOutcomeCounts.length) : trace.summaryAttackOutcomeCounts.length;
+  const summaryUnitLossLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 10] ?? trace.summaryUnitLossCounts.length) : trace.summaryUnitLossCounts.length;
+  const summaryInfraLossLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 11] ?? trace.summaryInfraLossCents.length) : trace.summaryInfraLossCents.length;
+
+  return {
+    turn: trace.startTurn + turnIndex + 1,
+    changedNationIndexes: trace.changedNationIndexes.slice(changedNationEntryStart, changedNationEntryEnd),
+    changedNationMasks: trace.changedNationMasks.slice(changedNationEntryStart, changedNationEntryEnd),
+    changedNationLanes: trace.changedNationLanes.slice(changedNationLaneStart, changedNationLaneEnd),
+    changedWarIndexes: trace.changedWarIndexes.slice(changedWarEntryStart, changedWarEntryEnd),
+    changedWarMasks: trace.changedWarMasks.slice(changedWarEntryStart, changedWarEntryEnd),
+    changedWarLanes: trace.changedWarLanes.slice(changedWarLaneStart, changedWarLaneEnd),
+    declaredWarPairs: trace.declaredWarPairs.slice(declaredWarPairStart, declaredWarPairEnd),
+    declaredWarLanes: trace.declaredWarLanes.slice(declaredWarLaneStart, declaredWarLaneEnd),
+    concludedWarLanes: trace.concludedWarLanes.slice(concludedWarLaneStart, concludedWarLaneEnd),
+    summaryScalarLanes: trace.summaryScalarLanes.slice(summaryScalarLaneStart, summaryScalarLaneEnd),
+    summaryWarTypeCounts: trace.summaryWarTypeCounts.slice(summaryWarTypeLaneStart, summaryWarTypeLaneEnd),
+    summaryAttackOutcomeCounts: trace.summaryAttackOutcomeCounts.slice(summaryAttackOutcomeLaneStart, summaryAttackOutcomeLaneEnd),
+    summaryUnitLossCounts: trace.summaryUnitLossCounts.slice(summaryUnitLossLaneStart, summaryUnitLossLaneEnd),
+    summaryInfraLossCents: trace.summaryInfraLossCents.slice(summaryInfraLossLaneStart, summaryInfraLossLaneEnd),
+  };
+}
+
 function createInitialReplayState(response: BlitzPlanResponse, trace: BlitzReplayTrace): ReplayReductionState {
-  const nations = response.nations.map((nation) => ({
+  const nations = plannerNationRows(response).map((nation) => ({
     nationId: nation.nationId,
     avgInfraCents: nation.avgInfraCents,
     unitsByMilitaryUnitOrdinal: [...nation.unitsByMilitaryUnitOrdinal],
@@ -1193,22 +1294,31 @@ function createInitialReplayState(response: BlitzPlanResponse, trace: BlitzRepla
   const wars: ReplayMutableWar[] = [];
   let activeWarCount = 0;
 
-  for (let warIndex = 0; warIndex < Math.floor(trace.initialWarPairs.length / 2); warIndex += 1) {
-    const pairOffset = warIndex * 2;
-    const laneOffset = warIndex * INITIAL_WAR_LANE_STRIDE;
+  decodeExistingWars(response).forEach((existingWar, warIndex) => {
+    const packedCombatState = (existingWar.attackerMaps & 0xF)
+      | ((existingWar.defenderMaps & 0xF) << 4)
+      | ((existingWar.attackerResistance & 0x7F) << 8)
+      | ((existingWar.defenderResistance & 0x7F) << 15);
+    const packedFlags = (existingWar.warTypeOrdinal & 0x3F)
+      | ((existingWar.statusOrdinal & 0x1F) << 6)
+      | ((existingWar.groundControlOwnerOrdinal & 0x3) << 11)
+      | ((existingWar.airSuperiorityOwnerOrdinal & 0x3) << 13)
+      | ((existingWar.blockadeOwnerOrdinal & 0x3) << 15)
+      | (existingWar.attackerFortified ? (1 << 17) : 0)
+      | (existingWar.defenderFortified ? (1 << 18) : 0);
     const war = createMutableWar(
       warIndex,
-      trace.initialWarPairs[pairOffset] ?? 0,
-      trace.initialWarPairs[pairOffset + 1] ?? 0,
-      trace.initialWarLanes[laneOffset] ?? trace.startTurn,
-      trace.initialWarLanes[laneOffset + 1] ?? 0,
-      trace.initialWarLanes[laneOffset + 2] ?? 0,
+      existingWar.attackerNationId,
+      existingWar.defenderNationId,
+      existingWar.startTurn,
+      packedCombatState,
+      packedFlags,
     );
     wars.push(war);
     if (war.active) {
       activeWarCount += 1;
     }
-  }
+  });
 
   return {
     nations,
@@ -1254,7 +1364,7 @@ function resetBeigeToCurrentTurn(
   nation.beigeUntilTurn = currentTurn;
 }
 
-function applySummaryDelta(summary: BlitzTraceSummary, turn: BlitzReplayTrace["turns"][number]): void {
+function applySummaryDelta(summary: BlitzTraceSummary, turn: ReplayTurnSlice): void {
   summary.attackers.warsDeclared += turn.summaryScalarLanes[0] ?? 0;
   summary.attackers.warsWon += turn.summaryScalarLanes[1] ?? 0;
   summary.attackers.warsLost += turn.summaryScalarLanes[2] ?? 0;
@@ -1343,7 +1453,7 @@ function materializeReplayFrame(
 
 function applyReplayTurn(
   state: ReplayReductionState,
-  turn: BlitzReplayTrace["turns"][number],
+  turn: ReplayTurnSlice,
   nationIndexById: ReadonlyMap<number, number>,
 ): { declaredWars: BlitzReplayDeclaredWar[]; concludedWars: BlitzReplayConcludedWar[] } {
   let nationLaneOffset = 0;
@@ -1387,18 +1497,18 @@ function applyReplayTurn(
   });
 
   const declaredWars: BlitzReplayDeclaredWar[] = [];
-  for (let laneOffset = 0; laneOffset < turn.declaredWarLanes.length; laneOffset += DECLARED_WAR_LANE_STRIDE) {
+  for (let laneOffset = 0, pairOffset = 0; laneOffset < turn.declaredWarLanes.length; laneOffset += 3, pairOffset += 2) {
     const warIndex = state.wars.length;
-    const declarerNationId = turn.declaredWarLanes[laneOffset] ?? 0;
-    const targetNationId = turn.declaredWarLanes[laneOffset + 1] ?? 0;
-    const startTurn = turn.declaredWarLanes[laneOffset + 2] ?? turn.turn;
+    const declarerNationId = turn.declaredWarPairs[pairOffset] ?? 0;
+    const targetNationId = turn.declaredWarPairs[pairOffset + 1] ?? 0;
+    const startTurn = turn.declaredWarLanes[laneOffset] ?? turn.turn;
     const war = createMutableWar(
       warIndex,
       declarerNationId,
       targetNationId,
       startTurn,
-      turn.declaredWarLanes[laneOffset + 3] ?? 0,
-      turn.declaredWarLanes[laneOffset + 4] ?? 0,
+      turn.declaredWarLanes[laneOffset + 1] ?? 0,
+      turn.declaredWarLanes[laneOffset + 2] ?? 0,
     );
     state.wars.push(war);
     state.activeWarCount += 1;
@@ -1451,19 +1561,20 @@ export function buildReplayTimeline(response: BlitzPlanResponse | null | undefin
     return EMPTY_REPLAY_TIMELINE;
   }
 
-  const nationIndexById = new Map<number, number>(response.nations.map((nation, nationIndex) => [nation.nationId, nationIndex]));
-  const frameCount = trace.turns.length + 1;
+  const nationIndexById = new Map<number, number>(plannerNationRows(response).map((nation, nationIndex) => [nation.nationId, nationIndex]));
+  const frameCount = traceTurnCount(trace) + 1;
   const checkpoints = new Map<number, ReplayReductionState>();
-  let rollingState = createInitialReplayState(response, trace);
+  const rollingState = createInitialReplayState(response, trace);
   checkpoints.set(0, cloneReplayReductionState(rollingState));
 
-  trace.turns.forEach((turn, turnIndex) => {
+  for (let turnIndex = 0; turnIndex < traceTurnCount(trace); turnIndex += 1) {
+    const turn = replayTurnSlice(trace, turnIndex);
     applyReplayTurn(rollingState, turn, nationIndexById);
     const frameIndex = turnIndex + 1;
     if (frameIndex % REPLAY_CHECKPOINT_INTERVAL === 0) {
       checkpoints.set(frameIndex, cloneReplayReductionState(rollingState));
     }
-  });
+  }
 
   return {
     frameCount,
@@ -1483,7 +1594,7 @@ export function buildReplayTimeline(response: BlitzPlanResponse | null | undefin
       let deltaDeclaredWars: BlitzReplayDeclaredWar[] = [];
       let deltaConcludedWars: BlitzReplayConcludedWar[] = [];
       for (let sourceFrameIndex = checkpointFrameIndex; sourceFrameIndex < clampedFrameIndex; sourceFrameIndex += 1) {
-        const applied = applyReplayTurn(state, trace.turns[sourceFrameIndex]!, nationIndexById);
+        const applied = applyReplayTurn(state, replayTurnSlice(trace, sourceFrameIndex), nationIndexById);
         if (sourceFrameIndex + 1 === clampedFrameIndex) {
           deltaDeclaredWars = applied.declaredWars;
           deltaConcludedWars = applied.concludedWars;
@@ -1492,7 +1603,7 @@ export function buildReplayTimeline(response: BlitzPlanResponse | null | undefin
 
       const absoluteTurn = clampedFrameIndex === 0
         ? trace.startTurn
-        : (trace.turns[clampedFrameIndex - 1]?.turn ?? trace.startTurn);
+        : replayTurnSlice(trace, clampedFrameIndex - 1).turn;
       return materializeReplayFrame(trace, state, clampedFrameIndex, absoluteTurn, deltaDeclaredWars, deltaConcludedWars);
     },
   };

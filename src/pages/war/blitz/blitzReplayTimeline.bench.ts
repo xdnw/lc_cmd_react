@@ -132,6 +132,7 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
   const summaryAttackOutcomeCounts: number[] = [];
   const summaryUnitLossCounts: number[] = [];
   const summaryInfraLossCents: number[] = [];
+  const summaryStrategicUnitLossCents: number[] = [];
   Array.from({ length: horizonTurns }, (_, turnIndex) => {
     const attackerIndex = turnIndex % populationPerSide;
     const defenderIndex = populationPerSide + ((turnIndex * 3) % populationPerSide);
@@ -182,6 +183,8 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
     summaryUnitLossCounts.push(...unitLossCounts);
     const turnSummaryInfraStart = summaryInfraLossCents.length;
     summaryInfraLossCents.push(0, 5000);
+    const turnSummaryStrategicUnitLossStart = summaryStrategicUnitLossCents.length;
+    summaryStrategicUnitLossCents.push(0, 7500);
     turnMetaLanes.push(
       turnChangedNationEntryStart,
       turnChangedNationLaneStart,
@@ -195,6 +198,7 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
       turnSummaryAttackOutcomeStart,
       turnSummaryUnitLossStart,
       turnSummaryInfraStart,
+      turnSummaryStrategicUnitLossStart,
     );
   });
 
@@ -221,6 +225,7 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
       summaryAttackOutcomeCounts,
       summaryUnitLossCounts,
       summaryInfraLossCents,
+      summaryStrategicUnitLossCents,
     },
   });
 }

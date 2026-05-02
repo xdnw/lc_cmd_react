@@ -491,6 +491,7 @@ export interface BlitzReplayTrace {
     summaryAttackOutcomeCounts: number[];
     summaryUnitLossCounts: number[];
     summaryInfraLossCents: number[];
+    summaryStrategicUnitLossCents: number[];
 }
 
 export interface WebTransferResult {

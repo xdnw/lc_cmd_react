@@ -886,6 +886,8 @@ describe("buildReplayTimeline", () => {
     const secondSummaryUnitLossStart = summaryUnitLossStride;
     const firstSummaryInfraStart = 0;
     const secondSummaryInfraStart = 2;
+    const firstSummaryStrategicUnitLossStart = 0;
+    const secondSummaryStrategicUnitLossStart = 2;
     setTrace(response, {
       startTurn: 120,
       turnMetaLanes: [
@@ -895,12 +897,14 @@ describe("buildReplayTimeline", () => {
         firstSummaryAttackOutcomeStart,
         firstSummaryUnitLossStart,
         firstSummaryInfraStart,
+        firstSummaryStrategicUnitLossStart,
         1, 10, 0, 0, 2, 3, 0,
         secondSummaryScalarStart,
         secondSummaryWarTypeStart,
         secondSummaryAttackOutcomeStart,
         secondSummaryUnitLossStart,
         secondSummaryInfraStart,
+        secondSummaryStrategicUnitLossStart,
       ],
       changedNationIndexes: [0],
       changedNationMasks: [0x3],
@@ -919,6 +923,7 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [...new Array(summaryAttackOutcomeStride).fill(0), ...attackOutcomeCounts],
       summaryUnitLossCounts: [...new Array(summaryUnitLossStride).fill(0), ...unitLossCounts],
       summaryInfraLossCents: [0, 0, 0, 8000],
+      summaryStrategicUnitLossCents: [0, 0, 0, 12000],
     });
 
     const timeline = buildReplayTimeline(response);
@@ -967,7 +972,7 @@ describe("buildReplayTimeline", () => {
     const response = createResponse();
     setTrace(response, {
       startTurn: 120,
-      turnMetaLanes: Array.from({ length: 65 }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2]).flat(),
+      turnMetaLanes: Array.from({ length: 65 }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2, index * 2]).flat(),
       changedNationIndexes: Array.from({ length: 65 }, () => 0),
       changedNationMasks: Array.from({ length: 65 }, () => 0x1),
       changedNationLanes: Array.from({ length: 65 }, (_, index) => 100000 + index + 1),
@@ -982,6 +987,7 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
       summaryInfraLossCents: Array.from({ length: 65 * 2 }, () => 0),
+      summaryStrategicUnitLossCents: Array.from({ length: 65 * 2 }, () => 0),
     });
 
     const timeline = buildReplayTimeline(response);
@@ -996,7 +1002,7 @@ describe("buildReplayTimeline", () => {
     const response = createResponse();
     setTrace(response, {
       startTurn: 120,
-      turnMetaLanes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      turnMetaLanes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       changedNationIndexes: [0],
       changedNationMasks: [0x1],
       changedNationLanes: [299000],
@@ -1011,6 +1017,7 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
       summaryInfraLossCents: [0, 0],
+      summaryStrategicUnitLossCents: [0, 0],
     });
 
     const frame = buildReplayTimeline(response).getFrame(1)!;

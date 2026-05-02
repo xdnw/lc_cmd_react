@@ -1063,7 +1063,7 @@ const WAR_MASK_FLAGS = 0x2;
 const INITIAL_WAR_LANE_STRIDE = 3;
 const DECLARED_WAR_LANE_STRIDE = 5;
 const CONCLUDED_WAR_LANE_STRIDE = 2;
-const TURN_META_LANE_STRIDE = 12;
+const TURN_META_LANE_STRIDE = 13;
 const PURCHASABLE_SUMMARY_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP", "MISSILE", "NUKE"] as const;
 const PURCHASABLE_SUMMARY_UNIT_ORDINALS = PURCHASABLE_SUMMARY_UNIT_NAMES
   .map((name) => blitzUnitByName(name)?.ordinal)
@@ -1085,6 +1085,7 @@ type ReplayTurnSlice = {
   summaryAttackOutcomeCounts: number[];
   summaryUnitLossCounts: number[];
   summaryInfraLossCents: number[];
+  summaryStrategicUnitLossCents: number[];
 };
 
 type ReplayMutableNation = {
@@ -1251,6 +1252,7 @@ function replayTurnSlice(trace: BlitzReplayTrace, turnIndex: number): ReplayTurn
   const summaryAttackOutcomeLaneStart = trace.turnMetaLanes[metaOffset + 9] ?? 0;
   const summaryUnitLossLaneStart = trace.turnMetaLanes[metaOffset + 10] ?? 0;
   const summaryInfraLossLaneStart = trace.turnMetaLanes[metaOffset + 11] ?? 0;
+  const summaryStrategicUnitLossLaneStart = trace.turnMetaLanes[metaOffset + 12] ?? 0;
 
   const changedNationEntryEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset] ?? trace.changedNationIndexes.length) : trace.changedNationIndexes.length;
   const changedNationLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 1] ?? trace.changedNationLanes.length) : trace.changedNationLanes.length;
@@ -1264,6 +1266,7 @@ function replayTurnSlice(trace: BlitzReplayTrace, turnIndex: number): ReplayTurn
   const summaryAttackOutcomeLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 9] ?? trace.summaryAttackOutcomeCounts.length) : trace.summaryAttackOutcomeCounts.length;
   const summaryUnitLossLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 10] ?? trace.summaryUnitLossCounts.length) : trace.summaryUnitLossCounts.length;
   const summaryInfraLossLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 11] ?? trace.summaryInfraLossCents.length) : trace.summaryInfraLossCents.length;
+  const summaryStrategicUnitLossLaneEnd = hasNext ? (trace.turnMetaLanes[nextMetaOffset + 12] ?? trace.summaryStrategicUnitLossCents.length) : trace.summaryStrategicUnitLossCents.length;
 
   return {
     turn: trace.startTurn + turnIndex + 1,
@@ -1281,6 +1284,7 @@ function replayTurnSlice(trace: BlitzReplayTrace, turnIndex: number): ReplayTurn
     summaryAttackOutcomeCounts: trace.summaryAttackOutcomeCounts.slice(summaryAttackOutcomeLaneStart, summaryAttackOutcomeLaneEnd),
     summaryUnitLossCounts: trace.summaryUnitLossCounts.slice(summaryUnitLossLaneStart, summaryUnitLossLaneEnd),
     summaryInfraLossCents: trace.summaryInfraLossCents.slice(summaryInfraLossLaneStart, summaryInfraLossLaneEnd),
+    summaryStrategicUnitLossCents: trace.summaryStrategicUnitLossCents.slice(summaryStrategicUnitLossLaneStart, summaryStrategicUnitLossLaneEnd),
   };
 }
 

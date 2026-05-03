@@ -464,7 +464,7 @@ function traceSideLine(label: string, summary: BlitzTraceSideSummary, rules?: Bl
   const typeLine = topOrdinalCounts(summary.warDeclarationsByTypeOrdinal, WAR_TYPE_LABELS, "Type");
   const attackLine = attackBreakdownLine(summary.attackOutcomesByTypeAndSuccess);
   const unitLine = unitLossLine(summary.unitLossesByMilitaryUnitOrdinal, rules?.unitBaseCostByOrdinal);
-  const infraLine = `$${formatSi(summary.infraLost)} infra`;
+  const infraLine = `${formatSi(summary.infraLost)} infra`;
   return `${label}: ${warLine} · types ${typeLine} · attacks ${attackLine} · losses ${unitLine}, ${infraLine}`;
 }
 

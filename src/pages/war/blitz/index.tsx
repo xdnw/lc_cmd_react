@@ -800,6 +800,7 @@ export default function BlitzPlannerPage() {
           declaredWarCount={traceFrame?.declaredWarCount ?? 0}
           concludedWarCount={traceFrame?.concludedWarCount ?? 0}
           summary={traceFrame?.summary}
+          rules={rules}
           onChange={handleTraceFrameIndexChange}
         />
 

@@ -10,9 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CM, getTypeBreakdown } from "@/utils/Command";
 
-import { ATTACK_TYPE_LABELS, BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS, WAR_TYPE_LABELS, formatDecimal, labelFromOrdinal } from "./blitzApi";
-import { BLITZ_EXACT_OVERRIDE_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
+import { ATTACK_TYPE_LABELS, BLITZ_OBJECTIVE_LABELS, BLITZ_REBUY_MODE_LABELS, BLITZ_SIDE_MODE_LABELS, WAR_TYPE_LABELS, labelFromOrdinal, SUCCESS_TYPE_LABELS, type BlitzMilitaryRules } from "./blitzApi";
+import { BLITZ_EXACT_OVERRIDE_UNITS, BLITZ_DISPLAY_UNITS, type BlitzMilitaryUnitMeta } from "./blitzMilitaryUnits";
 import type { BlitzForceActiveValue, BlitzTraceSideSummary, BlitzTraceSummary } from "./blitzState";
+import { formatSi } from "@/utils/StringUtil";
 
 const NATION_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<DBNation>");
 const PROJECT_SET_BREAKDOWN = getTypeBreakdown(CM, "Set<Project>");
@@ -415,6 +416,7 @@ export type BlitzTraceSliderProps = {
   declaredWarCount: number;
   concludedWarCount: number;
   summary?: BlitzTraceSummary;
+  rules?: BlitzMilitaryRules | null;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 };
 
@@ -428,12 +430,42 @@ function topOrdinalCounts(values: readonly number[], labels: readonly string[], 
   return parts.length ? parts.join(", ") : "none";
 }
 
-function totalUnits(values: readonly number[]): number {
-  return values.reduce((sum, value) => sum + Math.max(0, value), 0);
+function attackBreakdownLine(outcomes: readonly number[]): string {
+  const successCount = SUCCESS_TYPE_LABELS.length;
+  const attackCount = ATTACK_TYPE_LABELS.length;
+  const parts: string[] = [];
+  for (let at = 0; at < attackCount; at++) {
+    const successes: string[] = [];
+    for (let st = 0; st < successCount; st++) {
+      const count = outcomes[at * successCount + st] ?? 0;
+      if (count > 0) successes.push(`${labelFromOrdinal(SUCCESS_TYPE_LABELS, st, `S${st}`)} ${count}`);
+    }
+    if (successes.length > 0) {
+      parts.push(`${labelFromOrdinal(ATTACK_TYPE_LABELS, at, `A${at}`)}: ${successes.join("/")}`);
+    }
+  }
+  return parts.length ? parts.join(" · ") : "none";
 }
 
-function traceSideLine(label: string, summary: BlitzTraceSideSummary): string {
-  return `${label}: wars ${summary.warsDeclared} declared, ${summary.warsWon} won, ${summary.warsLost} lost, ${summary.warsExpired} expired · types ${topOrdinalCounts(summary.warDeclarationsByTypeOrdinal, WAR_TYPE_LABELS, "Type")} · attacks ${topOrdinalCounts(summary.attackCountsByTypeOrdinal, ATTACK_TYPE_LABELS, "Attack")} · losses ${totalUnits(summary.unitLossesByMilitaryUnitOrdinal)} units, ${formatDecimal(summary.infraLost)} infra`;
+function unitLossLine(unitLosses: readonly number[], baseCosts: readonly number[] | undefined): string {
+  const parts: string[] = [];
+  for (const unit of BLITZ_DISPLAY_UNITS) {
+    const count = unitLosses[unit.ordinal] ?? 0;
+    if (count <= 0) continue;
+    const cost = baseCosts?.[unit.ordinal];
+    const value = cost != null ? ` ($${formatSi(count * cost)})` : "";
+    parts.push(`${unit.emoji}${formatSi(count)}${value}`);
+  }
+  return parts.length ? parts.join(" ") : "none";
+}
+
+function traceSideLine(label: string, summary: BlitzTraceSideSummary, rules?: BlitzMilitaryRules | null): string {
+  const warLine = `wars ${summary.warsDeclared} dec, ${summary.warsWon} won, ${summary.warsLost} lost, ${summary.warsExpired} exp`;
+  const typeLine = topOrdinalCounts(summary.warDeclarationsByTypeOrdinal, WAR_TYPE_LABELS, "Type");
+  const attackLine = attackBreakdownLine(summary.attackOutcomesByTypeAndSuccess);
+  const unitLine = unitLossLine(summary.unitLossesByMilitaryUnitOrdinal, rules?.unitBaseCostByOrdinal);
+  const infraLine = `$${formatSi(summary.infraLost)} infra`;
+  return `${label}: ${warLine} · types ${typeLine} · attacks ${attackLine} · losses ${unitLine}, ${infraLine}`;
 }
 
 export function BlitzTraceSlider(props: BlitzTraceSliderProps) {
@@ -457,8 +489,8 @@ export function BlitzTraceSlider(props: BlitzTraceSliderProps) {
       </div>
       {props.summary ? (
         <div className="mt-2 grid gap-1 text-xs text-muted-foreground lg:grid-cols-2">
-          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Attackers", props.summary.attackers)}</div>
-          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Defenders", props.summary.defenders)}</div>
+          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Attackers", props.summary.attackers, props.rules)}</div>
+          <div className="min-w-0 rounded-sm border border-border/70 px-2 py-1">{traceSideLine("Defenders", props.summary.defenders, props.rules)}</div>
         </div>
       ) : null}
     </div>

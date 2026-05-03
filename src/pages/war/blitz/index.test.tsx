@@ -125,6 +125,7 @@ const MOCK_RULES: BlitzMilitaryRules = {
   projectScore: 0,
   unitScoreByOrdinal: [],
   unitScoreCappedAt50ByOrdinal: [],
+  unitBaseCostByOrdinal: [],
 };
 
 function createPreviewResponse(overrides?: Partial<BlitzPlanResponse>): BlitzPlanResponse {

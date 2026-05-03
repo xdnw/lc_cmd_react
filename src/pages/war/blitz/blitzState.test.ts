@@ -95,6 +95,7 @@ const MOCK_BLITZ_MILITARY_RULES: BlitzMilitaryRules = {
     0,
   ],
   unitScoreCappedAt50ByOrdinal: [true, true, false, false, false, false, true, false, true],
+  unitBaseCostByOrdinal: [5, 60, 4000, 50000, 0, 150000, 1750000, 50000, 0],
 };
 
 function createResponse(): BlitzPlanResponse {
@@ -888,8 +889,6 @@ describe("buildReplayTimeline", () => {
     const secondSummaryUnitLossStart = summaryUnitLossStride;
     const firstSummaryInfraStart = 0;
     const secondSummaryInfraStart = 2;
-    const firstSummaryStrategicUnitLossStart = 0;
-    const secondSummaryStrategicUnitLossStart = 2;
     setTrace(response, {
       startTurn: 120,
       turnMetaLanes: [
@@ -899,14 +898,12 @@ describe("buildReplayTimeline", () => {
         firstSummaryAttackOutcomeStart,
         firstSummaryUnitLossStart,
         firstSummaryInfraStart,
-        firstSummaryStrategicUnitLossStart,
         1, 10, 0, 0, 2, 3, 0,
         secondSummaryScalarStart,
         secondSummaryWarTypeStart,
         secondSummaryAttackOutcomeStart,
         secondSummaryUnitLossStart,
         secondSummaryInfraStart,
-        secondSummaryStrategicUnitLossStart,
       ],
       changedNationIndexes: [0],
       changedNationMasks: [0x3],
@@ -925,7 +922,6 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [...new Array(summaryAttackOutcomeStride).fill(0), ...attackOutcomeCounts],
       summaryUnitLossCounts: [...new Array(summaryUnitLossStride).fill(0), ...unitLossCounts],
       summaryInfraLossCents: [0, 0, 0, 8000],
-      summaryStrategicUnitLossCents: [0, 0, 0, 12000],
     });
 
     const timeline = buildReplayTimeline(response);
@@ -963,7 +959,7 @@ describe("buildReplayTimeline", () => {
     ]);
     expect(second?.summary.attackers.warsDeclared).toBe(1);
     expect(second?.summary.attackers.warsWon).toBe(1);
-    expect(second?.summary.attackers.attackCountsByTypeOrdinal[0]).toBe(2);
+    expect(second?.summary.attackers.attackOutcomesByTypeAndSuccess[0]).toBe(2);
     expect(second?.summary.defenders.warsLost).toBe(1);
     expect(second?.summary.defenders.infraLost).toBe(80);
     expect(second?.summary.defenders.unitLossesByMilitaryUnitOrdinal[0]).toBe(120);
@@ -989,7 +985,6 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
       summaryInfraLossCents: Array.from({ length: 65 * 2 }, () => 0),
-      summaryStrategicUnitLossCents: Array.from({ length: 65 * 2 }, () => 0),
     });
 
     const timeline = buildReplayTimeline(response);
@@ -1004,7 +999,7 @@ describe("buildReplayTimeline", () => {
     const response = createResponse();
     setTrace(response, {
       startTurn: 120,
-      turnMetaLanes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      turnMetaLanes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       changedNationIndexes: [0],
       changedNationMasks: [0x1],
       changedNationLanes: [299000],
@@ -1019,7 +1014,6 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
       summaryInfraLossCents: [0, 0],
-      summaryStrategicUnitLossCents: [0, 0],
     });
 
     const frame = buildReplayTimeline(response).getFrame(1)!;
@@ -1049,7 +1043,7 @@ describe("buildReplayTimeline", () => {
       startTurn: 120,
       turnMetaLanes: [
         0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
         0, 0, 0, 0, 2, 3, 0,
         8, 2 * WAR_TYPE_LABELS.length, 0, 0, 2, 2,
         0, 0, 0, 0, 4, 6, 2,
@@ -1072,7 +1066,6 @@ describe("buildReplayTimeline", () => {
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
       summaryInfraLossCents: new Array(6).fill(0),
-      summaryStrategicUnitLossCents: new Array(6).fill(0),
     });
 
     const timeline = buildReplayTimeline(response);

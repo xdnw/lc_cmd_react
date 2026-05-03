@@ -51,6 +51,7 @@ const SYNTHETIC_RULES: BlitzMilitaryRules = {
   projectScore: 20,
   unitScoreByOrdinal: [0.025, 0.5, 1.5, 4, 0, 0, 0, 0, 0],
   unitScoreCappedAt50ByOrdinal: [true, true, false, false, false, false, true, false, true],
+  unitBaseCostByOrdinal: [5, 60, 4000, 50000, 0, 150000, 1750000, 50000, 0],
 };
 
 const UNIT_TEMPLATE = [12000, 1100, 220, 22, 0, 2, 1, 10, 0];
@@ -132,7 +133,6 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
   const summaryAttackOutcomeCounts: number[] = [];
   const summaryUnitLossCounts: number[] = [];
   const summaryInfraLossCents: number[] = [];
-  const summaryStrategicUnitLossCents: number[] = [];
   Array.from({ length: horizonTurns }, (_, turnIndex) => {
     const attackerIndex = turnIndex % populationPerSide;
     const defenderIndex = populationPerSide + ((turnIndex * 3) % populationPerSide);
@@ -183,8 +183,6 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
     summaryUnitLossCounts.push(...unitLossCounts);
     const turnSummaryInfraStart = summaryInfraLossCents.length;
     summaryInfraLossCents.push(0, 5000);
-    const turnSummaryStrategicUnitLossStart = summaryStrategicUnitLossCents.length;
-    summaryStrategicUnitLossCents.push(0, 7500);
     turnMetaLanes.push(
       turnChangedNationEntryStart,
       turnChangedNationLaneStart,
@@ -198,7 +196,6 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
       turnSummaryAttackOutcomeStart,
       turnSummaryUnitLossStart,
       turnSummaryInfraStart,
-      turnSummaryStrategicUnitLossStart,
     );
   });
 
@@ -225,7 +222,6 @@ function createSyntheticReplayResponse(populationPerSide: number, horizonTurns: 
       summaryAttackOutcomeCounts,
       summaryUnitLossCounts,
       summaryInfraLossCents,
-      summaryStrategicUnitLossCents,
     },
   });
 }

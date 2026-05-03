@@ -407,6 +407,7 @@ export interface BlitzMilitaryRules {
     projectScore: number;
     unitScoreByOrdinal: number[];
     unitScoreCappedAt50ByOrdinal: boolean[];
+    unitBaseCostByOrdinal: number[];
 }
 
 export interface BlitzObjectiveSummary {

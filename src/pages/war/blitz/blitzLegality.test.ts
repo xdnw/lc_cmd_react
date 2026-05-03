@@ -48,6 +48,7 @@ const RULES: BlitzMilitaryRules = {
   projectScore: 20,
   unitScoreByOrdinal: [],
   unitScoreCappedAt50ByOrdinal: [],
+  unitBaseCostByOrdinal: [],
 };
 
 function row(nationId: number, nationName: string): BlitzNationRow {

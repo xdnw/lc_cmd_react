@@ -6,6 +6,7 @@ import {
   assignments as decodeAssignments,
   existingWars as decodeExistingWars,
   MILITARY_UNIT_LABELS,
+  NATION_COLOR_LABELS,
   plannerNationRows,
   SUCCESS_TYPE_LABELS,
   type BlitzPlanResponse,
@@ -15,6 +16,7 @@ import {
   buildNationTableData,
   buildTraceDirectedWarFacts,
   createNationRowCache,
+  effectiveColorOrdinal,
   passthroughEffectiveNation,
 } from "./BlitzNationTable";
 import {
@@ -1039,5 +1041,55 @@ describe("buildReplayTimeline", () => {
     expect(rowData[0]?.[2]).toBe("2990");
     expect(rowData[0]?.[8]).toBe("1/5|0/3");
     expect(rowData[1]?.[8]).toBe("0/5|1/3");
+  });
+
+  it("stacks beige turns by 24 for repeated losses while already beige", () => {
+    const response = createResponse();
+    setTrace(response, {
+      startTurn: 120,
+      turnMetaLanes: [
+        0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 2, 3, 0,
+        8, 2 * WAR_TYPE_LABELS.length, 0, 0, 2, 2,
+        0, 0, 0, 0, 4, 6, 2,
+        16, 4 * WAR_TYPE_LABELS.length, 0, 0, 4, 4,
+      ],
+      changedNationIndexes: [],
+      changedNationMasks: [],
+      changedNationLanes: [],
+      changedWarIndexes: [],
+      changedWarMasks: [],
+      changedWarLanes: [],
+      declaredWarPairs: [101, 202, 103, 202],
+      declaredWarLanes: [
+        121, packCombatState(12, 12, 100, 100), packFlags(2, 0, 0, 0, 0),
+        122, packCombatState(12, 12, 100, 100), packFlags(2, 0, 0, 0, 0),
+      ],
+      concludedWarLanes: [0, 2, 1, 2],
+      summaryScalarLanes: new Array(24).fill(0),
+      summaryWarTypeCounts: new Array(6 * WAR_TYPE_LABELS.length).fill(0),
+      summaryAttackOutcomeCounts: [],
+      summaryUnitLossCounts: [],
+      summaryInfraLossCents: new Array(6).fill(0),
+      summaryStrategicUnitLossCents: new Array(6).fill(0),
+    });
+
+    const timeline = buildReplayTimeline(response);
+    const afterFirstLoss = timeline.getFrame(2);
+    const afterSecondLoss = timeline.getFrame(3);
+
+    expect(afterFirstLoss?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(24);
+    expect(afterSecondLoss?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(47);
+  });
+});
+
+describe("effectiveColorOrdinal", () => {
+  it("uses beige color whenever effective beige turns are positive", () => {
+    const sampleNation = plannerNation(createResponse(), 101);
+    const beigeOrdinal = NATION_COLOR_LABELS.indexOf("BEIGE");
+    const expected = beigeOrdinal >= 0 ? beigeOrdinal : sampleNation.colorOrdinal;
+
+    expect(effectiveColorOrdinal(sampleNation, 24)).toBe(expected);
   });
 });

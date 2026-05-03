@@ -52,7 +52,7 @@ const GRAY_COLOR_ORDINAL = NATION_COLOR_LABELS.indexOf("GRAY");
 
 export function effectiveColorOrdinal(nation: BlitzNationRow, effectiveBeigeTurns: number): number {
   if (effectiveBeigeTurns > 0) {
-    return nation.colorOrdinal;
+    return BEIGE_COLOR_ORDINAL >= 0 ? BEIGE_COLOR_ORDINAL : nation.colorOrdinal;
   }
   if (BEIGE_COLOR_ORDINAL >= 0 && GRAY_COLOR_ORDINAL >= 0 && nation.colorOrdinal === BEIGE_COLOR_ORDINAL) {
     return GRAY_COLOR_ORDINAL;

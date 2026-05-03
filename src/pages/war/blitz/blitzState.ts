@@ -1348,7 +1348,9 @@ function updateBeigeUntil(
   if (!nation) {
     return;
   }
-  nation.beigeUntilTurn = Math.max(nation.beigeUntilTurn, untilTurn);
+  const currentTurn = untilTurn - 24;
+  const baselineTurn = Math.max(nation.beigeUntilTurn, currentTurn);
+  nation.beigeUntilTurn = baselineTurn + 24;
 }
 
 function resetBeigeToCurrentTurn(

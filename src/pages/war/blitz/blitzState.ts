@@ -1461,6 +1461,7 @@ function applyReplayTurn(
   state: ReplayReductionState,
   turn: ReplayTurnSlice,
   nationIndexById: ReadonlyMap<number, number>,
+  participantIds: readonly number[],
 ): { declaredWars: BlitzReplayDeclaredWar[]; concludedWars: BlitzReplayConcludedWar[] } {
   let nationLaneOffset = 0;
   turn.changedNationIndexes.forEach((nationIndex, changeIndex) => {
@@ -1505,8 +1506,8 @@ function applyReplayTurn(
   const declaredWars: BlitzReplayDeclaredWar[] = [];
   for (let laneOffset = 0, pairOffset = 0; laneOffset < turn.declaredWarLanes.length; laneOffset += 3, pairOffset += 2) {
     const warIndex = state.wars.length;
-    const declarerNationId = turn.declaredWarPairs[pairOffset] ?? 0;
-    const targetNationId = turn.declaredWarPairs[pairOffset + 1] ?? 0;
+    const declarerNationId = participantIds[turn.declaredWarPairs[pairOffset] ?? -1] ?? 0;
+    const targetNationId = participantIds[turn.declaredWarPairs[pairOffset + 1] ?? -1] ?? 0;
     const startTurn = turn.declaredWarLanes[laneOffset] ?? turn.turn;
     const war = createMutableWar(
       warIndex,
@@ -1575,7 +1576,7 @@ export function buildReplayTimeline(response: BlitzPlanResponse | null | undefin
 
   for (let turnIndex = 0; turnIndex < traceTurnCount(trace); turnIndex += 1) {
     const turn = replayTurnSlice(trace, turnIndex);
-    applyReplayTurn(rollingState, turn, nationIndexById);
+    applyReplayTurn(rollingState, turn, nationIndexById, response.participantIds);
     const frameIndex = turnIndex + 1;
     if (frameIndex % REPLAY_CHECKPOINT_INTERVAL === 0) {
       checkpoints.set(frameIndex, cloneReplayReductionState(rollingState));
@@ -1600,7 +1601,7 @@ export function buildReplayTimeline(response: BlitzPlanResponse | null | undefin
       let deltaDeclaredWars: BlitzReplayDeclaredWar[] = [];
       let deltaConcludedWars: BlitzReplayConcludedWar[] = [];
       for (let sourceFrameIndex = checkpointFrameIndex; sourceFrameIndex < clampedFrameIndex; sourceFrameIndex += 1) {
-        const applied = applyReplayTurn(state, replayTurnSlice(trace, sourceFrameIndex), nationIndexById);
+        const applied = applyReplayTurn(state, replayTurnSlice(trace, sourceFrameIndex), nationIndexById, response.participantIds);
         if (sourceFrameIndex + 1 === clampedFrameIndex) {
           deltaDeclaredWars = applied.declaredWars;
           deltaConcludedWars = applied.concludedWars;

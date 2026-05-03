@@ -40,7 +40,7 @@ import {
   WAR_STATUS_NAMES,
 } from "./blitzApi";
 import { applyBlitzNationEdit, computeBlitzNationScore, diffBits, mmrOverridesForNation, parseProjectBitsInput, parseResearchBitsInput } from "./blitzNationMath";
-import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
+import { BLITZ_COMPACT_TABLE_UNITS, BLITZ_DISPLAY_UNITS } from "./blitzMilitaryUnits";
 
 export type BlitzResultMode = "preview" | "run";
 export type BlitzForceActiveValue = "AUTO" | "TRUE" | "FALSE";
@@ -933,9 +933,8 @@ function compareAssignments(left: BlitzAssignedWar, right: BlitzAssignedWar, nat
 }
 
 function compactTableUnitCounts(row: BlitzNationRow): string[] {
-  return BLITZ_COMPACT_TABLE_UNIT_NAMES.map((name) => {
-    const ordinal = blitzUnitByName(name)?.ordinal;
-    return String(ordinal == null ? 0 : (row.unitsByMilitaryUnitOrdinal[ordinal] ?? 0));
+  return BLITZ_COMPACT_TABLE_UNITS.map((unit) => {
+    return String(row.unitsByMilitaryUnitOrdinal[unit.ordinal] ?? 0);
   });
 }
 
@@ -1065,10 +1064,7 @@ const INITIAL_WAR_LANE_STRIDE = 3;
 const DECLARED_WAR_LANE_STRIDE = 5;
 const CONCLUDED_WAR_LANE_STRIDE = 2;
 const TURN_META_LANE_STRIDE = 12;
-const PURCHASABLE_SUMMARY_UNIT_NAMES = ["SOLDIER", "TANK", "AIRCRAFT", "SHIP", "MISSILE", "NUKE"] as const;
-const PURCHASABLE_SUMMARY_UNIT_ORDINALS = PURCHASABLE_SUMMARY_UNIT_NAMES
-  .map((name) => blitzUnitByName(name)?.ordinal)
-  .filter((ordinal): ordinal is number => ordinal != null);
+const PURCHASABLE_SUMMARY_UNIT_ORDINALS = BLITZ_DISPLAY_UNITS.map((unit) => unit.ordinal);
 
 type ReplayTurnSlice = {
   turn: number;

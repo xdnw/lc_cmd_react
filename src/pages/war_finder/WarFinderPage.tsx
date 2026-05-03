@@ -19,6 +19,7 @@ import { commafy, formatDuration, formatSi } from "@/utils/StringUtil.ts";
 import { CM, getTypeBreakdown, type AnyCommandPath } from "@/utils/Command";
 import { COMMANDS } from "@/lib/commands.ts";
 import { WebTarget, WebTargets } from "@/lib/apitypes";
+import { MILITARY_UNIT_EMOJI_BY_NAME } from "@/lib/militaryUnits";
 import QueryComponent from "@/components/cmd/QueryComponent";
 import { useSyncedState } from "@/utils/StateUtil";
 import Color from "@/components/renderer/Color";
@@ -490,13 +491,13 @@ export function WarFinderOutput({ output }: { output: WebTargets }) {
                             <th>Loot</th>
                             <th>Rank</th>
                             <th>Active</th>
-                            <th>💂</th>
-                            <th>⚙</th>
-                            <th>✈</th>
-                            <th>🚢</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.SOLDIER}</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.TANK}</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.AIRCRAFT}</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.SHIP}</th>
                             <th>🔎</th>
-                            <th>🚀</th>
-                            <th>☢</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.MISSILE}</th>
+                            <th>{MILITARY_UNIT_EMOJI_BY_NAME.NUKE}</th>
                             <th>Score</th>
                             <th>Infra</th>
                         </tr>

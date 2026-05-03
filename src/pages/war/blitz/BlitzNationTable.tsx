@@ -26,7 +26,7 @@ import { NATION_COLUMNS } from "./BlitzNationColumns";
 import { NationReadOnlyDetails } from "./BlitzNationRowDetails";
 import { BlitzRulesContext, useBlitzRulesOrNull } from "./BlitzRulesContext";
 import { buildMilitarizationProgressStyle } from "./blitzNationStyles";
-import { BLITZ_COMPACT_TABLE_UNIT_NAMES, blitzUnitByName } from "./blitzMilitaryUnits";
+import { BLITZ_COMPACT_TABLE_UNITS, blitzUnitByName } from "./blitzMilitaryUnits";
 
 // Re-exports kept so existing import paths from `index.tsx` and tests do not
 // have to chase every module move. New code should import from the targeted
@@ -117,9 +117,8 @@ function unitCountByName(units: readonly number[], name: "MISSILE" | "NUKE"): nu
 }
 
 function compactUnitPercents(units: readonly number[], caps: readonly number[]): number[] {
-  return BLITZ_COMPACT_TABLE_UNIT_NAMES.map((name) => {
-    const ordinal = blitzUnitByName(name)?.ordinal;
-    return ordinal == null ? 0 : unitPercent(units, caps, ordinal);
+  return BLITZ_COMPACT_TABLE_UNITS.map((unit) => {
+    return unitPercent(units, caps, unit.ordinal);
   });
 }
 

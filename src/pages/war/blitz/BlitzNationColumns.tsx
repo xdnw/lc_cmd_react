@@ -6,6 +6,7 @@ import type { JSONValue } from "@/lib/internaltypes";
 import type { ConfigColumns } from "@/pages/custom_table/DataTable";
 
 import { unitPercentStyle } from "./blitzNationStyles";
+import { BLITZ_COMPACT_TABLE_UNITS, blitzUnitByName } from "./blitzMilitaryUnits";
 
 const NATION_URL_BASE = "https://politicsandwar.com/nation/id=";
 
@@ -143,12 +144,20 @@ export const NATION_COLUMNS: ConfigColumns[] = [
       exportText: String(value),
     }),
   },
-  { title: "💂", headerTitle: "Soldier percentage", index: 3, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 0) },
-  { title: "⚙️", headerTitle: "Tank percentage", index: 4, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 1) },
-  { title: "✈️", headerTitle: "Aircraft percentage", index: 5, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 2) },
-  { title: "🚢", headerTitle: "Ship percentage", index: 6, sortable: true, draggable: true, type: "number", width: 50, headerCellClassName: "text-center", cellClassName: "text-center", cell: (value) => unitPercentCell(value, 3) },
+  ...BLITZ_COMPACT_TABLE_UNITS.map((unit, index) => ({
+    title: unit.emoji,
+    headerTitle: `${unit.label} percentage`,
+    index: 3 + index,
+    sortable: true,
+    draggable: true,
+    type: "number" as const,
+    width: 50,
+    headerCellClassName: "text-center",
+    cellClassName: "text-center",
+    cell: (value: JSONValue) => unitPercentCell(value, index),
+  })),
   {
-    title: "🚀|☢️",
+    title: `${blitzUnitByName("MISSILE")?.emoji ?? "🚀"}|${blitzUnitByName("NUKE")?.emoji ?? "☢️"}`,
     headerTitle: "Missiles | Nukes",
     index: 7,
     sortable: true,

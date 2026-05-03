@@ -970,7 +970,7 @@ describe("buildReplayTimeline", () => {
     const response = createResponse();
     setTrace(response, {
       startTurn: 120,
-      turnMetaLanes: Array.from({ length: 65 }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2, index * 2]).flat(),
+      turnMetaLanes: Array.from({ length: 65 }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2]).flat(),
       changedNationIndexes: Array.from({ length: 65 }, () => 0),
       changedNationMasks: Array.from({ length: 65 }, () => 0x1),
       changedNationLanes: Array.from({ length: 65 }, (_, index) => 100000 + index + 1),
@@ -1045,9 +1045,9 @@ describe("buildReplayTimeline", () => {
         0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0,
         0, 0, 0, 0, 2, 3, 0,
-        8, 2 * WAR_TYPE_LABELS.length, 0, 0, 2, 2,
+        8, 2 * WAR_TYPE_LABELS.length, 0, 0, 2,
         0, 0, 0, 0, 4, 6, 2,
-        16, 4 * WAR_TYPE_LABELS.length, 0, 0, 4, 4,
+        16, 4 * WAR_TYPE_LABELS.length, 0, 0, 4,
       ],
       changedNationIndexes: [],
       changedNationMasks: [],

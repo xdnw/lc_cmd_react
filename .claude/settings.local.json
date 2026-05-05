@@ -1,11 +1,24 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git -C h:/Github/lc_cmd_react diff docs/blitz-planner-cleanup-roadmap.md docs/ACTIVE_FRONTIER.md)",
-      "Bash(git -C h:/Github/lc_cmd_react log --oneline -20)",
-      "Bash(git -C h:/Github/lc_cmd_react status -s)",
-      "Bash(npx tsc *)",
-      "Bash(npx vitest *)"
+      "Bash(./gradlew compileJava)",
+      "Bash(./gradlew test *)",
+      "Bash(./gradlew compileJava --rerun-tasks)",
+      "Bash(git stash *)",
+      "Bash(./gradlew --offline compileJava -q)",
+      "Bash(./gradlew --offline test --tests \"link.locutus.discord.sim.planners.LongHorizonAssignmentOptimizerTest\" --tests \"link.locutus.discord.sim.planners.LongHorizonForwardProjectionTest\" -q)",
+      "Bash(./gradlew --offline test --tests \"link.locutus.discord.sim.planners.LongHorizonAssignmentOptimizerTest\" -q)",
+      "Bash(./gradlew --offline test --tests \"link.locutus.discord.sim.planners.*\" --tests \"link.locutus.discord.web.commands.api.SimEndpointsContractTest\" --tests \"link.locutus.discord.web.commands.api.BlitzBothSidesPassTest\" -q)",
+      "Bash(./gradlew compileJava -q)",
+      "Bash(xargs -I{} basename {})",
+      "Bash(./gradlew compileJava compileTestJava -q)",
+      "Bash(./gradlew compileJava compileTestJava)",
+      "Bash(./gradlew compileTestJava)",
+      "Bash(git check-ignore *)",
+      "Bash(Get-ChildItem -Recurse -Directory -Path \"h:\\\\Github\\\\locutus3\\\\src\\\\main\\\\java\\\\link\\\\locutus\\\\discord\\\\sim\")",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "PowerShell($path = 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md'; $lines = Get-Content -LiteralPath $path; $head = $lines[0..1041]; $tail = $lines[1584..\\($lines.Length-1\\)]; \\($head -join \"`n\"\\) | Set-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.head' -NoNewline; \\($tail -join \"`n\"\\) | Set-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.tail' -NoNewline; \"head=$\\($head.Count\\) tail=$\\($tail.Count\\)\")",
+      "PowerShell($head = Get-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.head' -Raw; $middle = Get-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.middle' -Raw; $tail = Get-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.tail' -Raw; $combined = $head + \"`n\" + $middle + \"`n\" + $tail; [System.IO.File]::WriteAllText\\('h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md', $combined\\); Remove-Item 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.head','h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.middle','h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md.tail'; \\(Get-Content -LiteralPath 'h:\\\\Github\\\\locutus3\\\\docs\\\\STRATEGIC_EVALUATION_PLAN.md'\\).Count)"
     ]
   }
 }

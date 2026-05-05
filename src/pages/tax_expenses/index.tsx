@@ -16,7 +16,7 @@ import Badge from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import Loading from "@/components/ui/loading";
-import { getRenderer } from "@/components/ui/renderers";
+import { getRenderer, isRendererType, type RendererType } from "@/components/ui/renderers";
 import type { TaxExpenseBracket, WebTable } from "@/lib/apitypes";
 import { TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_NATION } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
@@ -983,11 +983,11 @@ function NationTable({
     return lookup;
   }, [nationInfoTable?.cells]);
   const rendererTypeByPlaceholderValue = useMemo(() => {
-    const nextRenderers = new Map<string, string>();
+    const nextRenderers = new Map<string, RendererType>();
     const rendererTypes = nationInfoTable?.renderers ?? [];
     nationQueryColumns.forEach((column, index) => {
       const rendererType = rendererTypes[index];
-      if (rendererType) {
+      if (rendererType && isRendererType(rendererType)) {
         nextRenderers.set(column, rendererType);
       }
     });

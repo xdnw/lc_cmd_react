@@ -45,9 +45,36 @@ export type ArgInputResolutionKind =
     | "custom-condition-message"
     | "unknown";
 
+export type ArgInputComponentName =
+    | "BooleanInput"
+    | "CityBuildInput"
+    | "CityRanges"
+    | "ColorInput"
+    | "CompositeQueryComponent"
+    | "CustomConditionMessageInput"
+    | "FontInput"
+    | "HtmlEditor"
+    | "ListComponentBreakdown"
+    | "ListComponentOptions"
+    | "MapInput"
+    | "MmrDoubleInput"
+    | "MmrInput"
+    | "NumberInput"
+    | "PlaceholderExpressionInput"
+    | "QueryComponent"
+    | "SetInput"
+    | "StringInput"
+    | "TaxRateInput"
+    | "TextInput"
+    | "TimeDiffInput"
+    | "TimeInput"
+    | "TriStateInput"
+    | "TypedInput"
+    | "UnknownType";
+
 export type ArgInputResolution = {
     kind: ArgInputResolutionKind;
-    componentName: string;
+    componentName: ArgInputComponentName;
     support: ArgInputSupport;
     optionData: OptionData;
     querySource?: string;

@@ -32,7 +32,7 @@ vi.mock("./TypedInput", () => ({
 import inputExamples from "../../../input-examples.json";
 import { DialogProvider } from "../layout/DialogContext";
 import ArgInput, { getArgInputComponentName, getArgInputSupport } from "./ArgInput";
-import { buildStaticOptions, isIntegerListType, isPlaceholderClass, resolveArgInput } from "./argInputMetadata";
+import { buildStaticOptions, isIntegerListType, isPlaceholderClass, resolveArgInput, type ArgInputComponentName } from "./argInputMetadata";
 import { validateNumberInput } from "./field/argValidation";
 import { REGEX_PATTERN } from "@/lib/regex-patterns";
 import { normalizeTimediffValue, normalizeTimeValue } from "@/lib/temporal";
@@ -84,7 +84,7 @@ type ExampleReportEntry = {
   type: string;
   example: string;
   controlKind: ControlKind;
-  componentName: string;
+  componentName: ArgInputComponentName;
   querySource?: string;
   supported: boolean;
   render: CheckResult;

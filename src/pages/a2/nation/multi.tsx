@@ -6,6 +6,7 @@ import React from "react";
 import { Button } from "@/components/ui/button";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import { TableWith2DData } from "@/pages/custom_table/TableWith2dData";
+import type { RendererType } from "@/components/ui/renderers";
 
 export function renderLink(id: number, name: string | number, type: 'nation' | 'alliance', banned: string | undefined, path?: string) {
     if (id == 0) return "None";
@@ -25,7 +26,7 @@ export default function MultiBuster() {
     return <EndpointWrapper endpoint={MULTI_BUSTER} args={{ nation: nation, forceUpdate: getQueryParams().get("update") ?? 'false' }}>
         {({ data }) => {
             const networkColumns = ["ID", "Last Access From Shared IP", "Number Of Shared IPs", "Last Active Ms", "Alliance ID", "Date Created"];
-            const networkRenderers = ["normal", 'time_ms', 'comma', 'time_ms', "normal", 'time_ms'];
+            const networkRenderers = ["normal", 'time_ms', 'comma', 'time_ms', "normal", 'time_ms'] satisfies RendererType[];
             const networkData = Object.values(data.network).map((row) => [
                 renderLink(row.id, data.nationNames[row.id] ?? row.id, 'nation', data.bans[row.id], "multi"),
                 row.lastAccessFromSharedIP,
@@ -36,7 +37,7 @@ export default function MultiBuster() {
             ]);
 
             const tradeColumns = ["Selling Nation", "Buying Nation", "Date Offered", "Resource", "Amount", "PPU"];
-            const tradeRenderers = ["normal", "normal", 'time_ms', /* resource */ undefined, 'comma', 'comma'];
+            const tradeRenderers = ["normal", "normal", 'time_ms', undefined, 'comma', 'comma'] satisfies (RendererType | undefined)[];
             const tradeData = data.trade.map((trade) => [
                 renderLink(trade.sellingNation, data.nationNames[trade.sellingNation] ?? trade.sellingNation, 'nation', data.bans[trade.sellingNation]),
                 renderLink(trade.buyingNation, data.nationNames[trade.buyingNation] ?? trade.buyingNation, 'nation', data.bans[trade.buyingNation]),

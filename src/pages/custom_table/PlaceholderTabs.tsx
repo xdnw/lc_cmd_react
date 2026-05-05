@@ -36,13 +36,14 @@ import ArgInput from '@/components/cmd/ArgInput';
 import { normalizeArgInitialValue } from '@/components/cmd/argInitialValueNormalization';
 import PlaceholderExpressionInput from '@/components/cmd/PlaceholderExpressionInput';
 import type { ShowDialogFn } from '@/lib/dialog';
+import type { ColumnRendererInput } from './legacyRendererNormalization';
 
 export interface PlaceholderTabsHandle {
     getType: () => keyof typeof COMMANDS.placeholders;
     getSelection: () => { [key: string]: string };
     getColumns: () => Map<string, string | null>;
     getSort: () => OrderIdx | OrderIdx[] | undefined;
-    getColumnRenderers: () => Record<string, string> | undefined;
+    getColumnRenderers: () => Record<string, ColumnRendererInput> | undefined;
 }
 
 export interface PlaceholderTabsState {
@@ -50,7 +51,7 @@ export interface PlaceholderTabsState {
     selection: { [key: string]: string };
     columns: Map<string, string | null>;
     sort: OrderIdx | OrderIdx[] | undefined;
-    columnRenderers: Record<string, string> | undefined;
+    columnRenderers: Record<string, ColumnRendererInput> | undefined;
 }
 
 export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
@@ -65,7 +66,7 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
     const [selection, setSelection] = useDeepState(defSelection);
     const [columns, setColumns] = useState(defColumns);
     const [sort, setSort] = useDeepState(defSort);
-    const [columnRenderers, setColumnRenderers] = useState<Record<string, string> | undefined>(() => {
+    const [columnRenderers, setColumnRenderers] = useState<Record<string, ColumnRendererInput> | undefined>(() => {
         const defaultTemplateName = Object.keys(DEFAULT_TABS[defType]?.columns ?? {})[0];
         return defaultTemplateName
             ? DEFAULT_TABS[defType]?.columns[defaultTemplateName]?.columnRenderers
@@ -211,7 +212,7 @@ export function ColumnsSection({
     setColumns: (columns: Map<string, string | null>) => void,
     sort: OrderIdx | OrderIdx[] | undefined,
     setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void,
-    setColumnRenderers: (columnRenderers: Record<string, string> | undefined) => void,
+    setColumnRenderers: (columnRenderers: Record<string, ColumnRendererInput> | undefined) => void,
     showDialog: ShowDialogFn,
     hideDialog: () => void,
 }) {

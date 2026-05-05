@@ -3,16 +3,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { WebTable } from "@/lib/apitypes";
 import type { JSONValue } from "@/lib/internaltypes";
 
-import type { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, TableRenderModel, TableRowSelection } from "./DataTable";
+import type { ClientColumnOverlay, ConfigColumns, TableRenderModel, TableRowSelection } from "./DataTable";
 import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
 import { createLegacyWebTableAdapter, createWebTableColumnsInfo } from "./legacyTableAdapter";
 import { getConfigColumnId } from "./tableCore";
+import type { ColumnRendererInput } from "./legacyRendererNormalization";
 
 export function useLoadedWebTableModel(options: {
   webTable: WebTable;
   columns: Map<string, string | null>;
   clientColumns?: ClientColumnOverlay[];
-  columnRenderers?: Record<string, string | ObjectColumnRender>;
+  columnRenderers?: Record<string, ColumnRendererInput>;
   columnOrder?: string[];
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
   getRowId?: TableRowSelection["getRowId"];

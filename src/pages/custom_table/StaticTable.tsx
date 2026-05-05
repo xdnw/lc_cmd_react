@@ -1,9 +1,10 @@
 import { ReactNode, useCallback, useMemo } from "react";
-import { ClientColumnOverlay, ConfigColumns, ObjectColumnRender, OrderIdx, TableRowSelection } from './DataTable';
+import { ClientColumnOverlay, ConfigColumns, OrderIdx, TableRowSelection } from './DataTable';
 import { AbstractTableWithButtons, TableProps } from "./AbstractTable";
 import { JSONValue } from "@/lib/internaltypes";
+import type { ColumnRendererInput } from "./legacyRendererNormalization";
 
-export function StaticTable({ type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, getRowId, rowSelection }: { type: string, selection: { [key: string]: string }, columns: (string | [string, string])[], sort?: OrderIdx | OrderIdx[] | undefined, clientColumns?: ClientColumnOverlay[], columnRenderers?: Record<string, string | ObjectColumnRender>, transformRows?: TableProps["transformRows"], rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined, indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode, indexColumnWidth?: number, onRowsRendered?: (rows: JSONValue[][]) => void, onColumnsLoaded?: (columns: ConfigColumns[]) => void, getRowId?: TableProps["getRowId"], rowSelection?: TableRowSelection }) {
+export function StaticTable({ type, selection, columns, sort, clientColumns, columnRenderers, transformRows, rowClassName, indexCellRenderer, indexColumnWidth, onRowsRendered, onColumnsLoaded, getRowId, rowSelection }: { type: string, selection: { [key: string]: string }, columns: (string | [string, string])[], sort?: OrderIdx | OrderIdx[] | undefined, clientColumns?: ClientColumnOverlay[], columnRenderers?: Record<string, ColumnRendererInput>, transformRows?: TableProps["transformRows"], rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined, indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode, indexColumnWidth?: number, onRowsRendered?: (rows: JSONValue[][]) => void, onColumnsLoaded?: (columns: ConfigColumns[]) => void, getRowId?: TableProps["getRowId"], rowSelection?: TableRowSelection }) {
     const getTableProps = useCallback((): TableProps => {
         return {
             type: type,

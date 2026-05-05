@@ -25,7 +25,7 @@ import type { CommandInputDisplayMode } from "./field/fieldTypes";
 import { isCompactMode } from "./field/fieldTypes";
 import TimeDiffInput from "./TimeDiffInput";
 import HtmlEditor from "./HtmlEditor";
-import { resolveArgInput, type ArgInputSupport, type ArgInputResolution } from "./argInputMetadata";
+import { resolveArgInput, type ArgInputComponentName, type ArgInputSupport, type ArgInputResolution } from "./argInputMetadata";
 import type { CommandFieldState, CommandFieldStateUpdater } from "./field/commandFieldState";
 import { serializeBooleanValue } from "./booleanValueUtils";
 
@@ -48,7 +48,7 @@ interface ArgProps {
 }
 
 type ComponentResolution = {
-  componentName: string;
+  componentName: ArgInputComponentName;
   querySource?: string;
 };
 

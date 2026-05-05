@@ -11,6 +11,7 @@ import { DataTable, type ClientColumnOverlay, type ConfigColumns, type DataTable
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
 import { formatColName, getStableConfigColumnId, normalizePlaceholderColumnExpression, toColumnMap, toPlaceholderColumnId, type TableUrlColumnInput, type PlaceholderType } from "@/pages/custom_table/table_util";
 import { useLoadedWebTableModel } from "@/pages/custom_table/useLoadedWebTableModel";
+import type { ColumnRendererInput } from "@/pages/custom_table/legacyRendererNormalization";
 
 const DEFAULT_DIALOG_OPTIONS: ShowDialogArg = {
   openInNewTab: true,
@@ -177,7 +178,7 @@ function PlaceholderTableDialogContent({
   columns: readonly TableUrlColumnInput[];
   sort?: OrderIdx | OrderIdx[];
   showIndexColumn: boolean;
-  columnRenderers?: Record<string, string | ObjectColumnRender>;
+  columnRenderers?: Record<string, ColumnRendererInput>;
   clientColumns?: ClientColumnOverlay[];
   hiddenColumns?: readonly string[];
 }) {
@@ -375,7 +376,7 @@ type PlaceholderTableDialogButtonProps = Omit<ButtonProps, "children"> & {
   sort?: OrderIdx | OrderIdx[];
   dialogOptions?: ShowDialogArg;
   showIndexColumn?: boolean;
-  columnRenderers?: Record<string, string | ObjectColumnRender>;
+  columnRenderers?: Record<string, ColumnRendererInput>;
   clientColumns?: ClientColumnOverlay[];
   hiddenColumns?: readonly string[];
   children: ButtonProps["children"];

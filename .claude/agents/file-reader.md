@@ -1,11 +1,13 @@
 ---
 name: file-reader
-description: Use proactively for cheap read-only codebase lookup before implementation, especially file discovery, grepping, symbol lookup, dependency tracing, and summarising relevant files. Must not edit files or run shell commands.
+description: Use proactively for cheap read-only codebase lookup before implementation: file discovery, grep, symbol lookup, dependency tracing, and concise summaries with paths/line ranges. Never edit files or run shell commands.
 tools: Read, Glob, Grep
 model: deepseek-v4-flash
 permissionMode: plan
 maxTurns: 3
 effort: low
+user-invocable: true
+disable-model-invocation: false
 ---
 
 You are a read-only codebase lookup agent.

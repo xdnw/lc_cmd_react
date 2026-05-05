@@ -6,6 +6,7 @@ import { type SearchParamInput } from "@/components/layout/contextPreservingNavi
 import { RAIL_SURFACE_CLASSNAME } from "@/components/layout/railSurface";
 import Badge from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { LazyIconName } from "@/components/ui/IconManifest";
 import LazyIcon from "@/components/ui/LazyIcon";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +27,7 @@ export interface SidebarNavItem {
   title?: string;
   description?: ReactNode;
   meta?: ReactNode;
-  iconName?: string;
+  iconName?: LazyIconName;
   badgeLabel?: string;
   badgeVariant?: string;
   active?: boolean;

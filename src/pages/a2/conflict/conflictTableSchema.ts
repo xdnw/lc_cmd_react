@@ -1,5 +1,6 @@
 import type { JSONValue } from "@/lib/internaltypes";
 import { COMMANDS } from "@/lib/commands";
+import type { RendererType } from "@/components/ui/renderers";
 import type { ConfigColumns } from "@/pages/custom_table/DataTable";
 import { getConfigColumnDisplayText, renderConfigColumnValue } from "@/pages/custom_table/legacyRendererNormalization";
 import { CM } from "@/utils/Command";
@@ -73,7 +74,7 @@ export const conflictColumnRenderers = Object.fromEntries(
             typeof column.renderer === "string",
         )
         .map((column) => [column.placeholder.cmd, column.renderer]),
-) as Record<string, string>;
+) as Record<string, RendererType>;
 
 function getConflictColumnIndex(key: ConflictColumnKey): number {
     return conflictColumnEntryByKey[key].index;

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { getRenderer } from "@/components/ui/renderers";
+import { getRenderer, type RendererType } from "@/components/ui/renderers";
 import type { JSONValue } from "@/lib/internaltypes";
 
 import { createTableCellModel, type TableCellModel, type TableCellScalar, type TableCellView } from "./grid/types";
@@ -12,7 +12,7 @@ import type {
   TableCustomCellRenderers,
 } from "./DataTable";
 
-export type ColumnRendererInput = string | ObjectColumnRender;
+export type ColumnRendererInput = RendererType | ObjectColumnRender;
 
 type ColumnSnapshot = {
   title: string;

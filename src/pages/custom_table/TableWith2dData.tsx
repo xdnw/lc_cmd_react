@@ -1,10 +1,11 @@
 import { useMemo } from "react";
+import type { RendererType } from "@/components/ui/renderers";
 import type { ConfigColumns, OrderIdx } from "./DataTable";
 import { createLegacyRendererColumnBridge } from "./legacyRendererNormalization";
 
 import { InMemoryDataTable } from "./InMemoryDataTable";
 
-export function TableWith2DData({ columns, data, renderers, sort }: { columns: string[], data: (string | number | number[] | boolean)[][], renderers?: (string | undefined)[], sort?: OrderIdx | OrderIdx[] }) {
+export function TableWith2DData({ columns, data, renderers, sort }: { columns: string[], data: (string | number | number[] | boolean)[][], renderers?: (RendererType | undefined)[], sort?: OrderIdx | OrderIdx[] }) {
     const columnsInfo = useMemo<ConfigColumns[]>(() => (
         columns.map((col, index) => ({
             title: col,

@@ -37,6 +37,7 @@ import { toSelAndModifierString } from "@/lib/selection";
 import type { PlaceholderType } from "./table_util";
 import { useLoadedWebTableModel } from "./useLoadedWebTableModel";
 import { useDeepState } from "@/utils/StateUtil";
+import type { ColumnRendererInput } from "./legacyRendererNormalization";
 
 const LazyGoogleSheets = lazy(() => import("./GoogleSheetsAction").then((module) => ({ default: module.GoogleSheets })));
 
@@ -46,7 +47,7 @@ export type TableProps = {
   columns: Map<string, string | null>;
   sort: OrderIdx | OrderIdx[] | undefined;
   clientColumns?: ClientColumnOverlay[];
-  columnRenderers?: Record<string, string | ObjectColumnRender>;
+  columnRenderers?: Record<string, ColumnRendererInput>;
   transformRows?: (rows: JSONValue[][]) => JSONValue[][];
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;

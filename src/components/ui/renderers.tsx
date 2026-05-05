@@ -12,7 +12,10 @@ import { formatResourceMapText } from "./resourceMap";
 const LazySimpleChart = lazy(() => import("../../pages/graphs/SimpleChart.js"));
 const LazySanitizedHtml = lazy(() => import("./SanitizedHtml"));
 
-export const RENDERERS: { [key: string]: ObjectColumnRender | undefined } = {
+type CommandOptionName = keyof typeof COMMANDS.options & string;
+type LayoutRendererType = keyof typeof LAYOUT_RENDERER_DISPLAYS & string;
+
+const CORE_RENDERERS = {
     money: { display: money },
     comma: { display: formatSi },
     color: { display: color },
@@ -32,9 +35,38 @@ export const RENDERERS: { [key: string]: ObjectColumnRender | undefined } = {
     numeric_map: { display: numericMap },
     resource_map: { display: resourceMap },
     turn_to_date: { display: formatTurnsToDate },
-    ...Object.fromEntries(
-        Object.entries(LAYOUT_RENDERER_DISPLAYS).map(([id, display]) => [id, { display }]),
-    ),
+} as const satisfies Record<string, ObjectColumnRender | undefined>;
+
+export type NamedRendererType = keyof typeof CORE_RENDERERS | LayoutRendererType;
+export type EnumRendererType = `enum:${CommandOptionName}`;
+export type RendererType = NamedRendererType | EnumRendererType;
+
+const layoutRenderers = Object.fromEntries(
+    Object.entries(LAYOUT_RENDERER_DISPLAYS).map(([id, display]) => [id, { display }]),
+) as Record<LayoutRendererType, ObjectColumnRender | undefined>;
+
+export const RENDERERS = {
+    ...CORE_RENDERERS,
+    ...layoutRenderers,
+} satisfies Record<NamedRendererType, ObjectColumnRender | undefined>;
+
+const namedRendererTypes = new Set<string>(Object.keys(RENDERERS));
+const commandOptionNames = new Set<string>(Object.keys(COMMANDS.options));
+
+function isCommandOptionName(value: string): value is CommandOptionName {
+    return commandOptionNames.has(value);
+}
+
+export function isNamedRendererType(type: string): type is NamedRendererType {
+    return namedRendererTypes.has(type);
+}
+
+export function isEnumRendererType(type: string): type is EnumRendererType {
+    return type.startsWith("enum:") && isCommandOptionName(type.slice(5));
+}
+
+export function isRendererType(type: string): type is RendererType {
+    return isNamedRendererType(type) || isEnumRendererType(type);
 }
 
 export function percent_100(value: number): string {
@@ -149,12 +181,17 @@ export function json(value: { [key: string]: (string | number) } | (string | num
     return JSON.stringify(roundedValue);
 }
 
+export function getRenderer(type: RendererType): ObjectColumnRender | undefined;
+export function getRenderer(type: string): ObjectColumnRender | undefined;
 export function getRenderer(type: string): ObjectColumnRender | undefined {
     if (!type) return undefined;
     if (type.startsWith("enum:")) {
-        const enumType = type.split(":")[1];
+        const enumType = type.slice(5);
+        if (!isCommandOptionName(enumType)) {
+            throw new Error(`Failed to get options for enum type ${enumType}. Valid options: (${Object.keys(COMMANDS.options).join(", ")})`);
+        }
         try {
-            const optionConfig = COMMANDS.options[enumType as keyof typeof COMMANDS.options];
+            const optionConfig = COMMANDS.options[enumType];
             if (!optionConfig || typeof optionConfig === "string" || !("options" in optionConfig)) {
                 throw new Error(`Unknown enum type ${enumType}`);
             }
@@ -167,9 +204,9 @@ export function getRenderer(type: string): ObjectColumnRender | undefined {
         } catch (e) {
             throw new Error(`Failed to get options for enum type ${enumType}. Valid options: (${Object.keys(COMMANDS.options).join(", ")})`);
         }
-    } else {
-        return RENDERERS[type] ?? RENDERERS.text;
     }
+
+    return isNamedRendererType(type) ? (RENDERERS[type] ?? RENDERERS.text) : RENDERERS.text;
 }
 
 export function time(t: number): string {

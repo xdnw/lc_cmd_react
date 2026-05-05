@@ -8,6 +8,7 @@ import { TableWith2DData } from "@/pages/custom_table/TableWith2dData";
 import LazyIcon from "@/components/ui/LazyIcon";
 import ArgInput from "@/components/cmd/ArgInput";
 import { useSyncedState } from "@/utils/StateUtil";
+import type { RendererType } from "@/components/ui/renderers";
 
 export default function MultiV2() {
     const { nation: nationParam } = useParams<{ nation: string }>();
@@ -117,7 +118,7 @@ export default function MultiV2() {
                     data.irl_verified,
                     data.customization,
                     data.dateFetched]];
-                const selfRenderers = ["normal", "normal", 'duration_day', 'comma', 'diff_ms', 'percent', "normal", "normal", "normal", 'percent_100', 'diff_ms'];
+                const selfRenderers = ["normal", "normal", 'duration_day', 'comma', 'diff_ms', 'percent', "normal", "normal", "normal", 'percent_100', 'diff_ms'] satisfies RendererType[];
 
                 const networkColumns = ["Nation", "Alliance", "Age", "Cities", "Shared IPs", "Shared IP %", "Shared Nation %", "Same IP", "Banned", "Login Diff", "Same Activity %", "% Online", "Discord", "Discord Linked", "IRL Verified", "Customization"];
                 const networkData = data.rows.map(row => [
@@ -138,7 +139,7 @@ export default function MultiV2() {
                     row.irl_verified,
                     row.customization
                 ]);
-                const networkRenderers = ["normal", "normal", 'duration_day', 'comma', 'comma', 'percent', 'percent', "normal", "normal", 'duration_ms', 'percent', 'percent', "normal", "normal", "normal", 'percent_100'];
+                const networkRenderers = ["normal", "normal", 'duration_day', 'comma', 'comma', 'percent', 'percent', "normal", "normal", 'duration_ms', 'percent', 'percent', "normal", "normal", "normal", 'percent_100'] satisfies RendererType[];
                 return (
                     <>
                         <div className='bg-light/10 border border-light/10 p-2'>

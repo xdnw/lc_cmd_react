@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { matchPath } from "react-router-dom";
 
 import { CMD_BROWSER_SEARCH_PARAM_KEYS } from "@/components/cmd/cmdBrowserState";
+import type { LazyIconName } from "@/components/ui/IconManifest";
 import { TAX_EXPENSE_ROUTE_SEARCH_PARAMS } from "@/pages/tax_expenses/taxExpensesState";
 import { WAR_FINDER_ROUTE_SEARCH_PARAMS } from "@/pages/war_finder/warFinderState";
 
@@ -30,7 +31,7 @@ export type RecentPageCachePolicy = {
 export interface AppRouteNavigation extends AppRouteLinkConfig {
   sectionPath?: string;
   sidebarLabel?: string;
-  navbarIconName?: string;
+  navbarIconName?: LazyIconName;
 }
 
 export interface AppRouteConfig {
@@ -69,7 +70,7 @@ export interface AppNavbarIconItem extends AppRouteLinkConfig {
   key: string;
   label: string;
   to: string;
-  iconName: string;
+  iconName: LazyIconName;
   active: boolean;
 }
 
@@ -84,7 +85,7 @@ interface VisibleNavbarIconRoute extends AppRouteLinkConfig {
   key: string;
   label: string;
   to: string;
-  iconName: string;
+  iconName: LazyIconName;
 }
 
 const RECENT_PAGE_CACHE_POLICY: RecentPageCachePolicy = {
@@ -195,7 +196,7 @@ function collectVisibleNavbarIconRoutes(routeList: readonly AppRouteConfig[]): V
   const seen = new Set<string>();
 
   for (const config of routeList) {
-    const iconName = config.navigation?.navbarIconName?.trim();
+    const iconName = config.navigation?.navbarIconName;
     const label = getAppRouteLabel(config);
     const to = getAppRouteSectionPath(config) ?? getAppRoutePrimaryPath(config);
 

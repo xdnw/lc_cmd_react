@@ -1,4 +1,5 @@
 import React, { memo } from "react";
+import type { LazyIconName } from "../ui/IconManifest";
 import LazyIcon, { IconPlaceholder } from "../ui/LazyIcon";
 
 const ListItem = memo(
@@ -8,7 +9,7 @@ const ListItem = memo(
     label,
   }: {
     href: string;
-    iconName: string;
+    iconName: LazyIconName;
     label: string;
   }) => {
     return (

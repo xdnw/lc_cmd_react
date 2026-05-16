@@ -105,7 +105,15 @@ function RankingEditor({
           <Button variant="outline" size="sm" className="me-1" asChild>
             <Link to={viewUrl}>Open Shareable View</Link>
           </Button>
-          <RankingResultTable endpointLabel={endpointLabel} result={result} args={usedArgs} />
+          <RankingResultTable
+            endpointLabel={endpointLabel}
+            endpointDescription={endpoint.endpoint.desc}
+            endpointArgs={endpoint.endpoint.args}
+            showTitle={false}
+            showDescription={false}
+            result={result}
+            args={usedArgs}
+          />
         </div>
       ) : null}
     </div>

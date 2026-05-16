@@ -16,24 +16,110 @@ import {
 } from "./rankingHydration";
 import type { EndpointArgValues } from "./rankingRouteArgs";
 
-function formatAsOfTimestamp(asOfMs: number): string {
-  if (!Number.isFinite(asOfMs) || asOfMs <= 0) {
-    return "-";
+type RankingEndpointArgumentMap = Record<string, {
+  name: string;
+  arg: {
+    desc?: string;
+    type: string;
+  };
+}>;
+
+function humanizeLabel(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .map((part) => (part.length > 0 ? `${part.charAt(0).toUpperCase()}${part.slice(1).toLowerCase()}` : ""))
+    .join(" ");
+}
+
+function parseTimestampMs(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? Math.trunc(value) : null;
+  }
+
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const timestampMatch = /^timestamp:(\d+)$/.exec(trimmed);
+  const normalized = timestampMatch ? timestampMatch[1] : trimmed;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : null;
+}
+
+function formatTimestampLabel(value: unknown): string | null {
+  const asOfMs = parseTimestampMs(value);
+  if (asOfMs == null) {
+    return null;
   }
 
   try {
     return new Date(asOfMs).toLocaleString();
   } catch {
-    return "-";
+    return null;
   }
+}
+
+function formatSummaryValue(value: string, type: string): string {
+  if (/timestamp/i.test(type)) {
+    return formatTimestampLabel(value) ?? value;
+  }
+
+  if (value === "true") {
+    return "Yes";
+  }
+
+  if (value === "false") {
+    return "No";
+  }
+
+  return value;
+}
+
+function summarizeActiveArgs(endpointArgs: RankingEndpointArgumentMap | undefined, args: EndpointArgValues): string[] {
+  if (!endpointArgs) {
+    return [];
+  }
+
+  return Object.values(endpointArgs).flatMap((argument) => {
+    const rawValue = args[argument.name];
+    if (rawValue == null) {
+      return [];
+    }
+
+    const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+    const description = argument.arg.desc?.trim();
+
+    if (values.length === 1 && values[0] === "true") {
+      return [description || humanizeLabel(argument.name)];
+    }
+
+    const label = description || humanizeLabel(argument.name);
+    return [`${label}: ${values.map((value) => formatSummaryValue(value, argument.arg.type)).join(", ")}`];
+  });
 }
 
 export function RankingResultTable({
   endpointLabel,
+  endpointDescription,
+  endpointArgs,
+  showTitle = true,
+  showDescription = true,
   result,
   args,
 }: {
   endpointLabel: string;
+  endpointDescription?: string;
+  endpointArgs?: RankingEndpointArgumentMap;
+  showTitle?: boolean;
+  showDescription?: boolean;
   result: RankingResult;
   args: EndpointArgValues;
 }) {
@@ -57,6 +143,8 @@ export function RankingResultTable({
   const adapted = useMemo(() => adaptRankingToPreparedTable(result, hydrationLookup, {
     endpointLabel,
   }), [endpointLabel, hydrationLookup, result]);
+  const asOfLabel = useMemo(() => formatTimestampLabel(result.asOfMs), [result.asOfMs]);
+  const activeArgSummary = useMemo(() => summarizeActiveArgs(endpointArgs, args), [args, endpointArgs]);
   const resultSelectionKey = useMemo(
     () => `${result.keyType}:${result.keyIds.join(",")}`,
     [result.keyIds, result.keyType],
@@ -116,13 +204,15 @@ export function RankingResultTable({
 
   return (
     <div className="mt-2 space-y-2">
-      <div className="rounded border border-border/70 bg-muted/20 p-2 text-sm">
-        <div><strong>Kind:</strong> {result.kind}</div>
-        <div><strong>Key Type:</strong> {result.keyType}</div>
-        <div><strong>Rows:</strong> {result.keyIds.length}</div>
-        {adapted.value.sectionCount > 1 ? <div><strong>Sections:</strong> {adapted.value.sectionCount}</div> : null}
-        <div><strong>As Of:</strong> {formatAsOfTimestamp(result.asOfMs)}</div>
-        {Object.keys(args).length > 0 ? <div><strong>Args:</strong> {Object.keys(args).length}</div> : null}
+      <div className="space-y-1">
+        {showTitle ? <h2 className="text-2xl font-semibold tracking-tight">{endpointLabel}</h2> : null}
+        {showDescription && endpointDescription ? <p className="text-sm text-muted-foreground">{endpointDescription}</p> : null}
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          <span>{result.keyIds.length} {humanizeLabel(result.keyType).toLowerCase()}{result.keyIds.length === 1 ? "" : "s"}</span>
+          {adapted.value.sectionCount > 1 ? <span>{adapted.value.sectionCount} sections</span> : null}
+          {asOfLabel ? <span>Updated {asOfLabel}</span> : null}
+          {activeArgSummary.map((summary) => <span key={summary}>{summary}</span>)}
+        </div>
       </div>
       {hydrationQuery.error ? (
         <div className="rounded border border-yellow-700/60 bg-yellow-500/10 p-2 text-sm">

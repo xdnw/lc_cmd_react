@@ -162,6 +162,16 @@ function renderSubject(result: RankingResult, queryClient = createQueryClient())
     <QueryClientProvider client={queryClient}>
       <RankingResultTable
         endpointLabel="Ranking"
+        endpointDescription="Rank nations by something useful"
+        endpointArgs={{
+          known: {
+            name: "known",
+            arg: {
+              desc: "Date to start from",
+              type: "long[Timestamp]",
+            },
+          },
+        }}
         result={result}
         args={{ known: "1" }}
       />
@@ -175,6 +185,35 @@ function renderSubject(result: RankingResult, queryClient = createQueryClient())
 }
 
 describe("RankingResultTable interactions", () => {
+  it("normalizes stringified as-of timestamps and renders a heading summary", () => {
+    renderSubject(createBaseResult({ asOfMs: "1767652918000" as unknown as number }));
+
+    expect(screen.getByRole("heading", { name: "Ranking" })).toBeTruthy();
+    expect(screen.getByText(/Updated /i)).toBeTruthy();
+    expect(screen.queryByText(/Kind:/i)).toBeNull();
+    expect(screen.queryByText(/As Of:/i)).toBeNull();
+  });
+
+  it("can render summary metadata without repeating the page title", () => {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <RankingResultTable
+          endpointLabel="Ranking"
+          endpointDescription="Rank nations by something useful"
+          endpointArgs={{}}
+          showTitle={false}
+          showDescription={false}
+          result={createBaseResult({ asOfMs: "1767652918000" as unknown as number })}
+          args={{}}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole("heading", { name: "Ranking" })).toBeNull();
+    expect(screen.queryByText("Rank nations by something useful")).toBeNull();
+    expect(screen.getByText(/Updated /i)).toBeTruthy();
+  });
+
   it("serializes selected nation ids and alliance ids using shared copy-selection wiring", () => {
     const nationRender = renderSubject(createBaseResult({ keyType: "NATION", keyIds: [5, 1] }));
 

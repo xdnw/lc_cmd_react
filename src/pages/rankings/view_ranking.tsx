@@ -39,6 +39,8 @@ export default function ViewRankingRoute() {
           </Button>
           <RankingResultTable
             endpointLabel={humanizeEndpointLabel(selected.endpoint.url)}
+            endpointDescription={selected.endpoint.desc}
+            endpointArgs={selected.endpoint.args}
             result={data}
             args={requestArgs}
           />

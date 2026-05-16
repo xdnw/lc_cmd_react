@@ -93,15 +93,24 @@ const _cardTemplates: {
         label: "Rankings",
         bg: "#0f172a",
     },
-    "1244684694956675113": {
-        svg: mediaImage,
-        ad: true,
-        desc: "Get breaking news about ongoing conflicts and share in their discussions. Available on the Media discord server.",
-        subtitle: "Updates & Discussions",
-        invite: "https://discord.gg/aNg9DnzqWG",
-        label: "Join Now!",
-        bg: "#111",
+    "treaty_history": {
+        svg: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg" role="img"><rect width="320" height="160" fill="#0f172a"/><g fill="#060e1e" stroke="#060e1e" stroke-linecap="round" stroke-linejoin="round"><polygon points="88,102 152,58 1152,1058 1088,1102"/><polygon points="152,58 216,80 1216,1080 1152,1058"/><polygon points="216,80 252,116 1252,1116 1216,1080"/><polygon points="152,58 228,38 1228,1038 1152,1058"/><polygon points="228,38 216,80 1216,1080 1228,1038"/><polygon points="88,102 216,80 1216,1080 1088,1102"/><polygon points="72,86 104,86 1104,1086 1072,1086"/><polygon points="136,42 168,42 1168,1042 1136,1042"/><polygon points="200,64 232,64 1232,1064 1200,1064"/><polygon points="236,100 268,100 1268,1100 1236,1100"/><polygon points="212,22 244,22 1244,1022 1212,1022"/></g><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M88 102L152 58L216 80L252 116" stroke="#94a3b8" stroke-width="5"/><path d="M152 58L228 38L216 80L88 102" stroke="#22c55e" stroke-width="5"/></g><g stroke-width="4"><circle cx="88" cy="102" r="16" fill="#1e293b" stroke="#38bdf8"/><circle cx="152" cy="58" r="16" fill="#1e293b" stroke="#38bdf8"/><circle cx="216" cy="80" r="16" fill="#1e293b" stroke="#38bdf8"/><circle cx="252" cy="116" r="16" fill="#1e293b" stroke="#38bdf8"/><circle cx="228" cy="38" r="16" fill="#1e293b" stroke="#f59e0b"/></g><circle cx="152" cy="58" r="5" fill="#22c55e"/><circle cx="216" cy="80" r="5" fill="#22c55e"/><circle cx="228" cy="38" r="5" fill="#fef3c7"/></svg>`,
+        ad: false,
+        desc: "Explore historical treaty relationships between alliances as a connected graph.",
+        subtitle: "Treaty History",
+        invite: "https://treaty.locutus.link",
+        label: "View Treaties",
+        bg: "#0f172a",
     },
+    // "1244684694956675113": {
+    //     svg: mediaImage,
+    //     ad: true,
+    //     desc: "Get breaking news about ongoing conflicts and share in their discussions. Available on the Media discord server.",
+    //     subtitle: "Updates & Discussions",
+    //     invite: "https://discord.gg/aNg9DnzqWG",
+    //     label: "Join Now!",
+    //     bg: "#111",
+    // },
     // // loading image
     // "0": {
     //     img: "https://media.giphy.com/media/3oEjI6SIIHBdRxXI40/giphy.gif",

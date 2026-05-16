@@ -615,17 +615,13 @@ export default function BlitzPlannerPage() {
   const defenderNationIdSet = useMemo(() => new Set(defenderNationIds), [defenderNationIds]);
   const draftWarCounts = useMemo(() => {
     const counts = {
-      attackerIncoming: 0,
-      attackerOutgoing: 0,
-      defenderIncoming: 0,
-      defenderOutgoing: 0,
+      attackerDeclared: 0,
+      defenderDeclared: 0,
     };
     warFacts.forEach((fact) => {
       if (fact.source === "existing") return;
-      if (attackerNationIdSet.has(fact.declarerNationId)) counts.attackerOutgoing += 1;
-      if (attackerNationIdSet.has(fact.targetNationId)) counts.attackerIncoming += 1;
-      if (defenderNationIdSet.has(fact.declarerNationId)) counts.defenderOutgoing += 1;
-      if (defenderNationIdSet.has(fact.targetNationId)) counts.defenderIncoming += 1;
+      if (attackerNationIdSet.has(fact.declarerNationId)) counts.attackerDeclared += 1;
+      if (defenderNationIdSet.has(fact.declarerNationId)) counts.defenderDeclared += 1;
     });
     return counts;
   }, [attackerNationIdSet, defenderNationIdSet, warFacts]);
@@ -654,17 +650,11 @@ export default function BlitzPlannerPage() {
       return changed ? next : current;
     });
   }, [assignments, editLockedByTrace]);
-  const clearAttackerOffWars = useCallback(() => {
+  const clearAttackerDeclaredWars = useCallback(() => {
     clearDraftWars("declarer", attackerNationIds);
   }, [attackerNationIds, clearDraftWars]);
-  const clearAttackerDefWars = useCallback(() => {
-    clearDraftWars("target", attackerNationIds);
-  }, [attackerNationIds, clearDraftWars]);
-  const clearDefenderOffWars = useCallback(() => {
+  const clearDefenderDeclaredWars = useCallback(() => {
     clearDraftWars("declarer", defenderNationIds);
-  }, [clearDraftWars, defenderNationIds]);
-  const clearDefenderDefWars = useCallback(() => {
-    clearDraftWars("target", defenderNationIds);
   }, [clearDraftWars, defenderNationIds]);
   const declareSelectedManualWars = useCallback((direction: "offensive" | "defensive") => {
     if (editLockedByTrace) {
@@ -773,18 +763,14 @@ export default function BlitzPlannerPage() {
             />
             <BlitzExecuteBand
               editLocked={editLockedByTrace}
-              attackerOutgoingWarCount={draftWarCounts.attackerOutgoing}
-              attackerIncomingWarCount={draftWarCounts.attackerIncoming}
-              defenderOutgoingWarCount={draftWarCounts.defenderOutgoing}
-              defenderIncomingWarCount={draftWarCounts.defenderIncoming}
+              attackerDeclaredWarCount={draftWarCounts.attackerDeclared}
+              defenderDeclaredWarCount={draftWarCounts.defenderDeclared}
               running={requestStatus !== "idle"}
               showCopyTsv={assignments.length > 0}
               onDeclareOffensive={declareOffensive}
               onDeclareDefensive={declareDefensive}
-              onClearAttackerOffWars={clearAttackerOffWars}
-              onClearAttackerDefWars={clearAttackerDefWars}
-              onClearDefenderOffWars={clearDefenderOffWars}
-              onClearDefenderDefWars={clearDefenderDefWars}
+              onClearAttackerDeclaredWars={clearAttackerDeclaredWars}
+              onClearDefenderDeclaredWars={clearDefenderDeclaredWars}
               onRunPlanner={runPlanner}
               onOpenCopyTsv={openCopyTsvDialog}
             />

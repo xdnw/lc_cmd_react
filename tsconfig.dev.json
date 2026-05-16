@@ -8,6 +8,30 @@
     "noEmit": true,
 //    "checkJs": false
   },
+  "watchOptions": {
+    "excludeDirectories": [
+        "**/node_modules/**",
+        "**/dist/**",
+        "**/.git/**",
+        "**/build/**",
+        "**/target/**",
+        "**/.git/objects/**",
+        "**/.git/subtree-cache/**",
+        "**/.next/**",
+        "**/.turbo/**",
+        "**/.cache/**",
+        "**/.venv/**",
+        "**/venv/**",
+        "**/.gradle/**",
+        "**/.idea/**",
+        "**/config/**",
+        "**/data/**",
+        "**/database/**",
+        "**/docs/**",
+        "**/files/**",
+        "**/tools/**",
+    ]
+  }
 //  "include": ["src/**/*.ts", "src/**/*.tsx"],
 //  "exclude": ["node_modules", "dist"]
 }

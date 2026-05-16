@@ -337,24 +337,20 @@ export function BlitzPlanRunSettingsBand(props: BlitzPlanRunSettingsBandProps) {
 
 export type BlitzExecuteBandProps = {
   editLocked: boolean;
-  attackerOutgoingWarCount: number;
-  attackerIncomingWarCount: number;
-  defenderOutgoingWarCount: number;
-  defenderIncomingWarCount: number;
+  attackerDeclaredWarCount: number;
+  defenderDeclaredWarCount: number;
   running: boolean;
   showCopyTsv: boolean;
   onDeclareOffensive: () => void;
   onDeclareDefensive: () => void;
-  onClearAttackerOffWars: () => void;
-  onClearAttackerDefWars: () => void;
-  onClearDefenderOffWars: () => void;
-  onClearDefenderDefWars: () => void;
+  onClearAttackerDeclaredWars: () => void;
+  onClearDefenderDeclaredWars: () => void;
   onRunPlanner: () => void;
   onOpenCopyTsv: () => void;
 };
 
-function clearWarButtonLabel(count: number, side: "attacker" | "defender", direction: "off" | "def"): string {
-  return `Clear ${count} ${side} ${direction} ${count === 1 ? "war" : "wars"}`;
+function clearWarButtonLabel(count: number, side: "attacker" | "defender"): string {
+  return `Remove ${count} ${side} declared ${count === 1 ? "war" : "wars"}`;
 }
 
 export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
@@ -384,10 +380,8 @@ export function BlitzExecuteBand(props: BlitzExecuteBandProps) {
             <DropdownMenuItem data-direction="offensive" onClick={handleDeclareMenuClick}>Offensive declarations</DropdownMenuItem>
             <DropdownMenuItem data-direction="defensive" onClick={handleDeclareMenuClick}>Defensive declarations</DropdownMenuItem>
         </DropdownActionButton>
-        <Button size="sm" variant="outline" onClick={props.onClearAttackerOffWars} disabled={props.editLocked || props.attackerOutgoingWarCount === 0}>{clearWarButtonLabel(props.attackerOutgoingWarCount, "attacker", "off")}</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearAttackerDefWars} disabled={props.editLocked || props.attackerIncomingWarCount === 0}>{clearWarButtonLabel(props.attackerIncomingWarCount, "attacker", "def")}</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearDefenderOffWars} disabled={props.editLocked || props.defenderOutgoingWarCount === 0}>{clearWarButtonLabel(props.defenderOutgoingWarCount, "defender", "off")}</Button>
-        <Button size="sm" variant="outline" onClick={props.onClearDefenderDefWars} disabled={props.editLocked || props.defenderIncomingWarCount === 0}>{clearWarButtonLabel(props.defenderIncomingWarCount, "defender", "def")}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearAttackerDeclaredWars} disabled={props.editLocked || props.attackerDeclaredWarCount === 0}>{clearWarButtonLabel(props.attackerDeclaredWarCount, "attacker")}</Button>
+        <Button size="sm" variant="outline" onClick={props.onClearDefenderDeclaredWars} disabled={props.editLocked || props.defenderDeclaredWarCount === 0}>{clearWarButtonLabel(props.defenderDeclaredWarCount, "defender")}</Button>
         <Button size="sm" onClick={props.onRunPlanner} disabled={props.running}>{props.running ? "Running..." : "Run planner"}</Button>
         {props.showCopyTsv ? (
           <Button size="sm" variant="outline" onClick={props.onOpenCopyTsv}>

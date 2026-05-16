@@ -319,6 +319,20 @@ describe("normalizeGuildSettingRows", () => {
         expect(result.rows[0]?.editor.initialValue).toBe(result.rows[0]?.value.rawText);
         expect(normalizeArgInitialValue(breakdown, result.rows[0]?.editor.initialValue ?? "")).toBe(`{${keys[0]}=1.5,${keys[1]}=2.5,${keys[2]}=3.5}`);
     });
+
+    it("falls back to raw text when a backend renderer name is invalid", () => {
+        const result = normalizeGuildSettingRows({
+            cells: [
+                [],
+                ["AUTONICK", "text", "DEFAULT", "NONE", "Help text", "nick", "nick", false, false, true, null],
+            ],
+            renderers: [undefined, undefined, "enum:DefinitelyMissingRendererOption", "enum:DefinitelyMissingRendererOption"],
+        } as never);
+
+        expect(result.rows[0]?.metadata.category).toBe("DEFAULT");
+        expect(result.rows[0]?.metadata.subgroup).toBe("NONE");
+        expect(result.rowParseErrors).toEqual([]);
+    });
 });
 
 describe("estimateSettingsItemHeight", () => {

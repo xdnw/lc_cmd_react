@@ -1,7 +1,7 @@
 import { createElement, isValidElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { queryAllRows } from "./legacyTableAdapter";
+import { createWebTableColumnsInfo, queryAllRows } from "./legacyTableAdapter";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 import type { ConfigColumns } from "./DataTable";
 import { createLegacyRendererColumnBridge, getLegacyRendererCustomCellKey } from "./legacyRendererNormalization";
@@ -89,5 +89,20 @@ describe("createInMemoryDataTableModel", () => {
     expect(page.rows.map((row) => row.id)).toEqual([42, 84]);
     expect(adapter.getRawRowById(84)).toEqual([84]);
     expect(adapter.getSourceRowIndex(84)).toBe(1);
+  });
+
+  it("ignores invalid backend renderer names instead of throwing", () => {
+    const columnsInfo = createWebTableColumnsInfo({
+      webTable: {
+        cells: [["Name"], ["Alpha"]],
+        renderers: ["enum:DefinitelyMissingRendererOption"],
+        errors: [],
+      },
+      requestedColumns: new Map([["{getname}", null]]),
+    });
+
+    expect(columnsInfo).toHaveLength(1);
+    expect(columnsInfo[0]?.cell).toBeUndefined();
+    expect(columnsInfo[0]?.customCellRenderers).toBeUndefined();
   });
 });

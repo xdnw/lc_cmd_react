@@ -4,7 +4,7 @@ import { QueryResult } from "@/lib/BulkQuery";
 import type { GuildSettingCategory, GuildSettingSubgroup, WebTable, WebTableError } from "@/lib/apitypes";
 import { COMMANDS } from "@/lib/commands";
 import type { JSONValue } from "@/lib/internaltypes";
-import { getRenderer } from "@/components/ui/renderers";
+import { getRendererFromUnknown } from "@/components/ui/renderers";
 import { CM, getTypeBreakdown, type TypeBreakdown } from "@/utils/Command";
 
 type GuildSettingPlaceholderCommand = keyof typeof COMMANDS.placeholders["GuildSetting"]["commands"];
@@ -169,7 +169,7 @@ function readTextColumn(
     }
 
     const rendererType = backendRenderers[column.index];
-    const display = rendererType ? getRenderer(rendererType)?.display : undefined;
+    const display = getRendererFromUnknown(rendererType)?.display;
     if (!display) {
         return toText(rawValue);
     }

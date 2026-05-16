@@ -52,6 +52,7 @@ export const RENDERERS = {
 
 const namedRendererTypes = new Set<string>(Object.keys(RENDERERS));
 const commandOptionNames = new Set<string>(Object.keys(COMMANDS.options));
+const warnedInvalidRendererTypes = new Set<string>();
 
 function isCommandOptionName(value: string): value is CommandOptionName {
     return commandOptionNames.has(value);
@@ -67,6 +68,33 @@ export function isEnumRendererType(type: string): type is EnumRendererType {
 
 export function isRendererType(type: string): type is RendererType {
     return isNamedRendererType(type) || isEnumRendererType(type);
+}
+
+function warnInvalidRendererType(type: string): void {
+    if (!import.meta.env.DEV || warnedInvalidRendererTypes.has(type)) {
+        return;
+    }
+
+    warnedInvalidRendererTypes.add(type);
+    console.warn(`Unknown renderer type \"${type}\" received from table data; falling back to default text rendering.`);
+}
+
+export function parseRendererType(type: string | null | undefined): RendererType | undefined {
+    if (!type) {
+        return undefined;
+    }
+
+    if (isRendererType(type)) {
+        return type;
+    }
+
+    warnInvalidRendererType(type);
+    return undefined;
+}
+
+export function getRendererFromUnknown(type: string | null | undefined): ObjectColumnRender | undefined {
+    const parsed = parseRendererType(type);
+    return parsed ? getRenderer(parsed) : undefined;
 }
 
 export function percent_100(value: number): string {

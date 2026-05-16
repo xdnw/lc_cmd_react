@@ -9,7 +9,7 @@ tools:
   - search/codebase
   - search/usages
   - search/changes
-model: ["DeepSeek V4 Pro (deepseek)", "DeepSeek V4 Flash (deepseek)", "Raptor mini (Preview) (copilot)", "GPT-5 mini (copilot)"]
+model: ["GPT-5.4 (copilot)", "DeepSeek V4 Pro (deepseek)", "DeepSeek V4 Flash (deepseek)", "Raptor mini (Preview) (copilot)", "GPT-5 mini (copilot)"]
 user-invocable: false
 disable-model-invocation: false
 target: vscode

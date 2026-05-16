@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { JSONValue } from "@/lib/internaltypes";
 import type { WebTable } from "@/lib/apitypes";
-import { getRenderer } from "@/components/ui/renderers";
+import { getRendererFromUnknown } from "@/components/ui/renderers";
 
 import type { TableDataProvider, TableQueryState, TableRowId } from "./grid/types";
 import type { ClientColumnOverlay, ConfigColumns } from "./DataTable";
@@ -174,7 +174,7 @@ export function createWebTableColumnsInfo(options: {
     const columnKey = requestedKeys[index];
     const bridgeColumnKey = columnKey ? toLegacyPlaceholderColumnId(columnKey) : `column:${index}`;
     const overrideRenderer = resolveColumnRendererOverride(options.columnRenderers, columnKey, columnTitle);
-    const backendRenderer = renderFuncNames[index] ? getRenderer(renderFuncNames[index]) : undefined;
+    const backendRenderer = getRendererFromUnknown(renderFuncNames[index]);
     return {
       title: formatColName(columnTitle),
       index,

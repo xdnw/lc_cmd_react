@@ -29,7 +29,7 @@ describe("appRoutes shared header metadata", () => {
   it("reuses canonical tabs for detail routes in the same section", () => {
     const tabs = buildSectionHeaderTabs(routeConfigs, "/temporary-conflicts");
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["Tables", "Conflicts"]);
+    expect(tabs.map((tab) => tab.label)).toEqual(["Tables", "Chart Viewer", "Rankings", "Conflicts"]);
     expect(tabs.find((tab) => tab.active)?.to).toBe("/conflicts");
   });
 
@@ -119,7 +119,10 @@ describe("appRoutes shared header metadata", () => {
       "Damage Finder",
       "Spy Targets",
       "Tables",
+      "Chart Viewer",
+      "Rankings",
       "Conflicts",
+      "Multi Checker",
       "Server Settings",
       "Roles",
       "Coalitions",
@@ -128,5 +131,63 @@ describe("appRoutes shared header metadata", () => {
     expect(labels).not.toContain("Guild Select");
     expect(labels).not.toContain("Command");
     expect(labels).not.toContain("Command Preview");
+  });
+
+  it("maps chart, rankings, and multi detail flows back to canonical sidebar entries", () => {
+    expect(buildAppSidebarSections(routeConfigs, "/view_graph/score")).toContainEqual(
+      expect.objectContaining({
+        label: "Stats",
+        active: true,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            label: "Chart Viewer",
+            to: "/edit_graph",
+            active: true,
+          }),
+        ]),
+      }),
+    );
+
+    expect(buildAppSidebarSections(routeConfigs, "/view_ranking/score")).toContainEqual(
+      expect.objectContaining({
+        label: "Stats",
+        active: true,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            label: "Rankings",
+            to: "/edit_ranking",
+            active: true,
+          }),
+        ]),
+      }),
+    );
+
+    expect(buildAppSidebarSections(routeConfigs, "/multi_v2/test-nation")).toContainEqual(
+      expect.objectContaining({
+        label: "Internal Affairs",
+        active: true,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            label: "Multi Checker",
+            to: "/multi_v2",
+            active: true,
+          }),
+        ]),
+      }),
+    );
+
+    expect(buildAppSidebarSections(routeConfigs, "/multi/test-nation")).toContainEqual(
+      expect.objectContaining({
+        label: "Internal Affairs",
+        active: true,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            label: "Multi Checker",
+            to: "/multi_v2",
+            active: true,
+          }),
+        ]),
+      }),
+    );
   });
 });

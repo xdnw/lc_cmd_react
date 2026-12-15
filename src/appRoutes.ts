@@ -6,7 +6,7 @@ import type { LazyIconName } from "@/components/ui/IconManifest";
 import { TAX_EXPENSE_ROUTE_SEARCH_PARAMS } from "@/pages/tax_expenses/taxExpensesState";
 import { WAR_FINDER_ROUTE_SEARCH_PARAMS } from "@/pages/war_finder/warFinderState";
 
-export type AppNavSection = "Home" | "Member" | "Economy" | "War" | "Stats" | "Server" | "Commands";
+export type AppNavSection = "Home" | "Member" | "Economy" | "War" | "Stats" | "Internal Affairs" | "Server" | "Commands";
 export type AppRouteSearchParamInput = string | readonly string[] | null | undefined;
 export type AppRoutePath = string | readonly string[];
 export type AppRouteElement = () => Promise<{ default: ComponentType }>;
@@ -763,6 +763,10 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
   defineRoute(["/edit_graph", "/edit_graph/:type"] as const, {
     label: "Edit Graph",
+    navigation: {
+      sidebarLabel: "Chart Viewer",
+      sectionPath: "/edit_graph",
+    },
     element: () => import("./pages/graphs/edit_graph"),
     shell: {
       section: "Stats",
@@ -770,6 +774,9 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
   defineRoute("/view_graph/:type", {
     label: "View Graph",
+    navigation: {
+      sectionPath: "/edit_graph",
+    },
     element: () => import("./pages/graphs/view_graph"),
     shell: {
       section: "Stats",
@@ -784,6 +791,10 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
   defineRoute(["/edit_ranking", "/edit_ranking/:type"] as const, {
     label: "Edit Ranking",
+    navigation: {
+      sidebarLabel: "Rankings",
+      sectionPath: "/edit_ranking",
+    },
     element: () => import("./pages/rankings/edit_ranking"),
     shell: {
       section: "Stats",
@@ -791,6 +802,9 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
   defineRoute("/view_ranking/:type", {
     label: "View Ranking",
+    navigation: {
+      sectionPath: "/edit_ranking",
+    },
     element: () => import("./pages/rankings/view_ranking"),
     shell: {
       section: "Stats",
@@ -813,15 +827,16 @@ export const routeConfigs: AppRouteConfig[] = [
   defineRoute("/multi/:nation", {
     label: "Multi Investigation",
     element: () => import("./pages/a2/nation/multi"),
-    shell: {
-      section: "Stats",
-    },
   }),
   defineRoute("/multi_v2/:nation?", {
     label: "Multi Investigation",
+    navigation: {
+      sidebarLabel: "Multi Checker",
+      sectionPath: "/multi_v2",
+    },
     element: () => import("./pages/a2/nation/multi_2"),
     shell: {
-      section: "Stats",
+      section: "Internal Affairs",
     },
   }),
   defineRoute("/conflicts", {

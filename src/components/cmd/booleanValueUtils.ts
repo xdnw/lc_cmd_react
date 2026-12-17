@@ -55,9 +55,6 @@ export function serializeBooleanValue(
     }
 
     const normalized = normalizeBooleanControlValue(trimmed);
-    if (normalized === "0" && options.optional) {
-        return "";
-    }
 
     return formatBooleanOutput(normalized);
 }

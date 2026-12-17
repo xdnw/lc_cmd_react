@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 
 import type { WebTable } from "@/lib/apitypes";
 import type { JSONValue } from "@/lib/internaltypes";
 
 import type { ClientColumnOverlay, ConfigColumns, TableRenderModel, TableRowSelection } from "./DataTable";
-import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
+import { useConfigColumnsState } from "./configColumnsState";
 import { createLegacyWebTableAdapter, createWebTableColumnsInfo } from "./legacyTableAdapter";
-import { getConfigColumnId } from "./tableCore";
 import type { ColumnRendererInput } from "./legacyRendererNormalization";
+import type { ComparisonPeriod } from "./comparisonPeriod";
 
 export function useLoadedWebTableModel(options: {
   webTable: WebTable;
+  placeholderType: string;
   columns: Map<string, string | null>;
+  generation?: number;
+  comparisonPeriod?: ComparisonPeriod;
   clientColumns?: ClientColumnOverlay[];
   columnRenderers?: Record<string, ColumnRendererInput>;
   columnOrder?: string[];
@@ -20,42 +23,39 @@ export function useLoadedWebTableModel(options: {
   rowSelection?: TableRowSelection;
   transformRows?: (rows: JSONValue[][]) => JSONValue[][];
 }) {
+  const { webTable, placeholderType, columns, clientColumns, columnRenderers, columnOrder, rowClassName, transformRows, generation, comparisonPeriod } = options;
+  const rowIdResolver = options.getRowId ?? options.rowSelection?.getRowId;
+  const cells = webTable.cells;
   const rows = useMemo(() => {
-    const rawRows = options.webTable.cells.slice(1) as JSONValue[][];
-    return options.transformRows ? options.transformRows([...rawRows]) : rawRows;
-  }, [options.transformRows, options.webTable.cells]);
+    const rawRows = cells.slice(1) as JSONValue[][];
+    return transformRows ? transformRows([...rawRows]) : rawRows;
+  }, [transformRows, cells]);
 
   const sourceColumnsInfo = useMemo(() => createWebTableColumnsInfo({
-    webTable: options.webTable,
-    requestedColumns: options.columns,
-    clientColumns: options.clientColumns,
-    columnRenderers: options.columnRenderers,
-    columnOrder: options.columnOrder,
-  }), [options.clientColumns, options.columnOrder, options.columnRenderers, options.columns, options.webTable]);
+    webTable,
+    placeholderType,
+    requestedColumns: columns,
+    clientColumns,
+    columnRenderers,
+    columnOrder,
+    comparisonPeriod,
+  }), [clientColumns, columnOrder, columnRenderers, columns, comparisonPeriod, placeholderType, webTable]);
 
-  const [columnsInfo, setColumnsInfo] = useState<ConfigColumns[]>(sourceColumnsInfo);
-  const sourceColumnIdsRef = useRef(sourceColumnsInfo.map((column) => getConfigColumnId(column) ?? `column:${column.index}`));
-
-  useEffect(() => {
-    const nextSourceColumnIds = sourceColumnsInfo.map((column) => getConfigColumnId(column) ?? `column:${column.index}`);
-    const previousSourceColumnIds = sourceColumnIdsRef.current;
-    sourceColumnIdsRef.current = nextSourceColumnIds;
-    setColumnsInfo((current) => mergeConfigColumnsState(current, sourceColumnsInfo, previousSourceColumnIds, nextSourceColumnIds));
-  }, [sourceColumnsInfo]);
+  const [columnsInfo, setColumnsInfo] = useConfigColumnsState(sourceColumnsInfo, generation);
 
   const model = useMemo<TableRenderModel>(() => createLegacyWebTableAdapter({
     rows,
     columnsInfo,
-    clientColumns: options.clientColumns,
-    rowClassName: options.rowClassName,
-    getRowId: options.getRowId ?? options.rowSelection?.getRowId,
-  }), [columnsInfo, options.clientColumns, options.getRowId, options.rowClassName, options.rowSelection?.getRowId, rows]);
+    clientColumns,
+    rowClassName,
+    getRowId: rowIdResolver,
+  }), [columnsInfo, clientColumns, rowIdResolver, rowClassName, rows]);
 
   return {
     sourceColumnsInfo,
     columnsInfo,
     setColumnsInfo,
     model,
-    errors: options.webTable.errors ?? [],
+    errors: webTable.errors ?? [],
   };
 }

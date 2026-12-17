@@ -18,6 +18,7 @@ import {
 } from "react-router";
 
 import { resolveAppRouteConfig, type AppRouteConfig, type RecentPageCachePolicy } from "@/appRoutes";
+import { getSanitizedCommandSearch } from "@/components/cmd/commandBrowserNavigation";
 
 const RECENT_PAGE_CACHE_LIMIT = 3;
 const GLOBAL_IGNORED_SEARCH_PARAMS = new Set([
@@ -71,7 +72,10 @@ export function normalizeRecentPageSearchParams(search: string, policy?: RecentP
   return serialized ? `?${serialized}` : "";
 }
 
-export function buildRecentPageCacheKey(pathname: string, search: string, policy?: RecentPageCachePolicy): string {
+export function buildRecentPageCacheKey(pathname: string, search: string, policy?: RecentPageCachePolicy, locationKey?: string): string {
+  // The builder rewrites its draft URL within the same history entry. Its
+  // applied rows are not a cache of that draft URL.
+  if (policy?.historyEntry && locationKey) return `${pathname}@${locationKey}`;
   return `${pathname}${normalizeRecentPageSearchParams(search, policy)}`;
 }
 
@@ -151,14 +155,18 @@ export default function RecentPageKeepAlive({
 
   const matchedRouteConfig = useMemo(() => resolveAppRouteConfig(routeConfigs, location.pathname), [location.pathname, routeConfigs]);
   const cachePolicy = matchedRouteConfig?.cachePolicy;
-  const isCacheableRoute = Boolean(cachePolicy?.mode === "recent");
+  // Do not cache or render a legacy argument-bearing route before the shell
+  // replaces its URL. Retain other same-scope pages during that replacement.
+  const needsCommandSanitizing = getSanitizedCommandSearch(location.pathname, location.search) !== null;
+  const isCacheableRoute = !needsCommandSanitizing && Boolean(cachePolicy?.mode === "recent");
   const activeCacheKey = useMemo(() => {
     if (!isCacheableRoute) {
       return null;
     }
 
-    return buildRecentPageCacheKey(location.pathname, location.search, cachePolicy);
-  }, [cachePolicy, isCacheableRoute, location.pathname, location.search]);
+    const retainedHistoryKey = typeof location.state?.lcHistoryEntryKey === "string" ? location.state.lcHistoryEntryKey : location.key;
+    return buildRecentPageCacheKey(location.pathname, location.search, cachePolicy, retainedHistoryKey);
+  }, [cachePolicy, isCacheableRoute, location.pathname, location.search, location.key, location.state]);
   const snapshot = useMemo<CachedRouteSnapshot>(() => ({
     dataRouter: dataRouterContext,
     dataRouterState: dataRouterStateContext,
@@ -264,7 +272,7 @@ export default function RecentPageKeepAlive({
       {cacheEntries.map((entry) => (
         <FrozenCachedRoute key={entry.key} entry={entry} isActive={entry.key === activeCacheKey} />
       ))}
-      {!activeCacheKey && outlet}
+      {!activeCacheKey && !needsCommandSanitizing && outlet}
     </>
   );
 }

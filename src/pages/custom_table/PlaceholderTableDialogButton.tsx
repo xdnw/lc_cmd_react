@@ -62,11 +62,13 @@ function areColumnsEquivalent(left: readonly ConfigColumns[], right: readonly Co
       && column.key === other.key
       && column.source === other.source
       && column.width === other.width
+      && column.align === other.align
+      && column.pinIdentity === other.pinIdentity
+      && column.onCellAction === other.onCellAction
       && column.sortable === other.sortable
       && column.editable === other.editable
       && column.draggable === other.draggable
       && column.exportable === other.exportable
-      && column.hideOnMobile === other.hideOnMobile
       && column.cellClassName === other.cellClassName
       && column.headerCellClassName === other.headerCellClassName
       && column.cell === other.cell
@@ -108,11 +110,9 @@ function normalizePlaceholderTableCustomizationItems(
 
   for (const item of items) {
     const normalizedValue = normalizePlaceholderColumnExpression(item.value ?? "");
-    const normalizedId = knownColumnsById.has(item.id)
-      ? item.id
-      : normalizedValue
-        ? toPlaceholderColumnId(normalizedValue)
-        : item.id;
+    const normalizedId = item.source === "placeholder" && normalizedValue
+      ? toPlaceholderColumnId(normalizedValue)
+      : item.id;
 
     if (seenIds.has(normalizedId)) {
       continue;
@@ -236,6 +236,7 @@ function PlaceholderTableDialogContent({
   const table = useRef<DataTableHandle>(null);
   const { sourceColumnsInfo, setColumnsInfo, model } = useLoadedWebTableModel({
     webTable,
+    placeholderType: type,
     columns: requestedColumns,
     clientColumns,
     columnRenderers,

@@ -187,6 +187,9 @@ describe("commandKeyboard", () => {
     const link = document.createElement("a");
     link.href = "#test";
     expect(shouldFocusCommandShellFromPointerTarget(link)).toBe(false);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    button.append(svg);
+    expect(shouldFocusCommandShellFromPointerTarget(svg)).toBe(false);
   });
 
   it("exposes shared composition and active-index helpers", () => {

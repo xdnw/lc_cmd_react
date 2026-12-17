@@ -13,9 +13,9 @@ export const resourceTypeTab: TabDefault = {
         Price: {
             value: CM.placeholders('ResourceType').array()
                 .add({ cmd: 'getname', alias: 'Resource' })
-                .add({ cmd: 'getlow', alias: 'Low' })
-                .add({ cmd: 'gethigh', alias: 'High' })
-                .add({ cmd: 'getmargin', alias: 'Margin' })
+                .add({ cmd: 'gethigh', alias: 'Buy $/unit' })
+                .add({ cmd: 'getlow', alias: 'Sell $/unit' })
+                .add({ cmd: 'getmargin', alias: 'Spread $/unit' })
                 .shorten().build2d(),
             sort: { idx: 0, dir: 'asc' },
         },

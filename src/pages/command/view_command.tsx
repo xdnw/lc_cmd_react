@@ -1,9 +1,9 @@
 import { COMMAND } from "../../lib/endpoints";
 import { useDialog } from "../../components/layout/DialogContext";
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { RenderResponse } from "@/components/cmd/useCommandExecution";
 import { WebViewCommand } from "../../lib/apitypes";
-import { Link, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import CopyToClipboard from "../../components/ui/copytoclipboard";
 import { AnyCommandPath, CommandArguments, CommandPath } from "../../utils/Command";
@@ -11,15 +11,15 @@ import { COMMANDS } from "../../lib/commands";
 import CommandsPage from "../commands";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import type { ShowDialogFn } from "@/lib/dialog";
-import { buildArgsQueryString, readRouteArgsFromLocation } from "@/lib/routeArgs";
+import CommandPage from "./index";
+import { useCommandLauncher } from "@/components/cmd/CommandLauncherContext";
 
 export default function ViewCommandPage() {
     const { command } = useParams<{ command: string }>();
-    const args = readRouteArgsFromLocation();
-    if (!command) {
-        return <CommandsPage />
-    }
-    return <ViewCommand command={command.split(" ") as AnyCommandPath} args={args as Partial<CommandArguments<typeof COMMANDS.commands, AnyCommandPath>>} />;
+    // Server metadata "viewable" does not guarantee absence of side effects
+    // (e.g. commands that populate a sheet). A URL is never execution intent.
+    // Open the same editable command page for a deliberate review and run.
+    return command ? <CommandPage /> : <CommandsPage />;
 }
 
 export function ViewCommand<P extends AnyCommandPath>(
@@ -29,13 +29,17 @@ export function ViewCommand<P extends AnyCommandPath>(
         className?: string
     }) {
     const { showDialog } = useDialog();
-    const queryString = buildArgsQueryString(args as Record<string, string | string[] | undefined>);
-    const editUrl = `${process.env.BASE_PATH}command/${command.join(" ")}${queryString ? `?${queryString}` : ""}`;
+    const navigate = useNavigate();
+    const { rememberRouteDraft } = useCommandLauncher();
+    const commandPath = command.join(" ");
+    const edit = useCallback(() => {
+        const values = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)) as Record<string, string | string[]>;
+        const state = rememberRouteDraft({ kind: "command", path: commandPath, values });
+        navigate({ pathname: `/command/${commandPath}`, search: "" }, { state });
+    }, [args, commandPath, navigate, rememberRouteDraft]);
 
     return <>
-        <Button variant="outline" size="sm" asChild>
-            <Link to={editUrl}>Edit</Link>
-        </Button>
+        <Button variant="outline" size="sm" onClick={edit}>Edit</Button>
         <Button variant="outline" size="sm" asChild className="ms-1">
             <CopyToClipboard text="Copy Command" copy={`/${command.join(" ")} ${Object.entries(args).map(([key, value]) => `${key}:${value as string}`).join(" ")}`}
                 className="no-underline" />

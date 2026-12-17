@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
-import { EndpointFilterPanel } from "@/components/api/EndpointFilterPanel";
 import { useSession } from "@/components/api/SessionContext";
 import { useSearchParamFilterDraft } from "@/components/api/useSearchParamFilterDraft";
-import CommandDialogButton from "@/components/cmd/CommandDialogButton";
+import GrowthCostsButton from "@/components/cmd/GrowthCostsButton";
 import { usePageHeader, type PageHeaderConfig } from "@/components/layout/PageHeaderContext";
-import { FilterBadgeRow } from "@/components/ui/FilterBadgeRow";
-import { ResourceBreakdownPanel } from "@/components/ui/ResourceBreakdownPanel";
-import { ResourceMapText, createCopyableResourceMapRenderer } from "@/components/ui/resourceMap";
+import { ResourceMapText } from "@/components/ui/resourceMap";
 import { TransactionNoteBadges } from "@/components/ui/TransactionNoteBadges";
-import { BlockCopyButton } from "@/components/ui/block-copy-button";
 import Badge from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,20 +16,29 @@ import { getRenderer, isRendererType, type RendererType } from "@/components/ui/
 import type { TaxExpenseBracket, WebTable } from "@/lib/apitypes";
 import { TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_NATION } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
-import { placeholder, placeholderWithArgs } from "@/lib/placeholders";
+import { placeholder } from "@/lib/placeholders";
 import { bulkQueryOptions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
 import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
-import type { ClientColumnOverlay, ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import type { ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
 import { createTableCellModel } from "@/pages/custom_table/grid/types";
 import { createLegacyRendererColumnBridge } from "@/pages/custom_table/legacyRendererNormalization";
 import PlaceholderTableDialogButton from "@/pages/custom_table/PlaceholderTableDialogButton";
 import type { TableColumnCustomization, TableColumnCustomizationItem } from "@/pages/custom_table/TableToolbar";
 import { formatColName, normalizePlaceholderColumnExpression, toPlaceholderColumnId, type TableUrlColumnInput } from "@/pages/custom_table/table_util";
-import { useIdSelection } from "@/utils/useIdSelection";
 
-import { TaxExpenseValueStrip } from "./TaxExpenseValueStrip";
+import { ArrowLeft, ChevronDown, ChevronRight } from "lucide-react";
+import { InspectableValue } from "@/components/ui/InspectableValue";
+import { formatResourceQuantity } from "@/components/ui/resourceQuantity";
+import { TaxPolicyButton } from "./RequiredTaxRatesButton";
+import { SelectedTaxMemberActions, TaxPolicyMemberButton } from "./TaxPolicyMemberActions";
+import { TaxBracketAssignmentButton, useCurrentTaxBrackets, type CurrentTaxCatalog } from "./TaxBracketActions";
+import { TaxExpenseSummaryFilter } from "./TaxExpenseSummaryFilter";
+import { TaxExpenseComparison, type SummarySection } from "./TaxExpenseComparison";
+import { TaxExpenseResourceComparison, totalMarketValue } from "./TaxExpenseResourceComparison";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { CURRENT_MEMBER_COLUMNS, currentBracketLabel, parseCurrentMember } from "./currentTaxBrackets";
 import {
   TAX_EXPENSE_NATION_TABLE_COLUMNS,
   TAX_EXPENSE_RESOURCE_PRICE_COLUMNS,
@@ -44,42 +49,25 @@ import {
   buildResourceTypeSelection,
   buildSummaryBracketArgs,
   buildSummaryEndpointArgs,
-  buildSummaryFilterBadges,
   buildSummaryFilterSignature,
   buildSummaryNationArgs,
-  formatBracketMeta,
   formatBracketTitle,
   formatCountLabel,
   formatMonetaryAmount,
-  formatResourceCopyMap,
   formatTaxExpenseTimestamp,
-  getResourceBreakdownRows,
-  getResourceMoneyValue,
   parseTaxExpenseNationTable,
   parseTaxExpenseResourcePrices,
   parseTaxExpenseSummaryFilters,
-  subtractResourceArrays,
   writeTaxExpenseSummaryFilters,
-  type TaxExpenseDisplayMode,
   type TaxExpenseNationMeta,
   type TaxExpenseResourcePriceMap,
   type TaxExpenseSummaryFilters,
 } from "./taxExpensesState";
 
-type SummarySection = {
-  taxId: number;
-  bracket?: TaxExpenseBracket["bracket"];
-  nationCount: number;
-  incomeValue: number;
-  expenseValue: number;
-  netValue: number;
-  income: number[];
-  expense: number[];
-};
+const EMPTY_MEMBER_SELECTION = new Set<number>();
 
 type TaxExpenseBracketRowLike = {
   nationId: number;
-  currentTaxId?: number;
   netValue: number;
   incomeValue?: number;
   expenseValue?: number;
@@ -108,7 +96,7 @@ const NATION_QUERY_INDEX = {
 } as const;
 
 const TAX_EXPENSE_NATION_VISIBLE_PLACEHOLDERS = [
-  { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[1], title: "Nation", width: 220 },
+  { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[1], title: "Nation", width: 184 },
   { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[3], title: "Cities", width: 84 },
   { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[6], title: "Projects", width: 96 },
   { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[7], title: "Infra", width: 96 },
@@ -116,11 +104,11 @@ const TAX_EXPENSE_NATION_VISIBLE_PLACEHOLDERS = [
   { value: TAX_EXPENSE_NATION_TABLE_COLUMNS[9], title: "Color", width: 74 },
 ] as const;
 
-const TAX_EXPENSE_NATION_SUPPORT_PLACEHOLDER_SET = new Set<string>(TAX_EXPENSE_NATION_TABLE_COLUMNS);
+const TAX_EXPENSE_NATION_SUPPORT_PLACEHOLDER_SET = new Set<string>([...TAX_EXPENSE_NATION_TABLE_COLUMNS, ...CURRENT_MEMBER_COLUMNS]);
 const TAX_EXPENSE_NATION_VISIBLE_PLACEHOLDER_ID_SET = new Set<string>(
   TAX_EXPENSE_NATION_VISIBLE_PLACEHOLDERS.map((column) => toPlaceholderColumnId(column.value)),
 );
-const TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID = "tax-expense:tax-id";
+const TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID = "tax-expense:current-bracket";
 const TAX_EXPENSE_NATION_INCOME_COLUMN_ID = "tax-expense:income";
 const TAX_EXPENSE_NATION_EXPENSE_COLUMN_ID = "tax-expense:expense";
 const TAX_EXPENSE_NATION_NET_COLUMN_ID = "tax-expense:net";
@@ -130,7 +118,6 @@ type TaxExpenseNationTableCustomizationState = {
 };
 
 function createTaxExpenseNationDefaultItems(options: {
-  includeTaxIdColumn: boolean;
   includeIncomeExpenseColumns: boolean;
 }): TableColumnCustomizationItem[] {
   const items = TAX_EXPENSE_NATION_VISIBLE_PLACEHOLDERS.map<TableColumnCustomizationItem>((column) => ({
@@ -143,19 +130,17 @@ function createTaxExpenseNationDefaultItems(options: {
     removable: true,
   }));
 
-  if (options.includeTaxIdColumn) {
-    items.push({
-      id: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
-      source: "client",
-      title: "Tax ID",
-      rawTitle: "Tax ID",
-      titleEditable: true,
-      removable: true,
-    });
-  }
+  items.splice(1, 0, {
+    id: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
+    source: "client",
+    title: "Current bracket",
+    rawTitle: "Current bracket",
+    titleEditable: true,
+    removable: true,
+  });
 
   if (options.includeIncomeExpenseColumns) {
-    items.push(
+    items.splice(2, 0,
       {
         id: TAX_EXPENSE_NATION_INCOME_COLUMN_ID,
         source: "client",
@@ -175,7 +160,7 @@ function createTaxExpenseNationDefaultItems(options: {
     );
   }
 
-  items.push({
+  items.splice(options.includeIncomeExpenseColumns ? 4 : 2, 0, {
     id: TAX_EXPENSE_NATION_NET_COLUMN_ID,
     source: "client",
     title: "Net",
@@ -267,26 +252,12 @@ function buildTaxExpenseNationFallbackRow(
   return cells;
 }
 
-const SUMMARY_FILTER_FIELDS = [
-  "start",
-  "end",
-  "nationList",
-  "dontRequireGrant",
-  "dontRequireTagged",
-  "dontRequireExpiry",
-  "includeDeposits",
-] as const satisfies readonly (keyof TaxExpenseSummaryFilters)[];
-
 const COLOR_RENDERER = getRenderer("color") ?? {
   display: (value: unknown) => String(value ?? "-"),
 };
 
-const CITY_COST_COMMAND: ["city", "cost"] = ["city", "cost"];
-const GRANT_COST_COMMAND: ["grant", "cost"] = ["grant", "cost"];
 
 const INLINE_DIALOG_BUTTON_CLASS_NAME = "h-5 max-w-full rounded-sm px-1.5 text-[11px] font-medium whitespace-nowrap";
-const PROJECT_COST_COLUMN_KEY = placeholder("Project", "cost");
-const PROJECT_MARKET_VALUE_COLUMN_KEY = placeholder("Project", "getmarketvalue");
 const TAX_EXPENSE_RESOURCE_COPY_KEYS = TAX_EXPENSE_RESOURCE_TYPES.map((resource) => resource.toLowerCase());
 const TAX_EXPENSE_TRANSACTION_NOTE_RENDERER_KEY = "tax-expense-transaction-note";
 const TAX_EXPENSE_TRANSACTION_RESOURCES_RENDERER_KEY = "tax-expense-transaction-resources";
@@ -335,7 +306,7 @@ function formatCellInspectText(value: JSONValue): string {
 }
 
 function createMoneyValueCell(value: JSONValue) {
-  const numericValue = Number(value ?? 0);
+  const numericValue = typeof value === "number" ? value : NaN;
   return createTableCellModel({
     view: Number.isFinite(numericValue)
       ? { kind: "money", text: formatMonetaryAmount(numericValue), value: numericValue }
@@ -358,28 +329,6 @@ function formatProjectProgress(meta: Pick<TaxExpenseNationMeta, "builtProjects" 
   }
 
   return `${meta.builtProjects}/${meta.projectSlots}`;
-}
-
-function buildProjectTableColumns(nationId: number): readonly TableUrlColumnInput[] {
-  return [
-    [placeholder("Project", "name"), "Project"],
-    [placeholderWithArgs("Project", "has", String(nationId)), "Has"],
-    [placeholderWithArgs("Project", "canbuild", String(nationId)), "Can Build"],
-    [PROJECT_COST_COLUMN_KEY, "Raw Cost"],
-    [PROJECT_MARKET_VALUE_COLUMN_KEY, "Market Value"],
-  ];
-}
-
-function createProjectCostColumnBridge(rawCostIndex: number) {
-  return createLegacyRendererColumnBridge({
-    columnKey: PROJECT_COST_COLUMN_KEY,
-    renderer: createCopyableResourceMapRenderer({
-    getButtonLabel: (value) => <span className="block overflow-hidden text-ellipsis whitespace-nowrap font-mono">{formatMonetaryAmount(Number(value ?? 0))}</span>,
-    getCopySource: (_value, context) => context?.row[rawCostIndex] as JSONValue | null | undefined,
-    getTitle: (copyText, value) => `${formatMonetaryAmount(Number(value ?? 0))}\n${copyText}\nClick to copy the raw resource map.`,
-    className: cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "font-mono"),
-    }),
-  });
 }
 
 function buildNationUrl(nationId: number): string {
@@ -413,86 +362,12 @@ function TransactionResourceList({ resources }: { resources: readonly number[] }
   return <ResourceMapText value={resources as unknown as JSONValue} className="text-[11px]" resourceKeys={TAX_EXPENSE_RESOURCE_COPY_KEYS} />;
 }
 
-function BreakdownGrid({
-  income,
-  expense,
-  displayMode,
-  resourcePrices,
-}: {
-  income: readonly number[];
-  expense: readonly number[];
-  displayMode: TaxExpenseDisplayMode;
-  resourcePrices?: TaxExpenseResourcePriceMap;
-}) {
-  const net = useMemo(() => subtractResourceArrays(income, expense), [expense, income]);
-  const panels = useMemo(() => [
-    {
-      title: "Income",
-      tone: "income" as const,
-      values: income,
-      entries: getResourceBreakdownRows(income, { displayMode, priceMap: resourcePrices }),
-    },
-    {
-      title: "Expense",
-      tone: "expense" as const,
-      values: expense,
-      entries: getResourceBreakdownRows(expense, { displayMode, priceMap: resourcePrices }),
-    },
-    {
-      title: "Net",
-      tone: "net" as const,
-      values: net,
-      entries: getResourceBreakdownRows(net, { displayMode, priceMap: resourcePrices }),
-    },
-  ], [displayMode, expense, income, net, resourcePrices]);
-
-  return (
-    <div className="grid gap-1.5 xl:grid-cols-3">
-      {panels.map((panel) => (
-        <BreakdownPanelCard
-          key={panel.title}
-          title={panel.title}
-          entries={panel.entries}
-          tone={panel.tone}
-          values={panel.values}
-        />
-      ))}
-    </div>
-  );
-}
-
-function BreakdownPanelCard({
-  title,
-  entries,
-  tone,
-  values,
-}: {
-  title: string;
-  entries: ReturnType<typeof getResourceBreakdownRows>;
-  tone: "income" | "expense" | "net";
-  values: readonly number[];
-}) {
-  const getCopyText = useCallback(() => formatResourceCopyMap(values), [values]);
-
-  return (
-    <ResourceBreakdownPanel
-      title={title}
-      entries={entries}
-      tone={tone}
-      compact
-      showEntryCount={false}
-      headerActions={<BlockCopyButton getText={getCopyText} />}
-    />
-  );
-}
-
 function TaxExpenseBreakdownSection({
   incomeValue,
   expenseValue,
   netValue,
   income,
   expense,
-  displayMode,
   resourcePrices,
   resetKey,
   breakdownContainerClassName,
@@ -502,7 +377,6 @@ function TaxExpenseBreakdownSection({
   netValue: number;
   income: readonly number[];
   expense: readonly number[];
-  displayMode: TaxExpenseDisplayMode;
   resourcePrices?: TaxExpenseResourcePriceMap;
   resetKey: string | number;
   breakdownContainerClassName?: string;
@@ -518,60 +392,36 @@ function TaxExpenseBreakdownSection({
 
   return (
     <>
-      <TaxExpenseValueStrip
-        incomeValue={incomeValue}
-        expenseValue={expenseValue}
-        netValue={netValue}
-        onToggleBreakdown={handleToggleBreakdown}
-        breakdownOpen={breakdownOpen}
-      />
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
+        <span>Income <strong className="text-emerald-700 dark:text-emerald-300">{formatMonetaryAmount(incomeValue)}</strong></span>
+        <span>Expense <strong className="text-rose-700 dark:text-rose-300">{formatMonetaryAmount(expenseValue)}</strong></span>
+        <span>Net <strong className={netValue < 0 ? "text-rose-700 dark:text-rose-300" : netValue > 0 ? "text-emerald-700 dark:text-emerald-300" : undefined}>{formatMonetaryAmount(netValue)}</strong></span>
+        <Button variant="ghost" size="sm" aria-expanded={breakdownOpen} onClick={handleToggleBreakdown}>
+          {breakdownOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />} Resource totals
+        </Button>
+      </div>
 
       {breakdownOpen ? (
         <div className={cn("border-t border-border/50 px-3 py-2", breakdownContainerClassName)}>
-          <BreakdownGrid
-            income={income}
-            expense={expense}
-            displayMode={displayMode}
-            resourcePrices={resourcePrices}
-          />
-          <div className="mt-1.5 text-[10px] text-muted-foreground">
-            {displayMode === "value" ? "Breakdown uses current market prices, while the copy buttons preserve raw resource amounts." : "Breakdown shows raw resource amounts."}
-          </div>
+          <TaxExpenseResourceComparison income={income} expense={expense} prices={resourcePrices} />
         </div>
       ) : null}
     </>
   );
 }
 
-function CityCostButton({
-  cities,
-  children,
-  className,
-}: {
+function CityCostButton({ nationId, cities, children, className }: {
+  nationId: number;
   cities: number | null | undefined;
   children: ReactNode;
   className?: string;
 }) {
-  if (typeof cities !== "number" || cities <= 0) {
+  if (!Number.isSafeInteger(nationId) || nationId <= 0 || typeof cities !== "number" || cities <= 0) {
     return <span className={cn("text-muted-foreground", className)}>-</span>;
   }
-
-  return (
-    <CommandDialogButton
-      title={`City Cost: ${cities} -> ${cities + 1}`}
-      commandPath={CITY_COST_COMMAND}
-      initialValues={{
-        currentCity: String(cities),
-        maxCity: String(cities + 1),
-      }}
-      description="Review the next city cost with the current city count prefilled."
-      variant="outline"
-      size="sm"
-      className={cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "overflow-hidden", className)}
-    >
-      <span className="block overflow-hidden text-ellipsis whitespace-nowrap" title={String(children)}>{children}</span>
-    </CommandDialogButton>
-  );
+  return <GrowthCostsButton nationId={nationId} knownCityCount={cities} className={cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "overflow-hidden", className)}>
+    <span className="block overflow-hidden text-ellipsis whitespace-nowrap" title={String(children)}>{children}</span>
+  </GrowthCostsButton>;
 }
 
 function NationCityTableButton({
@@ -605,49 +455,11 @@ function NationCityTableButton({
   );
 }
 
-function ProjectsButton({
-  nationId,
-  children,
-  className,
-}: {
-  nationId: number;
-  children: ReactNode;
-  className?: string;
-}) {
-  const projectClientColumns = useMemo<ClientColumnOverlay[]>(() => [
-    {
-      id: "project-cost",
-      title: "Cost",
-      value: (row) => row[4] ?? null,
-      ...createProjectCostColumnBridge(3),
-      sortable: true,
-      exportable: false,
-      editable: false,
-      draggable: false,
-      width: 116,
-    },
-  ], []);
-
-  if (nationId <= 0) {
-    return <span className={cn("text-muted-foreground", className)}>-</span>;
-  }
-
-  return (
-    <PlaceholderTableDialogButton
-      title="Projects"
-      typeName="Project"
-      selection="*"
-      columns={buildProjectTableColumns(nationId)}
-      clientColumns={projectClientColumns}
-      hiddenColumns={[PROJECT_COST_COLUMN_KEY, PROJECT_MARKET_VALUE_COLUMN_KEY]}
-      sort={{ idx: 0, dir: "asc" }}
-      variant="outline"
-      size="sm"
-      className={cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "overflow-hidden", className)}
-    >
-      <span className="block overflow-hidden text-ellipsis whitespace-nowrap" title={String(children)}>{children}</span>
-    </PlaceholderTableDialogButton>
-  );
+function ProjectsButton({ nationId, children, className }: { nationId: number; children: ReactNode; className?: string }) {
+  if (!Number.isSafeInteger(nationId) || nationId <= 0) return <span className={cn("text-muted-foreground", className)}>-</span>;
+  return <GrowthCostsButton nationId={nationId} startKind="project" className={cn(INLINE_DIALOG_BUTTON_CLASS_NAME, "overflow-hidden", className)}>
+    <span className="block overflow-hidden text-ellipsis whitespace-nowrap" title={String(children)}>{children}</span>
+  </GrowthCostsButton>;
 }
 
 function NationButtonCell({
@@ -686,12 +498,12 @@ function NationButtonCell({
 function TaxExpenseNationDialog({
   inspection,
   onClose,
-  displayMode,
   resourcePrices,
+  catalog,
 }: {
+  catalog: CurrentTaxCatalog;
   inspection: NationInspectionState | null;
   onClose: () => void;
-  displayMode: TaxExpenseDisplayMode;
   resourcePrices?: TaxExpenseResourcePriceMap;
 }) {
   const open = inspection !== null;
@@ -708,10 +520,11 @@ function TaxExpenseNationDialog({
       return [];
     }
 
-    return detail.transactions.map((transaction, index) => [
+    return detail.transactions.map(transaction => [
       transaction.txDatetime,
       transaction.note,
-      getResourceMoneyValue(transaction.resources, resourcePrices),
+      transaction.resources,
+      totalMarketValue(transaction.resources, resourcePrices),
     ] as JSONValue[]);
   }, [detail, resourcePrices]);
   const transactionColumns = useMemo<ConfigColumns[]>(() => [
@@ -721,7 +534,7 @@ function TaxExpenseNationDialog({
       sortable: true,
       editable: false,
       draggable: false,
-      width: 128,
+      width: 112,
       cell: (value) => {
         const timestamp = Number(value ?? 0);
         return createTableCellModel({
@@ -734,12 +547,22 @@ function TaxExpenseNationDialog({
       },
     },
     {
+      title: "Value",
+      index: 3,
+      sortable: true,
+      editable: false,
+      draggable: false,
+      width: 106,
+      cell: createMoneyValueCell,
+      cellClassName: "font-mono",
+    },
+    {
       title: "Note",
       index: 1,
       sortable: false,
       editable: false,
       draggable: false,
-      width: 320,
+      width: 146,
       cell: (value) => createTableCellModel({
         view: value == null
           ? { kind: "empty" }
@@ -762,7 +585,7 @@ function TaxExpenseNationDialog({
       sortable: false,
       editable: false,
       draggable: false,
-      width: 320,
+      width: 280,
       cell: (value) => createTableCellModel({
         view: Array.isArray(value)
           ? {
@@ -781,21 +604,28 @@ function TaxExpenseNationDialog({
           : "-",
       },
     },
-    {
-      title: "Value",
-      index: 2,
-      sortable: true,
-      editable: false,
-      draggable: false,
-      width: 112,
-      cell: createMoneyValueCell,
-      cellClassName: "font-mono",
-    },
   ], []);
   const nationTitle = inspection
     ? extractMarkupLabel(inspection.nationMeta?.nationMarkup, `Nation #${inspection.nationId}`)
     : "Nation";
   const sectionTitle = inspection ? formatBracketTitle(inspection.taxId, inspection.bracket) : "";
+  const currentMemberQuery = useQuery({
+    ...bulkQueryOptions(TABLE.endpoint, {
+      type: "DBNation",
+      selection_str: inspection ? String(inspection.nationId) : "",
+      columns: [placeholder("DBNation", "getid"), ...CURRENT_MEMBER_COLUMNS],
+    }),
+    enabled: Boolean(inspection),
+  });
+  const { refetch: refetchCurrentMember } = currentMemberQuery;
+  const retryCurrentMember = useCallback(() => void refetchCurrentMember(), [refetchCurrentMember]);
+  const currentMember = useMemo(() => {
+    if (!inspection) return null;
+    const row = currentMemberQuery.data?.data?.cells?.[1] as JSONValue[] | undefined;
+    return Number(row?.[0]) === inspection.nationId
+      ? parseCurrentMember(inspection.nationId, nationTitle, row, 1) : null;
+  }, [inspection, currentMemberQuery.data?.data, nationTitle]);
+  const currentMembers = useMemo(() => [currentMember], [currentMember]);
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
       onClose();
@@ -809,10 +639,19 @@ function TaxExpenseNationDialog({
           <DialogHeader className="space-y-2">
             <DialogTitle className="text-left text-lg font-semibold tracking-tight">{nationTitle}</DialogTitle>
             {sectionTitle && sectionTitle !== "Total" ? (
-              <div className="text-left text-xs text-muted-foreground">{sectionTitle}</div>
+              <div className="text-left text-xs text-muted-foreground">Report: {sectionTitle}</div>
             ) : null}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="text-muted-foreground">Current bracket</span>
+              <span className="font-medium tabular-nums">{currentBracketLabel(currentMember, catalog.byId)}</span>
+              <TaxBracketAssignmentButton members={currentMembers} catalog={catalog} compact disabled={!currentMember || currentMemberQuery.isFetching || Boolean(currentMemberQuery.error)} />
+              <TaxPolicyMemberButton mode="credit" members={currentMembers} catalog={catalog} disabled={!currentMember || currentMemberQuery.isFetching || Boolean(currentMemberQuery.error)} />
+              {currentMemberQuery.error && (
+                <Button variant="outline" size="sm" className="h-7" onClick={retryCurrentMember}>Retry current bracket</Button>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <CityCostButton cities={inspection.nationMeta?.cities}>
+              <CityCostButton nationId={inspection.nationId} cities={inspection.nationMeta?.cities}>
                 cities:{formatMetricNumber(inspection.nationMeta?.cities)}
               </CityCostButton>
               {inspection.nationMeta ? (
@@ -833,9 +672,8 @@ function TaxExpenseNationDialog({
                   <span>{inspection.nationMeta.color}</span>
                 </div>
               ) : null}
-              {typeof detail?.currentTaxId === "number" ? <Badge variant="outline">Tax #{detail.currentTaxId}</Badge> : null}
-              {typeof detail?.depositCount === "number" ? <Badge variant="outline">{formatCountLabel(detail.depositCount, "deposit record")}</Badge> : null}
-              {typeof detail?.transactionCount === "number" ? <Badge variant="outline">{formatCountLabel(detail.transactionCount, "transaction")}</Badge> : null}
+              {typeof detail?.depositCount === "number" ? <Badge variant="outline">{formatCountLabel(detail.depositCount, "tax record")}</Badge> : null}
+              {typeof detail?.transactionCount === "number" ? <Badge variant="outline">{formatCountLabel(detail.transactionCount, "transfer")}</Badge> : null}
             </div>
           </DialogHeader>
 
@@ -856,7 +694,6 @@ function TaxExpenseNationDialog({
                   netValue={detail.netValue}
                   income={detail.income}
                   expense={detail.expense}
-                  displayMode={displayMode}
                   resourcePrices={resourcePrices}
                   resetKey={`${inspection.taxId}:${inspection.nationId}`}
                   breakdownContainerClassName="px-0 pb-0"
@@ -865,11 +702,10 @@ function TaxExpenseNationDialog({
 
               <section className="border border-border/60 bg-background/35 px-3 py-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold tracking-tight text-foreground">Transactions</h3>
-                  <span className="text-[11px] text-muted-foreground">Actual resource amounts plus converted value.</span>
+                  <h3 className="text-sm font-semibold tracking-tight text-foreground">Transfers</h3>
                 </div>
                 {transactionTableData.length === 0 ? (
-                  <div className="text-sm text-muted-foreground">No transactions in this window.</div>
+                  <div className="text-sm text-muted-foreground">No matching transfers in this period.</div>
                 ) : (
                   <InMemoryDataTable
                     columnsInfo={transactionColumns}
@@ -894,13 +730,21 @@ function NationTable({
   onInspectNation,
   customizationState,
   onCustomizationChange,
+  catalog,
+  selectedIds,
+  onSelectedIdsChange,
+  narrow,
 }: {
+  catalog: CurrentTaxCatalog;
   datasetId: number;
   section: SummarySection;
   inspection: NationInspectionState | null;
   onInspectNation: (next: NationInspectionState) => void;
   customizationState: TaxExpenseNationTableCustomizationState;
   onCustomizationChange: (next: TaxExpenseNationTableCustomizationState) => void;
+  selectedIds: Set<number>;
+  onSelectedIdsChange: (next: Set<number>) => void;
+  narrow: boolean;
 }) {
   const rowsQuery = useQuery({
     ...bulkQueryOptions(TAX_EXPENSE_BRACKET_ROWS.endpoint, buildSummaryBracketArgs(datasetId, section.taxId)),
@@ -912,22 +756,28 @@ function NationTable({
     [rowsQuery.data?.data?.rows],
   );
   const nationSelection = useMemo(() => buildEntitySelection(rows.map((row) => row.nationId)), [rows]);
-  const includeTaxIdColumn = section.taxId === TAX_EXPENSE_TOTAL_TAX_ID;
   const hasIncomeExpenseColumns = useMemo(
     () => rows.some((row) => typeof row.incomeValue === "number" || typeof row.expenseValue === "number"),
     [rows],
   );
   const systemCustomizationItems = useMemo(
     () => createTaxExpenseNationDefaultItems({
-      includeTaxIdColumn,
       includeIncomeExpenseColumns: hasIncomeExpenseColumns,
     }),
-    [hasIncomeExpenseColumns, includeTaxIdColumn],
+    [hasIncomeExpenseColumns],
   );
-  const effectiveCustomizationItems = useMemo(
-    () => customizationState.items ?? systemCustomizationItems,
-    [customizationState.items, systemCustomizationItems],
-  );
+  const effectiveCustomizationItems = useMemo(() => {
+    if (customizationState.items) return customizationState.items;
+    if (!narrow) return systemCustomizationItems;
+    // The primary financial result belongs adjacent to the nation on narrow
+    // default views. Explicitly customized order always takes precedence.
+    const identityId = toPlaceholderColumnId(TAX_EXPENSE_NATION_TABLE_COLUMNS[1]);
+    return [
+      ...systemCustomizationItems.filter(item => item.id === identityId),
+      ...systemCustomizationItems.filter(item => item.id === TAX_EXPENSE_NATION_NET_COLUMN_ID),
+      ...systemCustomizationItems.filter(item => item.id !== TAX_EXPENSE_NATION_NET_COLUMN_ID && item.id !== identityId),
+    ];
+  }, [customizationState.items, systemCustomizationItems, narrow]);
   const customPlaceholderItems = useMemo(
     () => effectiveCustomizationItems.filter((item) => (
       item.source === "placeholder"
@@ -952,7 +802,7 @@ function NationTable({
     return nextColumns;
   }, [customPlaceholderItems]);
   const nationQueryColumns = useMemo(
-    () => [...TAX_EXPENSE_NATION_TABLE_COLUMNS, ...extraPlaceholderColumns],
+    () => [...TAX_EXPENSE_NATION_TABLE_COLUMNS, ...CURRENT_MEMBER_COLUMNS, ...extraPlaceholderColumns],
     [extraPlaceholderColumns],
   );
   const nationInfoQuery = useQuery({
@@ -963,6 +813,8 @@ function NationTable({
     }),
     enabled: rows.length > 0,
   });
+  const { refetch: refetchNationInfo } = nationInfoQuery;
+  const retryNationInfo = useCallback(() => void refetchNationInfo(), [refetchNationInfo]);
   const nationInfoTable = nationInfoQuery.data?.data as WebTable | null | undefined;
   const nationLookup = useMemo(
     () => parseTaxExpenseNationTable(nationInfoTable),
@@ -982,6 +834,15 @@ function NationTable({
 
     return lookup;
   }, [nationInfoTable?.cells]);
+  const currentMembersById = useMemo(() => new Map(rows.map(row => [
+    row.nationId,
+    parseCurrentMember(
+      row.nationId,
+      extractMarkupLabel(nationLookup[row.nationId]?.nationMarkup, `Nation #${row.nationId}`),
+      nationTableRowsById.get(row.nationId),
+      TAX_EXPENSE_NATION_TABLE_COLUMNS.length,
+    ),
+  ])), [rows, nationLookup, nationTableRowsById]);
   const rendererTypeByPlaceholderValue = useMemo(() => {
     const nextRenderers = new Map<string, RendererType>();
     const rendererTypes = nationInfoTable?.renderers ?? [];
@@ -993,15 +854,8 @@ function NationTable({
     });
     return nextRenderers;
   }, [nationInfoTable?.renderers, nationQueryColumns]);
-  const selected = useIdSelection<number>();
-  const {
-    addMany: addSelectedNationIds,
-    clear: clearSelectedNationIds,
-    count: selectedNationCount,
-    selectedIds,
-    setSelectedIds,
-  } = selected;
-  const [visibleNationIds, setVisibleNationIds] = useState<number[]>([]);
+  const [reviewSelection, setReviewSelection] = useState(false);
+  const toggleSelectionReview = useCallback(() => setReviewSelection(current => !current), []);
   const selectedNationIds = useMemo(
     () => Array.from(selectedIds).sort((left, right) => left - right),
     [selectedIds],
@@ -1009,6 +863,10 @@ function NationTable({
   const selectedNationSelection = useMemo(
     () => buildEntitySelection(selectedNationIds),
     [selectedNationIds],
+  );
+  const selectedCurrentMembers = useMemo(
+    () => selectedNationIds.map(id => currentMembersById.get(id) ?? null),
+    [selectedNationIds, currentMembersById],
   );
   const currentTaxIdIndex = nationQueryColumns.length;
   const incomeValueIndex = currentTaxIdIndex + 1;
@@ -1020,30 +878,19 @@ function NationTable({
       ?? buildTaxExpenseNationFallbackRow(row.nationId, meta, nationQueryColumns.length);
     return [
       ...queryRow,
-      row.currentTaxId ?? null,
+      currentBracketLabel(currentMembersById.get(row.nationId) ?? null, catalog.byId),
       row.incomeValue ?? null,
       row.expenseValue ?? null,
       row.netValue,
     ] as JSONValue[];
-  }), [nationLookup, nationQueryColumns.length, nationTableRowsById, rows]);
+  }), [nationLookup, nationQueryColumns.length, nationTableRowsById, rows, currentMembersById, catalog.byId]);
 
   useEffect(() => {
-    const availableNationIds = new Set(rows.map((row) => row.nationId));
-    setSelectedIds((current) => {
-      let changed = false;
-      const next = new Set<number>();
-
-      current.forEach((nationId) => {
-        if (availableNationIds.has(nationId)) {
-          next.add(nationId);
-        } else {
-          changed = true;
-        }
-      });
-
-      return changed ? next : current;
-    });
-  }, [rows, setSelectedIds]);
+    if (!rowsQuery.data?.data) return;
+    const availableNationIds = new Set(rows.map(row => row.nationId));
+    const next = new Set(Array.from(selectedIds).filter(id => availableNationIds.has(id)));
+    if (next.size !== selectedIds.size) onSelectedIdsChange(next);
+  }, [rows, rowsQuery.data?.data, selectedIds, onSelectedIdsChange]);
 
   const getNationRowId = useCallback((row: JSONValue[]) => {
     return getRowNumberValue(row, NATION_QUERY_INDEX.nationId);
@@ -1052,10 +899,7 @@ function NationTable({
   const rowSelection = useMemo<TableRowSelection>(() => ({
     selectedIds,
     onSelectedIdsChange: (nextSelectedIds: Set<TableRowSelectionId>) => {
-      setSelectedIds(new Set(Array.from(nextSelectedIds).filter((nationId): nationId is number => typeof nationId === "number")));
-    },
-    onVisibleIdsChange: (nextVisibleIds: TableRowSelectionId[]) => {
-      setVisibleNationIds(nextVisibleIds.filter((nationId): nationId is number => typeof nationId === "number"));
+      onSelectedIdsChange(new Set(Array.from(nextSelectedIds).filter((nationId): nationId is number => typeof nationId === "number")));
     },
     getLabel: (nationId) => typeof nationId === "number" && selectedIds.has(nationId) ? `Deselect nation ${nationId}` : `Select nation ${nationId}`,
     copySelection: {
@@ -1066,11 +910,10 @@ function NationTable({
           .sort((left, right) => left - right),
       ),
     },
+    showRowNumber: false,
     debugTagPrefix: "tax-expense-nation-select",
-  }), [selectedIds, setSelectedIds]);
-  const handleSelectVisible = useCallback(() => {
-    addSelectedNationIds(visibleNationIds);
-  }, [addSelectedNationIds, visibleNationIds]);
+  }), [selectedIds, onSelectedIdsChange]);
+  const displayedRows = useMemo(() => reviewSelection ? tableData.filter(row => selectedIds.has(Number(row[NATION_QUERY_INDEX.nationId]))) : tableData, [reviewSelection, selectedIds, tableData]);
   const inspectedNationId = inspection && inspection.taxId === section.taxId
     ? inspection.nationId
     : null;
@@ -1106,10 +949,15 @@ function NationTable({
       sortable: true,
       editable: false,
       draggable: false,
-      width: 220,
+      width: 148,
+      narrowWidth: 116,
+      pinIdentity: true,
       cell: (value, context) => {
         const nationId = getRowNumberValue(context.row, NATION_QUERY_INDEX.nationId) ?? 0;
+        const label = extractMarkupLabel(typeof value === "string" ? value : null, `Nation #${nationId}`);
         return createTableCellModel({
+          sortValue: label,
+          filterText: `${label} ${nationId} ${buildNationUrl(nationId)}`,
           view: nationId > 0
             ? {
                 kind: "custom",
@@ -1176,7 +1024,7 @@ function NationTable({
         });
       },
       customCellRenderers: {
-        [TAX_EXPENSE_CITY_RENDERER_KEY]: ({ cities }) => <CityCostButton cities={typeof cities === "number" ? cities : null} className="w-full justify-start">{formatMetricNumber(typeof cities === "number" ? cities : null)}</CityCostButton>,
+        [TAX_EXPENSE_CITY_RENDERER_KEY]: ({ cities, nationId }) => <CityCostButton nationId={typeof nationId === "number" ? nationId : 0} cities={typeof cities === "number" ? cities : null} className="w-full justify-start">{formatMetricNumber(typeof cities === "number" ? cities : null)}</CityCostButton>,
       },
     });
 
@@ -1336,26 +1184,19 @@ function NationTable({
       },
     });
 
-    if (includeTaxIdColumn) {
-      availableColumnsById.set(TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID, {
-        title: "Tax ID",
-        key: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
-        columnId: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
-        source: "client",
-        index: currentTaxIdIndex,
-        sortable: true,
-        editable: false,
-        draggable: false,
-        width: 82,
-        cell: (value) => createTableCellModel({
-          view: typeof value === "number" ? { kind: "text", text: `#${value}`, monospace: true } : { kind: "empty" },
-          sortValue: typeof value === "number" ? value : null,
-          exportText: typeof value === "number" ? String(value) : "",
-          inspectText: typeof value === "number" ? String(value) : "",
-          copyText: typeof value === "number" ? String(value) : "",
-        }),
-      });
-    }
+    availableColumnsById.set(TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID, {
+      title: "Current bracket",
+      key: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
+      columnId: TAX_EXPENSE_NATION_TAX_ID_COLUMN_ID,
+      source: "client",
+      index: currentTaxIdIndex,
+      sortable: true,
+      editable: false,
+      draggable: false,
+      width: 148,
+      narrowWidth: 114,
+      narrowTitle: "Bracket now",
+    });
 
     if (hasIncomeExpenseColumns) {
       availableColumnsById.set(TAX_EXPENSE_NATION_INCOME_COLUMN_ID, {
@@ -1368,6 +1209,7 @@ function NationTable({
         editable: false,
         draggable: false,
         width: 110,
+        narrowWidth: 78,
         cell: createMoneyValueCell,
         cellClassName: "font-mono",
       });
@@ -1381,6 +1223,7 @@ function NationTable({
         editable: false,
         draggable: false,
         width: 110,
+        narrowWidth: 78,
         cell: createMoneyValueCell,
         cellClassName: "font-mono",
       });
@@ -1396,6 +1239,7 @@ function NationTable({
       editable: false,
       draggable: false,
       width: 110,
+      narrowWidth: 78,
       cell: createMoneyValueCell,
       cellClassName: "font-mono",
     });
@@ -1403,9 +1247,11 @@ function NationTable({
     return effectiveCustomizationItems.map<ConfigColumns | null>((item) => {
       const existingColumn = availableColumnsById.get(item.id);
       if (existingColumn) {
+        const title = resolveCustomizationItemTitle(item, existingColumn.title);
         return {
           ...existingColumn,
-          title: resolveCustomizationItemTitle(item, existingColumn.title),
+          title,
+          narrowTitle: title === existingColumn.title ? existingColumn.narrowTitle : undefined,
         };
       }
 
@@ -1442,7 +1288,6 @@ function NationTable({
     effectiveCustomizationItems,
     expenseValueIndex,
     hasIncomeExpenseColumns,
-    includeTaxIdColumn,
     incomeValueIndex,
     nationLookup,
     nationQueryColumns,
@@ -1470,131 +1315,143 @@ function NationTable({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <CommandDialogButton
-          title="Grant Cost"
-          commandPath={GRANT_COST_COMMAND}
-          initialValues={{ receivers: selectedNationSelection }}
-          description="Selected nations are prefilled so you can estimate city, infra, land, and project grant costs together."
-          variant="outline"
-          size="sm"
-          className="h-7"
-          disabled={selectedNationCount === 0}
-        >
-          Grant cost{selectedNationCount > 0 ? ` (${selectedNationCount})` : ""}
-        </CommandDialogButton>
-        <Button variant="outline" size="sm" className="h-7" onClick={handleSelectVisible} disabled={visibleNationIds.length === 0}>
-          Select visible
-        </Button>
-        <Button variant="outline" size="sm" className="h-7" onClick={clearSelectedNationIds} disabled={selectedNationCount === 0}>
-          Clear selected
-        </Button>
-        {selectedNationCount > 0 ? <Badge variant="outline">{formatCountLabel(selectedNationCount, "nation")} selected</Badge> : null}
-      </div>
-      <InMemoryDataTable
-        columnsInfo={columns}
-        data={tableData}
-        rowClassName={highlightedRowClassName}
-        getRowId={getNationRowId}
-        showIndexColumn
-        indexColumnWidth={68}
-        sourceSelection={{ value: nationSelection, label: "Copy source selection" }}
-        rowSelection={rowSelection}
-        columnCustomization={columnCustomization}
-      />
-    </div>
+    <InMemoryDataTable
+      columnsInfo={columns}
+      data={displayedRows}
+      rowClassName={highlightedRowClassName}
+      getRowId={getNationRowId}
+      showIndexColumn
+      indexColumnWidth={30}
+      sourceSelection={{ value: nationSelection, label: "Copy source selection" }}
+      rowSelection={rowSelection}
+      columnCustomization={columnCustomization}
+      showFilters
+      searchLabel="Search members"
+      selectionReview={{ active: reviewSelection, toggle: toggleSelectionReview, returnLabel: "Back to members" }}
+      toolbarLeadingActions={nationInfoQuery.error ? <Button variant="outline" size="sm" onClick={retryNationInfo}>Retry member details</Button> : undefined}
+      selectionActions={<>
+        <TaxBracketAssignmentButton members={selectedCurrentMembers} catalog={catalog} compact disabled={nationInfoQuery.isFetching || Boolean(nationInfoQuery.error)} />
+        <SelectedTaxMemberActions members={selectedCurrentMembers} catalog={catalog}
+          receivers={selectedNationSelection} disabled={nationInfoQuery.isFetching || Boolean(nationInfoQuery.error)} />
+      </>}
+    />
   );
 }
 
-function SummaryPanel({
-  datasetId,
-  section,
-  isOpen,
-  toggleSection,
-  displayMode,
-  resourcePrices,
-  inspection,
-  onInspectNation,
-  nationTableCustomization,
-  onNationTableCustomizationChange,
+function SummaryDetail({
+  datasetId, section, inspection, onInspectNation, catalog, customizationState,
+  onCustomizationChange, selectedIds, onSelectedIdsChange, resourcePrices, narrow, onBack,
 }: {
   datasetId: number;
   section: SummarySection;
-  isOpen: boolean;
-  toggleSection: (taxId: number) => void;
-  displayMode: TaxExpenseDisplayMode;
-  resourcePrices?: TaxExpenseResourcePriceMap;
   inspection: NationInspectionState | null;
   onInspectNation: (next: NationInspectionState) => void;
-  nationTableCustomization: TaxExpenseNationTableCustomizationState;
-  onNationTableCustomizationChange: (taxId: number, next: TaxExpenseNationTableCustomizationState) => void;
+  catalog: CurrentTaxCatalog;
+  customizationState: TaxExpenseNationTableCustomizationState;
+  onCustomizationChange: (taxId: number, next: TaxExpenseNationTableCustomizationState) => void;
+  selectedIds: Set<number>;
+  onSelectedIdsChange: (taxId: number, next: Set<number>) => void;
+  resourcePrices?: TaxExpenseResourcePriceMap;
+  narrow: boolean;
+  onBack: () => void;
 }) {
-  const title = formatBracketTitle(section.taxId, section.bracket);
-  const meta = formatBracketMeta(section.bracket);
-  const handleToggleSection = useCallback(() => {
-    toggleSection(section.taxId);
-  }, [section.taxId, toggleSection]);
-  const handleNationTableCustomizationChange = useCallback((next: TaxExpenseNationTableCustomizationState) => {
-    onNationTableCustomizationChange(section.taxId, next);
-  }, [onNationTableCustomizationChange, section.taxId]);
+  const title = catalog.byId.get(section.taxId)?.name ?? formatBracketTitle(section.taxId, section.bracket);
+  const changeCustomization = useCallback((next: TaxExpenseNationTableCustomizationState) => onCustomizationChange(section.taxId, next), [onCustomizationChange, section.taxId]);
+  const changeSelection = useCallback((next: Set<number>) => onSelectedIdsChange(section.taxId, next), [onSelectedIdsChange, section.taxId]);
 
-  return (
-    <section className="border border-border/60 bg-background/40">
-      <div className="space-y-1.5 px-3 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
-            <Badge variant="outline">{formatCountLabel(section.nationCount, "nation")}</Badge>
-            {section.taxId !== TAX_EXPENSE_TOTAL_TAX_ID ? <Badge variant="outline">#{section.taxId}</Badge> : null}
-            {meta ? <Badge variant="outline">{meta}</Badge> : null}
-          </div>
-          <Button size="sm" variant="outline" onClick={handleToggleSection} disabled={section.nationCount === 0}>
-            {isOpen ? "Hide nations" : "Show nations"}
-          </Button>
-        </div>
-        <TaxExpenseBreakdownSection
-          incomeValue={section.incomeValue}
-          expenseValue={section.expenseValue}
-          netValue={section.netValue}
-          income={section.income}
-          expense={section.expense}
-          displayMode={displayMode}
-          resourcePrices={resourcePrices}
-          resetKey={section.taxId}
-        />
-      </div>
-
-      {isOpen ? (
-        <div className="border-t border-border/50 px-3 py-2">
-          {section.nationCount === 0 ? (
-            <div className="text-sm text-muted-foreground">No nations matched this bracket for the current filters.</div>
-          ) : (
-            <NationTable
-              datasetId={datasetId}
-              section={section}
-              inspection={inspection}
-              onInspectNation={onInspectNation}
-              customizationState={nationTableCustomization}
-              onCustomizationChange={handleNationTableCustomizationChange}
-            />
-          )}
-        </div>
-      ) : null}
-    </section>
-  );
+  const current = catalog.byId.get(section.taxId);
+  const alliance = current?.allianceId ?? section.bracket?.allianceId;
+  return <section className={cn("min-w-0", !narrow && "border-t border-border pt-2")}>
+    <div className="flex flex-wrap items-center gap-x-2 mb-1">
+      {narrow && <Button size="sm" variant="ghost" className="-ml-1 shrink-0 pointer-coarse:min-h-9" onClick={onBack}>
+        <ArrowLeft size={14} aria-hidden /> Brackets
+      </Button>}
+      <h2 tabIndex={-1} className={cn("min-w-0 break-words text-sm font-semibold", narrow && "text-base")}>{title}</h2>
+      {section.taxId !== TAX_EXPENSE_TOTAL_TAX_ID && <span className="text-xs text-muted-foreground">#{section.taxId}</span>}
+      {narrow && alliance && catalog.allianceIds.length > 1 && <span className="text-xs text-muted-foreground">{catalog.alliances.get(alliance)}</span>}
+      {narrow && current && <span className="text-xs tabular-nums text-muted-foreground" title="Current configured rates">Money {current.money}% · Resources {current.resources}%</span>}
+    </div>
+    {narrow && <div className="mb-1 grid grid-cols-3 divide-x divide-border/60 rounded border border-border/60 bg-muted/20 text-xs">
+      {([
+        ["Net", section.netValue],
+        ["Income", section.incomeValue],
+        ["Expense", section.expenseValue],
+      ] as const).map(([label, amount]) => <div key={label} className="min-w-0 px-2 py-1">
+        <span className="block text-muted-foreground">{label}</span>
+        <InspectableValue label={label + " value"} align="start" text={formatMonetaryAmount(amount)}
+          inspectText={formatResourceQuantity("MONEY", amount)} copyText={String(amount)}
+          subjectKey={`tax-selected:${section.taxId}:${label}`}
+          className={cn("font-semibold tabular-nums", amount !== 0 && (label === "Expense" || amount < 0 ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"))} />
+      </div>)}
+    </div>}
+    <Tabs defaultValue={section.nationCount > 0 ? "members" : "resources"}>
+      <TabsList>
+        <TabsTrigger value="members">Members ({section.nationCount})</TabsTrigger>
+        <TabsTrigger value="resources">Resources</TabsTrigger>
+      </TabsList>
+      <TabsContent value="members" forceMount={section.nationCount > 0}>
+        {section.nationCount > 0 ? <NationTable datasetId={datasetId} section={section} inspection={inspection}
+          onInspectNation={onInspectNation} catalog={catalog} customizationState={customizationState}
+          onCustomizationChange={changeCustomization} selectedIds={selectedIds} onSelectedIdsChange={changeSelection} narrow={narrow} />
+          : <p className="text-sm text-muted-foreground">No current members matched this report.</p>}
+      </TabsContent>
+      <TabsContent value="resources">
+        <TaxExpenseResourceComparison income={section.income} expense={section.expense} prices={resourcePrices} />
+      </TabsContent>
+    </Tabs>
+  </section>;
 }
 
 export default function TaxExpensesPage() {
-  const { session } = useSession();
+  const { session, scopePending, scopeUnavailable } = useSession();
   const queryClient = useQueryClient();
+  const catalog = useCurrentTaxBrackets();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [displayMode, setDisplayMode] = useState<TaxExpenseDisplayMode>("value");
   const [inspection, setInspection] = useState<NationInspectionState | null>(null);
   const [nationTableCustomizationByTaxId, setNationTableCustomizationByTaxId] = useState<Record<number, TaxExpenseNationTableCustomizationState>>({});
   const filters = useMemo(() => parseTaxExpenseSummaryFilters(searchParams), [searchParams]);
   const filtersSignature = useMemo(() => buildSummaryFilterSignature(filters), [filters]);
-  const [openSectionIds, setOpenSectionIds] = useState<Set<number>>(() => new Set<number>());
+  const [selectedTaxId, setSelectedTaxId] = useState<number | null>(null);
+  // Retain the last selected report while returning to the same comparison:
+  // member search, sort, review mode, tabs and scroll need not be reconstructed.
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const comparisonRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const returnButtonRef = useRef<HTMLButtonElement | null>(null);
+  const navigationRef = useRef<"detail" | "comparison" | null>(null);
+  useLayoutEffect(() => {
+    const element = workspaceRef.current;
+    if (!element) return;
+    const update = () => setNarrow(element.clientWidth < 700);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [session?.guild, scopePending, scopeUnavailable]);
+  useLayoutEffect(() => {
+    const navigation = navigationRef.current;
+    if (!navigation) return;
+    navigationRef.current = null;
+    if (navigation === "detail") {
+      const heading = detailRef.current?.querySelector("h2");
+      if (!heading) return;
+      // Desktop retains the comparison above its detail. For a long
+      // bracket table, bring the actual selected report into the working frame.
+      const top = detailRef.current!.getBoundingClientRect().top;
+      if (narrow || top > window.innerHeight - 300) {
+        heading.focus({ preventScroll: true });
+        if (top < 0 || top > window.innerHeight - 300) detailRef.current!.scrollIntoView({ block: "start" });
+      }
+    } else {
+      const button = returnButtonRef.current;
+      const target = button?.isConnected ? button : comparisonRef.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest" });
+    }
+  }, [detailOpen, selectedTaxId, narrow]);
+  const [selectionByTaxId, setSelectionByTaxId] = useState<Record<number, Set<number>>>({});
 
   const {
     draftFilters,
@@ -1611,15 +1468,17 @@ export default function TaxExpensesPage() {
   });
 
   useEffect(() => {
-    setOpenSectionIds(new Set<number>());
+    setSelectedTaxId(null);
+    setDetailOpen(false);
+    setSelectionByTaxId({});
     setInspection(null);
     queryClient.removeQueries({ queryKey: [TAX_EXPENSE_BRACKET_ROWS.endpoint.name] });
     queryClient.removeQueries({ queryKey: [TAX_EXPENSE_NATION.endpoint.name] });
-  }, [filtersSignature, queryClient]);
+  }, [filtersSignature, session?.guild, queryClient]);
 
   const summaryQuery = useQuery({
     ...bulkQueryOptions(TAX_EXPENSE.endpoint, buildSummaryEndpointArgs(filters)),
-    enabled: Boolean(session?.guild),
+    enabled: Boolean(session?.guild && !scopePending && !scopeUnavailable),
   });
   const resourcePricesQuery = useQuery({
     ...bulkQueryOptions(TABLE.endpoint, {
@@ -1627,16 +1486,21 @@ export default function TaxExpensesPage() {
       selection_str: buildResourceTypeSelection(),
       columns: [...TAX_EXPENSE_RESOURCE_PRICE_COLUMNS],
     }),
-    enabled: Boolean(session?.guild),
+    enabled: Boolean(session?.guild && !scopePending && !scopeUnavailable),
     staleTime: 300_000,
   });
 
   const summaryData = summaryQuery.data?.data;
+  useEffect(() => {
+    setSelectedTaxId(null);
+    setDetailOpen(false);
+    setSelectionByTaxId({});
+    setInspection(null);
+  }, [summaryData?.datasetId]);
   const resourcePrices = useMemo(
     () => parseTaxExpenseResourcePrices(resourcePricesQuery.data?.data as WebTable | null | undefined),
     [resourcePricesQuery.data?.data],
   );
-  const effectiveDisplayMode = resourcePricesQuery.data?.data ? displayMode : "raw";
   const sections = useMemo<SummarySection[]>(() => {
     if (!summaryData) {
       return [];
@@ -1672,49 +1536,39 @@ export default function TaxExpensesPage() {
     ];
   }, [summaryData]);
 
-  const filterBadges = useMemo(() => buildSummaryFilterBadges(filters), [filters]);
-  const headerSummary = useMemo(() => <FilterBadgeRow badges={filterBadges} />, [filterBadges]);
+  const selectedSection = sections.find(section => section.taxId === selectedTaxId);
+  const handleSelectTaxId = useCallback((taxId: number, button: HTMLButtonElement) => {
+    returnButtonRef.current = button;
+    if (detailOpen && selectedTaxId === taxId) {
+      setDetailOpen(false);
+      return;
+    }
+    navigationRef.current = "detail";
+    setSelectedTaxId(taxId);
+    setDetailOpen(true);
+  }, [detailOpen, selectedTaxId]);
+  const handleBackToComparison = useCallback(() => {
+    navigationRef.current = "comparison";
+    setDetailOpen(false);
+  }, []);
+  const handleChangeSelection = useCallback((taxId: number, next: Set<number>) => {
+    setSelectionByTaxId(current => ({ ...current, [taxId]: next }));
+  }, []);
 
   const pageHeaderConfig = useMemo<PageHeaderConfig>(() => ({
     title: (
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">Tax expenses</h1>
-        {summaryData ? (
-          <>
-            <span className="text-xs text-muted-foreground">{formatCountLabel(summaryData.brackets.length, "bracket")}</span>
-            <span className="text-xs text-muted-foreground">{formatCountLabel(summaryData.taxRecordCount, "tax record")}</span>
-          </>
-        ) : null}
+        <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">Taxes</h1>
+        {summaryData && <span className="text-xs text-muted-foreground">{formatCountLabel(summaryData.taxRecordCount, "tax record")}</span>}
       </div>
     ),
-    summary: headerSummary,
-    content: (
-      <EndpointFilterPanel
-        endpoint={TAX_EXPENSE}
-        showArguments={[...SUMMARY_FILTER_FIELDS]}
-        draft={draftFilters}
-        fieldKey={filtersSignature}
-        setDraftValue={setDraftValue}
-        onApply={applyFilters}
-        onReset={resetFilters}
-        isLoading={summaryQuery.isFetching}
-      />
-    ),
-  }), [applyFilters, draftFilters, filtersSignature, headerSummary, resetFilters, setDraftValue, summaryData, summaryQuery.isFetching]);
+    actions: session?.guild ? <TaxPolicyButton /> : undefined,
+    content: session?.guild ? <TaxExpenseSummaryFilter key={filtersSignature} draft={draftFilters} compactApplied={filters} fieldKey={filtersSignature}
+      setDraftValue={setDraftValue} onApply={applyFilters} onReset={resetFilters} isLoading={summaryQuery.isFetching} /> : undefined,
+  }), [applyFilters, draftFilters, filters, filtersSignature, resetFilters, session?.guild, setDraftValue, summaryData, summaryQuery.isFetching]);
 
   usePageHeader(pageHeaderConfig);
 
-  const toggleSection = useCallback((taxId: number) => {
-    setOpenSectionIds((current) => {
-      const next = new Set(current);
-      if (next.has(taxId)) {
-        next.delete(taxId);
-      } else {
-        next.add(taxId);
-      }
-      return next;
-    });
-  }, []);
   const handleInspectNation = useCallback((next: NationInspectionState) => {
     setInspection(next);
   }, []);
@@ -1733,86 +1587,43 @@ export default function TaxExpensesPage() {
       };
     });
   }, []);
-  const handleSetValueDisplayMode = useCallback(() => {
-    setDisplayMode("value");
-  }, []);
-  const handleSetRawDisplayMode = useCallback(() => {
-    setDisplayMode("raw");
-  }, []);
-
+  const { refetch: refetchSummary } = summaryQuery;
+  const { refetch: refetchCatalog } = catalog.query;
+  const retrySummary = useCallback(() => void refetchSummary(), [refetchSummary]);
+  const retryCatalog = useCallback(() => void refetchCatalog(), [refetchCatalog]);
+  if (scopePending) return <Loading variant="ripple" />;
+  if (scopeUnavailable) return <p className="p-3 text-sm text-destructive">Unable to verify the current server.</p>;
   if (!session?.guild) {
     return <LoginPickerPage />;
   }
 
   return (
     <>
-      <div className="pb-8">
-        <div className="mx-auto w-full max-w-6xl px-3 sm:px-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border border-border/60 bg-background/35 px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">
-              {effectiveDisplayMode === "value"
-                ? "Breakdowns use current market prices. Copy buttons always preserve raw resource amounts."
-                : resourcePricesQuery.isLoading
-                  ? "Loading resource prices. Raw amounts shown until prices arrive."
-                  : resourcePricesQuery.error
-                    ? "Resource prices failed to load. Raw amounts shown."
-                    : "Breakdowns show raw resource amounts."}
+      <div ref={workspaceRef} className="pb-6 px-3 sm:px-4 min-w-0 space-y-2">
+        {summaryQuery.isLoading ? (
+          <div className="py-5"><Loading variant="ripple" /></div>
+        ) : summaryQuery.error || !summaryData ? (
+          <div className="text-sm text-destructive">Failed to load taxes. <Button size="sm" variant="outline" onClick={retrySummary}>Retry</Button></div>
+        ) : (
+          <>
+            {catalog.query.error && <div className="text-xs text-muted-foreground">Current bracket rates unavailable. <Button size="sm" variant="outline" onClick={retryCatalog}>Retry</Button></div>}
+            <div ref={comparisonRef} tabIndex={-1} className={cn(narrow && detailOpen && selectedSection && "hidden")}>
+              <TaxExpenseComparison sections={sections} catalog={catalog} selectedTaxId={detailOpen ? selectedTaxId : null} onSelect={handleSelectTaxId} desktop={!narrow} />
             </div>
-            <div className="inline-flex items-center gap-1 rounded-sm border border-border/60 bg-background/70 p-1 text-[11px]">
-              <button
-                type="button"
-                className={`rounded-sm px-2 py-1 ${effectiveDisplayMode === "value" ? "bg-foreground text-background" : "text-muted-foreground"}`}
-                onClick={handleSetValueDisplayMode}
-                disabled={!resourcePricesQuery.data?.data}
-              >
-                Value
-              </button>
-              <button
-                type="button"
-                className={`rounded-sm px-2 py-1 ${effectiveDisplayMode === "raw" ? "bg-foreground text-background" : "text-muted-foreground"}`}
-                onClick={handleSetRawDisplayMode}
-              >
-                Raw
-              </button>
-            </div>
-          </div>
-          {summaryQuery.isLoading ? (
-            <div className="py-10">
-              <Loading variant="ripple" />
-            </div>
-          ) : summaryQuery.error || !summaryData ? (
-            <div className="border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              Failed to load tax expenses.
-            </div>
-          ) : sections.length === 0 ? (
-            <div className="border border-border/70 bg-background/40 px-4 py-6 text-sm text-muted-foreground">
-              No tax expense data matched the current filter set.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {sections.map((section) => (
-                <SummaryPanel
-                  key={`section-${section.taxId}`}
-                  datasetId={Number(summaryData.datasetId)}
-                  section={section}
-                  isOpen={openSectionIds.has(section.taxId)}
-                  toggleSection={toggleSection}
-                  displayMode={effectiveDisplayMode}
-                  resourcePrices={resourcePrices}
-                  inspection={inspection}
-                  onInspectNation={handleInspectNation}
-                  nationTableCustomization={nationTableCustomizationByTaxId[section.taxId] ?? { items: null }}
-                  onNationTableCustomizationChange={handleNationTableCustomizationChange}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+            {selectedSection && <div ref={detailRef} className={cn(!detailOpen && "hidden")}>
+              <SummaryDetail key={`${summaryData.datasetId}:${selectedSection.taxId}`}
+                datasetId={Number(summaryData.datasetId)} section={selectedSection} catalog={catalog} inspection={inspection}
+                onInspectNation={handleInspectNation} customizationState={nationTableCustomizationByTaxId[selectedSection.taxId] ?? { items: null }}
+                onCustomizationChange={handleNationTableCustomizationChange} selectedIds={selectionByTaxId[selectedSection.taxId] ?? EMPTY_MEMBER_SELECTION}
+                onSelectedIdsChange={handleChangeSelection} resourcePrices={resourcePrices} narrow={narrow} onBack={handleBackToComparison} />
+            </div>}
+          </>
+        )}
       </div>
       <TaxExpenseNationDialog
         inspection={inspection}
+        catalog={catalog}
         onClose={handleCloseInspection}
-        displayMode={effectiveDisplayMode}
         resourcePrices={resourcePrices}
       />
     </>

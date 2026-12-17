@@ -1,3 +1,4 @@
+import { RESOURCE_EMOJIS } from "@/components/ui/resourceQuantity";
 import type { CommonEndpoint } from "@/lib/BulkQuery";
 import type { ResourceType, TaxExpenseTimeCategory, TimeFormat, WebGraph, WebTable, WebTaxBracket } from "@/lib/apitypes";
 import { TAX_EXPENSE, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES } from "@/lib/endpoints";
@@ -83,21 +84,6 @@ export const TAX_EXPENSE_RESOURCE_LABELS: Record<ResourceType, string> = {
   MUNITIONS: "Munitions",
   STEEL: "Steel",
   ALUMINUM: "Aluminum",
-};
-
-export const TAX_EXPENSE_RESOURCE_EMOJIS: Partial<Record<ResourceType, string>> = {
-  MONEY: "💵",
-  FOOD: "🌾",
-  COAL: "🪨",
-  OIL: "🛢️",
-  URANIUM: "☢️",
-  LEAD: "⚫",
-  IRON: "🟤",
-  BAUXITE: "🟠",
-  GASOLINE: "⛽",
-  MUNITIONS: "🧨",
-  STEEL: "⚙️",
-  ALUMINUM: "🥫",
 };
 
 const TAX_EXPENSE_RESOURCE_COPY_KEYS: Record<ResourceType, string> = {
@@ -228,7 +214,7 @@ function parseNumericCellValue(value: unknown): number | null {
 }
 
 export function formatTaxExpenseResourceLabel(resource: ResourceType): string {
-  const emoji = TAX_EXPENSE_RESOURCE_EMOJIS[resource];
+  const emoji = RESOURCE_EMOJIS[resource];
   const label = TAX_EXPENSE_RESOURCE_LABELS[resource];
   return emoji ? `${emoji} ${label}` : label;
 }
@@ -258,8 +244,8 @@ export function writeTaxExpenseSummaryFilters(searchParams: URLSearchParams, fil
   return writeSearchParamStringRecord(searchParams, filters, SUMMARY_FILTER_PARAM_SPEC);
 }
 
-export function writeTaxExpenseTimeFilters(searchParams: URLSearchParams, filters: TaxExpenseTimeFilters): URLSearchParams {
-  const next = writeSearchParamStringRecord(searchParams, {
+export function writeTaxExpenseTimeQueryFilters(searchParams: URLSearchParams, filters: TaxExpenseTimeQueryFilters): URLSearchParams {
+  return writeSearchParamStringRecord(searchParams, {
     start: filters.start,
     end: filters.end,
     nationFilter: filters.nationFilter,
@@ -268,6 +254,10 @@ export function writeTaxExpenseTimeFilters(searchParams: URLSearchParams, filter
     dontRequireExpiry: filters.dontRequireExpiry,
     includeDeposits: filters.includeDeposits,
   }, TIME_FILTER_PARAM_SPEC);
+}
+
+export function writeTaxExpenseTimeFilters(searchParams: URLSearchParams, filters: TaxExpenseTimeFilters): URLSearchParams {
+  const next = writeTaxExpenseTimeQueryFilters(searchParams, filters);
 
   if (filters.chartMode === "cumulative") {
     next.delete("chartMode");
@@ -302,7 +292,7 @@ export function buildSummaryNationArgs(datasetId: number, taxId: number, nationI
   };
 }
 
-export function buildTimeEndpointArgs(filters: TaxExpenseTimeFilters) {
+export function buildTimeEndpointArgs(filters: TaxExpenseTimeQueryFilters) {
   return toQueryArgs({
     start: filters.start,
     end: filters.end,
@@ -331,12 +321,8 @@ export function buildSummaryFilterSignature(filters: TaxExpenseSummaryFilters): 
   return JSON.stringify(buildSummaryEndpointArgs(filters));
 }
 
-export function buildTimeFilterSignature(filters: TaxExpenseTimeFilters): string {
-  return JSON.stringify({
-    ...buildTimeEndpointArgs(filters),
-    chartMode: filters.chartMode,
-    movingAverageWindow: filters.movingAverageWindow,
-  });
+export function buildTimeFilterSignature(filters: TaxExpenseTimeQueryFilters): string {
+  return JSON.stringify(buildTimeEndpointArgs(filters));
 }
 
 export function buildSummaryFilterBadges(filters: TaxExpenseSummaryFilters): string[] {

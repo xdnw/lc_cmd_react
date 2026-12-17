@@ -55,6 +55,7 @@ vi.mock("./queryOptionWorkerClient", () => ({
 
 import { CommandQueryRegistryProvider } from "./CommandQueryRegistry";
 import QueryComponent, { CompositeQueryComponent } from "./QueryComponent";
+import { beginScopeTransition, finishScopeTransition } from "@/lib/sessionScope";
 
 function makeWebOptions(values: Array<{ label: string; value: string }>) {
   return {
@@ -354,6 +355,26 @@ describe("CompositeQueryComponent", () => {
       expect(searchQueryOptionDatasetMock).toHaveBeenCalledWith("query:DBNation", "Bo");
     });
     expect(screen.getByTestId("list-component").textContent).toContain("options:Borg|189573");
+  });
+
+  it("does not install a queued old-server option payload after the fence advances", async () => {
+    vi.useFakeTimers();
+    try {
+      const payload = {
+        text: Array.from({ length: 6000 }, (_, index) => `Private ${index}`),
+        key_string: Array.from({ length: 6000 }, (_, index) => `${index}`),
+      };
+      useQueriesMock.mockReturnValue([{ isLoading: false, error: null, data: { data: payload } }]);
+      ensureQueryOptionDatasetFromPayloadMock.mockResolvedValue(6000);
+      render(<QueryComponent element="DBNation" multi={false} argName="target" initialValue="" preloadOptions setOutputValue={vi.fn()} />);
+      expect(ensureQueryOptionDatasetFromPayloadMock).not.toHaveBeenCalled();
+      const generation = beginScopeTransition();
+      finishScopeTransition(generation);
+      await vi.runAllTimersAsync();
+      expect(ensureQueryOptionDatasetFromPayloadMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders the search control immediately and only warms the worker dataset once the user interacts", async () => {

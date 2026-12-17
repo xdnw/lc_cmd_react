@@ -46,15 +46,25 @@ function parseTriStateControlValue(input: string) {
 }
 
 export default function TriStateInput(
-    { argName, initialValue, setOutputValue, compact }:
+    { argName, initialValue, setOutputValue, compact, optionalBinary = false }:
         {
             argName: string,
             initialValue: string,
             compact?: boolean,
+            optionalBinary?: boolean,
             setOutputValue: (name: string, value: string) => void
         }
 ) {
-    const { initialResult, parseError, clearParseError, applyParsedResult } = useParsedInputFeedback(initialValue || "0", parseTriStateControlValue);
+    const parse = useCallback((input: string) => {
+        if (!optionalBinary) return parseTriStateControlValue(input);
+        if (!input.trim() || /^default$/i.test(input.trim())) return acceptedParsedInput<TriStateControlValue>("0");
+        const value = input.trim();
+        if (!/^(?:1|0|true|false|yes|no|y|n|on|off|t|f)$/i.test(value)) {
+            return rejectedParsedInput<TriStateControlValue>("0", "Expected true, false, or default.");
+        }
+        return parseTriStateControlValue(value === "0" ? "false" : value);
+    }, [optionalBinary]);
+    const { initialResult, parseError, clearParseError, applyParsedResult } = useParsedInputFeedback(initialValue, parse);
     const [value, setValue] = useSyncedState(initialResult.value);
     const normalizedValue: TriStateControlValue = value === "-1" || value === "1" ? value : "0";
     const values = useMemo(() => TRI_STATE_OPTIONS.map((option) => option.value), []);
@@ -124,14 +134,14 @@ export default function TriStateInput(
 
     const handlePasteCapture = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
         handleParsedInputPaste(event, {
-            parse: parseTriStateControlValue,
+            parse,
             applyParsedResult,
             onAccept: (nextValue) => {
                 setValue(nextValue);
                 setOutputValue(argName, serializeBooleanValue(nextValue, { mode: "tri-state" }));
             },
         });
-    }, [applyParsedResult, argName, setOutputValue, setValue]);
+    }, [applyParsedResult, argName, parse, setOutputValue, setValue]);
 
     const renderedOptions = useMemo(() => {
         return TRI_STATE_OPTIONS.map((option, index) => {
@@ -143,8 +153,8 @@ export default function TriStateInput(
                     type="button"
                     role="radio"
                     aria-checked={isActive}
-                    aria-label={option.label}
-                    title={option.label}
+                    aria-label={optionalBinary && option.value === "0" ? "Default" : option.label}
+                    title={optionalBinary && option.value === "0" ? "Use command default" : option.label}
                     value={option.value}
                     tabIndex={isActive ? 0 : -1}
                     onClick={optionClickHandlers[index]}
@@ -153,16 +163,16 @@ export default function TriStateInput(
                         "inline-flex items-center justify-center gap-1 rounded-sm leading-none transition-all duration-150",
                         segmentClass,
                         isActive
-                            ? `font-semibold ${option.activeClass}`
+                            ? `font-semibold ${optionalBinary ? "border-primary/40 bg-primary/10 text-foreground" : option.activeClass}`
                             : "border-transparent text-muted-foreground hover:bg-background hover:text-foreground"
                     )}
                 >
-                    {!compact && <span className="text-[10px]">{option.icon}</span>}
-                    <span>{option.label}</span>
+                    {!compact && !optionalBinary && <span className="text-[10px]">{option.icon}</span>}
+                    <span>{optionalBinary && option.value === "0" ? "Default" : option.label}</span>
                 </button>
             );
         });
-    }, [compact, handleOptionKeyDown, normalizedValue, optionClickHandlers, optionRefs, segmentClass]);
+    }, [compact, handleOptionKeyDown, normalizedValue, optionalBinary, optionClickHandlers, optionRefs, segmentClass]);
 
     return (
         <div className="space-y-1" onPasteCapture={handlePasteCapture}>

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const argInputMounts = new Map<string, number>();
 const allowAllArguments = () => true;
+const excludeNationArgument = (arg: { name: string }) => arg.name !== "nation";
 const noopSetOutput = vi.fn();
 const { scrollToIndexSpy } = vi.hoisted(() => ({
   scrollToIndexSpy: vi.fn(),
@@ -162,6 +163,59 @@ describe("CommandComponent", () => {
     noopSetOutput.mockReset();
   });
 
+  it("discloses optional arguments without reseeding edited or bound values", () => {
+    const command = createCommand("compact", [createArg("nation"), createArgWithOptions("list", { optional: true }), createArgWithOptions("sort", { optional: true })]);
+    const setOutput = vi.fn();
+    render(<CommandComponent command={command as never} compactExecution filterArguments={allowAllArguments} initialValues={{nation: "nation:7"}} setOutput={setOutput} />);
+    expect(screen.queryByRole("textbox", { name: "list" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "nation" }), {target: {value: "nation:8"}});
+    fireEvent.change(screen.getByRole("combobox", {name: "Optional arguments"}), {target: {value: "arg:list"}});
+    expect(screen.queryByRole("textbox", {name: "sort"})).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", {name: "list"}), {target: {value: "True"}});
+    fireEvent.click(screen.getByRole("button", {name: "Sort"}));
+    fireEvent.change(screen.getByRole("combobox", {name: "Optional arguments"}), {target: {value: "hide"}});
+    expect((screen.getByRole("textbox", {name: "nation"}) as HTMLInputElement).value).toBe("nation:8");
+    expect((screen.getByRole("textbox", {name: "list"}) as HTMLInputElement).value).toBe("True");
+    expect(screen.queryByRole("textbox", {name: "sort"})).toBeNull();
+    expect(setOutput.mock.calls).toEqual([["nation", "nation:8"], ["list", "True"]]);
+    fireEvent.paste(getCommandRoot(), makeClipboardEventPayload("/compact sort:cities"));
+    expect((screen.getByRole("textbox", {name: "sort"}) as HTMLInputElement).value).toBe("cities");
+    expect((screen.getByRole("textbox", {name: "nation"}) as HTMLInputElement).value).toBe("");
+    expect(setOutput).toHaveBeenCalledWith("list", "");
+    expect(setOutput).toHaveBeenCalledWith("nation", "");
+  });
+
+  it("keeps help local and preserves explicit false while hiding unset options", () => {
+    const first = createArgWithOptions("first", { optional: true, element: "boolean" });
+    first.arg.desc = "First description";
+    const second = createArgWithOptions("second", { optional: true });
+    second.arg.desc = "Second description";
+    render(<CommandComponent command={createCommand("options", [first, second]) as never}
+      compactExecution filterArguments={allowAllArguments} initialValues={{first: "False"}} setOutput={noopSetOutput} />);
+    expect((screen.getByRole("textbox", {name: "first"}) as HTMLInputElement).value).toBe("False");
+    fireEvent.click(screen.getByRole("button", {name: "Second"}));
+    fireEvent.click(screen.getByRole("button", {name: "Help for First"}));
+    expect(screen.getByText("First description")).toBeTruthy();
+    expect(screen.queryByText("Second description")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", {name: "Optional arguments"}), {target: {value: "hide"}});
+    expect((screen.getByRole("textbox", {name: "first"}) as HTMLInputElement).value).toBe("False");
+    expect(screen.queryByRole("textbox", {name: "second"})).toBeNull();
+  });
+
+  it("keeps a fixed binding when a full pasted command omits it and refuses a conflicting binding", () => {
+    const command = createCommand("bound", [createArg("nation"), createArgWithOptions("cities", { optional: true })]);
+    const setOutput = vi.fn();
+    render(<CommandComponent command={command as never} compactExecution filterArguments={excludeNationArgument}
+      initialValues={{nation: "nation:7", cities: "2"}} setOutput={setOutput} />);
+    fireEvent.paste(getCommandRoot(), makeClipboardEventPayload("/bound cities:3"));
+    expect(setOutput).toHaveBeenCalledWith("cities", "3");
+    expect(setOutput).not.toHaveBeenCalledWith("nation", "");
+    fireEvent.paste(getCommandRoot(), makeClipboardEventPayload("/bound nation:nation:8 cities:4"));
+    expect(screen.getByRole("alert").textContent).toContain("changes Nation");
+    expect((screen.getByRole("textbox", {name: "cities"}) as HTMLInputElement).value).toBe("3");
+    expect(setOutput).not.toHaveBeenCalledWith("nation", "nation:8");
+  });
+
   it("renders inputs immediately and reuses cached breakdowns across focus rerenders", () => {
     const firstArg = createArg("first");
     const secondArg = createArg("second");
@@ -281,7 +335,7 @@ describe("CommandComponent", () => {
     expect(argInputMounts.get("name")).toBe(1);
   });
 
-  it("omits false output for optional binary booleans when parsing a pasted command", () => {
+  it("preserves explicit false for optional binary booleans when parsing a pasted command", () => {
     const arg = createArgWithOptions("enabled", { element: "boolean", optional: true });
     const command = createCommand("optional-bool", [arg]);
     const setOutput = vi.fn();
@@ -298,7 +352,7 @@ describe("CommandComponent", () => {
     );
 
     fireEvent.paste(getCommandRoot(), makeClipboardEventPayload("/optional-bool enabled:False"));
-    expect(setOutput).toHaveBeenLastCalledWith("enabled", "");
+    expect(setOutput).toHaveBeenLastCalledWith("enabled", "False");
   });
 
   it("keeps false output for required binary booleans when parsing a pasted command", () => {

@@ -38,7 +38,8 @@ export function areTableCellViewsEqual(
         case "money":
             return (
                 left.text === (right as TableCellView & { kind: "number" | "money" }).text &&
-                left.value === (right as TableCellView & { kind: "number" | "money" }).value
+                left.value === (right as TableCellView & { kind: "number" | "money" }).value &&
+                (left.tone ?? "default") === ((right as TableCellView & { kind: "number" | "money" }).tone ?? "default")
             );
         case "date":
             return (
@@ -75,6 +76,7 @@ export function areTableCellViewsEqual(
                     (right as TableCellView & { kind: "action" }).actionId &&
                 (left.disabled ?? false) ===
                     ((right as TableCellView & { kind: "action" }).disabled ?? false) &&
+                (left.controlsRowDetails ?? false) === ((right as TableCellView & {kind: "action"}).controlsRowDetails ?? false) &&
                 (left.title ?? "") ===
                     ((right as TableCellView & { kind: "action" }).title ?? "") &&
                 areActionArgsEqual(

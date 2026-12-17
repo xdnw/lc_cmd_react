@@ -16,13 +16,13 @@ import {
   pairLockouts as decodePairLockouts,
 } from "./blitzApi";
 import {
+  applyLocalPairExclusions,
   buildOpponentLookupFromFacts,
   buildWarFactLookup,
-  computeLocalLegalEdges,
-  createLocalLegalEdgesCache,
+  indexLocalLegality,
+  EMPTY_LOCAL_LEGALITY,
   type DirectedWarFact,
-  type LegalEdgeBlockReason,
-  type LocalLegalEdges,
+  type LocalLegality,
 } from "./blitzLegality";
 import type { BlitzEffectiveNationMathView } from "./blitzNationMath";
 import {
@@ -31,16 +31,6 @@ import {
   passthroughEffectiveNation,
 } from "./BlitzNationTable";
 import type { BlitzManualWarDraft } from "./blitzState";
-
-const EMPTY_LOCAL_LEGAL_EDGES: LocalLegalEdges = {
-  legalOffensiveByDeclarer: new Map<number, Set<number>>(),
-  legalDefensiveByTarget: new Map<number, Set<number>>(),
-  blockReasonsByKey: new Map<string, LegalEdgeBlockReason[]>(),
-};
-
-type LegalOpponentIdsCache = {
-  stabilize: (opponentsByNationId: Map<number, Set<number>>) => Map<number, number[]>;
-};
 
 type NumberArrayByIdCache = {
   stabilize: (valuesById: Map<number, readonly number[]>) => Map<number, number[]>;
@@ -66,26 +56,6 @@ function createNumberArrayByIdCache(): NumberArrayByIdCache {
   };
 }
 
-function createLegalOpponentIdsCache(): LegalOpponentIdsCache {
-  let previous = new Map<number, number[]>();
-  return {
-    stabilize(opponentsByNationId) {
-      const next = new Map<number, number[]>();
-      opponentsByNationId.forEach((opponents, nationId) => {
-        const sorted = Array.from(opponents).sort((left, right) => left - right);
-        const cached = previous.get(nationId);
-        if (cached && areNumberArraysEqual(cached, sorted)) {
-          next.set(nationId, cached);
-        } else {
-          next.set(nationId, sorted);
-        }
-      });
-      previous = next;
-      return next;
-    },
-  };
-}
-
 export type BlitzDerivedDataInput = {
   activeResponse: BlitzPlanResponse | null;
   removedExistingWarIds: ReadonlySet<number>;
@@ -96,7 +66,7 @@ export type BlitzDerivedDataInput = {
   effectiveNationById: Map<number, BlitzEffectiveNationMathView>;
   rules: BlitzMilitaryRules | null;
   sideModeOrdinal: number;
-  canRemoveWarFacts: boolean;
+  showingReplay: boolean;
   traceFrameWars: readonly BlitzWarReplayState[] | undefined;
 };
 
@@ -108,38 +78,34 @@ export type BlitzDerivedData = {
   visibleWarFacts: DirectedWarFact[];
   warFactsByNationId: Map<number, DirectedWarFact[]>;
   fightingOpponentIdsByNationId: Map<number, number[]>;
-  localLegalEdges: LocalLegalEdges;
-  legalOpponentIdsByNationId: Map<number, number[]>;
+  legality: LocalLegality;
 };
 
 /**
- * Derived data for the blitz planner page. Every output here is pure-keyed
- * on inputs and reuses cached arrays/maps where possible so editing one
- * nation only invalidates the buckets that actually changed.
- *
- * Caching ownership lives in this hook so the page component does not have
- * to thread `useRef`s for the legal-edges cache or the opponent-id array
- * cache. Consumers see referentially stable outputs across unrelated
- * renders.
+ * Pure-keyed draft/visible facts and one role-aware eligibility index.
+ * Reuse unchanged fighting buckets and avoid materializing opposing pairs.
+ * Replay has no draft eligibility, and unrelated renders reuse the index.
  */
 export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedData {
   const {
     activeResponse, removedExistingWarIds, removedAssignmentKeys,
     manualWars, attackerRows, defenderRows, effectiveNationById, rules,
-    sideModeOrdinal, canRemoveWarFacts, traceFrameWars,
+    sideModeOrdinal, showingReplay, traceFrameWars,
   } = input;
 
   const assignments = useMemo(
     () => decodeAssignments(activeResponse).filter((assignment) => !removedAssignmentKeys.has(`${assignment.declarerNationId}:${assignment.targetNationId}`)),
     [activeResponse, removedAssignmentKeys],
   );
+  const responseExistingWars = useMemo(() => decodeExistingWars(activeResponse), [activeResponse]);
   const existingWars = useMemo(
-    () => decodeExistingWars(activeResponse).filter((war) => !removedExistingWarIds.has(war.warId)),
-    [activeResponse, removedExistingWarIds],
+    () => responseExistingWars.filter((war) => !removedExistingWarIds.has(war.warId)),
+    [responseExistingWars, removedExistingWarIds],
   );
+  const responsePairLockouts = useMemo(() => decodePairLockouts(activeResponse), [activeResponse]);
   const pairLockouts = useMemo(
-    () => decodePairLockouts(activeResponse),
-    [activeResponse],
+    () => applyLocalPairExclusions(responsePairLockouts, responseExistingWars, removedExistingWarIds),
+    [responsePairLockouts, responseExistingWars, removedExistingWarIds],
   );
 
   const warFacts = useMemo(
@@ -147,8 +113,8 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
     [assignments, existingWars, manualWars],
   );
   const visibleWarFacts = useMemo(
-    () => canRemoveWarFacts ? warFacts : buildTraceDirectedWarFacts(traceFrameWars ?? []),
-    [canRemoveWarFacts, traceFrameWars, warFacts],
+    () => showingReplay ? buildTraceDirectedWarFacts(traceFrameWars ?? []) : warFacts,
+    [showingReplay, traceFrameWars, warFacts],
   );
   const warFactsByNationId = useMemo(() => buildWarFactLookup(visibleWarFacts), [visibleWarFacts]);
   const fightingOpponentIdsCache = useMemo(() => createNumberArrayByIdCache(), []);
@@ -157,45 +123,13 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
     [fightingOpponentIdsCache, visibleWarFacts],
   );
 
-  // Reused across `computeLocalLegalEdges` calls so unchanged directed pairs
-  // skip the full evaluation. Editing one nation invalidates O(N) entries,
-  // not O(N²).
-  const localLegalEdgesCache = useMemo(() => createLocalLegalEdgesCache(), []);
-  const localLegalEdges = useMemo<LocalLegalEdges>(() => {
-    if (!rules) return EMPTY_LOCAL_LEGAL_EDGES;
-    return computeLocalLegalEdges({
-      attackerRows,
-      defenderRows,
-      effectiveNationById,
-      warFacts,
-      pairLockouts,
-      rules,
-      sideModeOrdinal,
-      passthroughEffective: passthroughEffectiveNation,
-      cache: localLegalEdgesCache,
+  const legality = useMemo<LocalLegality>(() => {
+    if (!rules || showingReplay) return EMPTY_LOCAL_LEGALITY;
+    return indexLocalLegality({
+      attackerRows, defenderRows, effectiveNationById, warFacts, pairLockouts,
+      rules, sideModeOrdinal, passthroughEffective: passthroughEffectiveNation,
     });
-  }, [attackerRows, defenderRows, effectiveNationById, localLegalEdgesCache, pairLockouts, rules, sideModeOrdinal, warFacts]);
-
-  // Per-nation opponent-id arrays. Held by a stable cache object so unchanged
-  // buckets keep their array identity across renders even when
-  // `localLegalEdges` recomputes — the row-tuple cache in BlitzNationTable
-  // depends on this referential stability to avoid rebuilding every row
-  // whenever any one nation's overrides change.
-  const legalOpponentIdsCache = useMemo(() => createLegalOpponentIdsCache(), []);
-  const legalOpponentIdsByNationId = useMemo(() => {
-    const merged = new Map<number, Set<number>>();
-    localLegalEdges.legalOffensiveByDeclarer.forEach((targets, declarerId) => {
-      const bucket = merged.get(declarerId) ?? new Set<number>();
-      targets.forEach((targetId) => bucket.add(targetId));
-      merged.set(declarerId, bucket);
-    });
-    localLegalEdges.legalDefensiveByTarget.forEach((declarers, targetId) => {
-      const bucket = merged.get(targetId) ?? new Set<number>();
-      declarers.forEach((declarerId) => bucket.add(declarerId));
-      merged.set(targetId, bucket);
-    });
-    return legalOpponentIdsCache.stabilize(merged);
-  }, [legalOpponentIdsCache, localLegalEdges.legalDefensiveByTarget, localLegalEdges.legalOffensiveByDeclarer]);
+  }, [attackerRows, defenderRows, effectiveNationById, pairLockouts, rules, sideModeOrdinal, showingReplay, warFacts]);
 
   return {
     assignments,
@@ -205,7 +139,6 @@ export function useBlitzDerivedData(input: BlitzDerivedDataInput): BlitzDerivedD
     visibleWarFacts,
     warFactsByNationId,
     fightingOpponentIdsByNationId,
-    localLegalEdges,
-    legalOpponentIdsByNationId,
+    legality,
   };
 }

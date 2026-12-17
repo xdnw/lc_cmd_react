@@ -23,14 +23,14 @@ const TEMP_CONFLICT_REF_PATTERN = /^n\/(\d+)\/([a-fA-F0-9-]{8,})$/;
 
 function toValidNationId(value: unknown): number | null {
     const id = Number(value);
-    if (!Number.isFinite(id) || id <= 0) return null;
-    return Math.trunc(id);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) return null;
+    return id;
 }
 
 function toValidUuid(value: unknown): string | null {
     if (typeof value !== "string") return null;
     const trimmed = value.trim();
-    if (!trimmed) return null;
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(trimmed)) return null;
     return trimmed;
 }
 
@@ -52,6 +52,7 @@ function parseMetaCandidate(value: unknown): VirtualConflictMeta | null {
         nation_id?: unknown;
         uuid?: unknown;
         dateModified?: unknown;
+        revision?: unknown;
         date_modified?: unknown;
         modified?: unknown;
         key?: unknown;
@@ -62,13 +63,14 @@ function parseMetaCandidate(value: unknown): VirtualConflictMeta | null {
     const nationId = toValidNationId(obj.nationId ?? obj.nation_id);
     const uuid = toValidUuid(obj.uuid);
     const dateModified = normalizeNumber(obj.dateModified ?? obj.date_modified ?? obj.modified);
+    const revision = typeof obj.revision === "string" ? obj.revision : undefined;
     if (nationId && uuid) {
-        return { nationId, uuid, dateModified };
+        return { nationId, uuid, dateModified, revision };
     }
 
     const refMeta = parseConflictRef(obj.conflict ?? obj.ref ?? obj.key);
     if (!refMeta) return null;
-    return { ...refMeta, dateModified };
+    return { ...refMeta, dateModified, revision };
 }
 
 function normalizeString(value: unknown, fallback = "-"): string {
@@ -163,9 +165,9 @@ function mapWebOptions(data: WebOptions): TemporaryConflictParseResult {
             ?? dateModifiedValues.modified?.[index],
         );
 
-        const meta = nationId && uuid
-            ? { nationId, uuid, dateModified }
-            : (refMeta ? { ...refMeta, dateModified } : null);
+        const meta = refMeta
+            ? (nationId && nationId !== refMeta.nationId ? null : { ...refMeta, dateModified })
+            : (nationId && uuid ? { nationId, uuid, dateModified } : null);
 
         if (!meta) {
             droppedRows += 1;

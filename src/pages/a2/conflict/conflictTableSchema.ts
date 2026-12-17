@@ -5,6 +5,7 @@ import type { ConfigColumns } from "@/pages/custom_table/DataTable";
 import { getConfigColumnDisplayText, renderConfigColumnValue } from "@/pages/custom_table/legacyRendererNormalization";
 import { CM } from "@/utils/Command";
 import type { ReactNode } from "react";
+import { isOpenEndedTurn } from "./conflictsPageRules";
 
 export type ConflictRow = {
     id: number;
@@ -36,14 +37,14 @@ type ConflictColumnSchemaEntry = {
 const CONFLICT_COLUMN_SCHEMA = [
     { key: "id", placeholder: { cmd: "getid", alias: "ID" } },
     { key: "name", placeholder: { cmd: "getname", alias: "Name" } },
-    { key: "category", placeholder: { cmd: "getcategory", alias: "Category" } },
+    { key: "c1Name", placeholder: { cmd: "getcoalitionname", args: { side: "true" }, alias: "Side 1" } },
+    { key: "c2Name", placeholder: { cmd: "getcoalitionname", args: { side: "false" }, alias: "Side 2" } },
     { key: "start", placeholder: { cmd: "getstartturn", alias: "Start" }, renderer: "turn_to_date" },
     { key: "end", placeholder: { cmd: "getendturn", alias: "End" }, renderer: "turn_to_date" },
-    { key: "wiki", placeholder: { cmd: "getwiki", alias: "Wiki" } },
+    { key: "category", placeholder: { cmd: "getcategory", alias: "Category" } },
     { key: "status", placeholder: { cmd: "getstatusdesc", alias: "Status" } },
-    { key: "casusBelli", placeholder: { cmd: "getcasusbelli", alias: "CB" } },
-    { key: "c1Name", placeholder: { cmd: "getcoalitionname", args: { side: "true" }, alias: "C1" } },
-    { key: "c2Name", placeholder: { cmd: "getcoalitionname", args: { side: "false" }, alias: "C2" } },
+    { key: "wiki", placeholder: { cmd: "getwiki", alias: "Wiki" } },
+    { key: "casusBelli", placeholder: { cmd: "getcasusbelli", alias: "Casus belli" } },
 ] as const satisfies readonly ConflictColumnSchemaEntry[];
 
 export type ConflictColumnKey = (typeof CONFLICT_COLUMN_SCHEMA)[number]["key"];
@@ -58,6 +59,18 @@ export const conflictPlaceholderColumns = CONFLICT_COLUMN_SCHEMA.reduce(
     },
     CM.placeholders("Conflict").aliased(),
 );
+
+export const featuredConflictTableArgs = {
+    type: "Conflict",
+    selection_str: "*",
+    columns: conflictPlaceholderColumns.array(),
+} as const;
+
+// "My alliance" depends on recorded participation, not creator or permission.
+// Only fetch this two-column projection when the user chooses the filter.
+export function featuredMembershipTableArgs(allianceId: number) {
+    return { type: "Conflict", selection_str: "*", columns: ["{getid}", `{isparticipant(alliance: ${allianceId})}`] };
+}
 
 const conflictColumnEntries: Array<ConflictColumnSchemaEntry & { index: number }> = CONFLICT_COLUMN_SCHEMA.map((column, index) => ({
     ...column,
@@ -164,7 +177,8 @@ export function resolveConflictEnumLabel(
 }
 
 export function turnToTimestampPrefill(turn: number): string {
-    if (!Number.isFinite(turn) || turn < 0) return "";
+    if (isOpenEndedTurn(turn)) return "-1";
+    if (!Number.isFinite(turn)) return "";
     const turnsPerDay = process.env.TEST ? 24 : 12;
     const timeMillis = (turn / turnsPerDay) * 24 * 60 * 60 * 1000;
     if (!Number.isFinite(timeMillis)) return "";

@@ -23,6 +23,10 @@ export function validateRegexInput(value: string, filter?: string, filterHelp?: 
     };
 }
 
+// A decimal literal must match in full. In particular parseFloat/parseInt
+// accept invalid prefixes (2..5 -> 2, 1k -> 1).
+const DECIMAL = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 export function validateNumberInput(
     input: string,
     options: { isFloat: boolean; min?: number; max?: number },
@@ -31,21 +35,28 @@ export function validateNumberInput(
         return { isValid: true, error: "", note: "", normalizedValue: "" };
     }
 
-    // Strip commas that look like thousands separators (e.g., 1,000,000)
-    // Only strip if it's not part of a function call like min(1, 2)
-    let processedInput = input;
-    if (!/[a-zA-Z]/.test(input)) {
-        processedInput = input.replace(/,/g, '');
-    }
-
-    const containsAnyExpr = /[\\(\\)+\-*/%^]/.test(processedInput);
-
+    const text = input.trim();
+    const literal = DECIMAL.test(text);
     try {
         let parsed: number;
-        if (options.isFloat) {
-            parsed = containsAnyExpr ? calculate(processedInput) : parseFloat(processedInput);
+        if (literal) {
+            parsed = Number(text.replace(/,/g, ""));
+            if (!options.isFloat && !Number.isInteger(parsed)) throw new Error("Expected a whole number");
         } else {
-            parsed = containsAnyExpr ? Math.floor(calculate(processedInput)) : parseInt(processedInput, 10);
+            // Keep the established arithmetic, function and magnitude-suffix
+            // syntax. A malformed plain literal is not an expression.
+            if (!/[()+\-*/%^]/.test(text.replace(/^[+-]/, "")) && !/[kmbt]$/i.test(text)) {
+                throw new Error("Invalid number");
+            }
+            // Commas in function calls separate arguments. Otherwise only
+            // remove commas in fully grouped numeric tokens.
+            const expression = /[a-z]+\s*\(/i.test(text) ? text : text.replace(/[\d.,]+/g, token => {
+                if (!token.includes(",")) return token;
+                if (!DECIMAL.test(token)) throw new Error("Invalid number grouping");
+                return token.replace(/,/g, "");
+            });
+            parsed = calculate(expression);
+            if (!options.isFloat) parsed = Math.floor(parsed);
         }
 
         if (Number.isNaN(parsed)) {
@@ -64,14 +75,13 @@ export function validateNumberInput(
         return {
             isValid: true,
             error: "",
-            note: containsAnyExpr ? `${parsed}` : "",
+            note: literal ? "" : `${parsed}`,
             normalizedValue: `${parsed}`,
         };
     } catch (err) {
         const message = typeof err === "object" && err !== null && "message" in err
             ? `${err.message}`
             : "Invalid number";
-
         return {
             isValid: false,
             error: message,

@@ -5,6 +5,9 @@ import { CMD_BROWSER_SEARCH_PARAM_KEYS } from "@/components/cmd/cmdBrowserState"
 import type { LazyIconName } from "@/components/ui/IconManifest";
 import { TAX_EXPENSE_ROUTE_SEARCH_PARAMS } from "@/pages/tax_expenses/taxExpensesState";
 import { WAR_FINDER_ROUTE_SEARCH_PARAMS } from "@/pages/war_finder/warFinderState";
+import { getQueryParams } from "@/lib/utils";
+import { getTableColumnsFromParams, getTableTypeFromParams } from "@/pages/custom_table/tableCore";
+import { isPricePreset, TRADE_PRICES_LABEL } from "@/pages/view_table/resourcePriceModel";
 
 export type AppNavSection = "Home" | "Member" | "Economy" | "War" | "Stats" | "Internal Affairs" | "Server" | "Commands";
 export type AppRouteSearchParamInput = string | readonly string[] | null | undefined;
@@ -26,6 +29,7 @@ export interface AppRouteShellConfig {
 export type RecentPageCachePolicy = {
   mode: "none" | "recent";
   ignoredSearchParams?: readonly string[];
+  historyEntry?: boolean;
 };
 
 export interface AppRouteNavigation extends AppRouteLinkConfig {
@@ -110,6 +114,9 @@ function defineRoute(
     path,
     protected: false,
     ...config,
+    // Canonical destinations name themselves once in their navigation metadata.
+    // Keep an explicit label for a genuinely different detail/activity.
+    label: config.label ?? config.navigation?.sidebarLabel,
   };
 }
 
@@ -224,9 +231,12 @@ function collectVisibleNavbarIconRoutes(routeList: readonly AppRouteConfig[]): V
   return visibleRoutes;
 }
 
+const CHARTS_LABEL = "Charts";
+const RANKINGS_LABEL = "Rankings";
+const MULTI_CHECKER_LABEL = "Multi Checker";
+
 export const routeConfigs: AppRouteConfig[] = [
   defineRoute("/home", {
-    label: "Home",
     navigation: {
       sidebarLabel: "Home",
     },
@@ -237,7 +247,6 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/status", {
-    label: "Status",
     navigation: {
       sidebarLabel: "Status",
       navbarIconName: "Activity",
@@ -497,7 +506,7 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute("/guild_select", {
-    label: "Guild Select",
+    label: "Select server",
     element: () => import("@/pages/guild_picker"),
     protected: true,
     shell: {
@@ -505,7 +514,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/unregister", {
-    label: "Unregister",
+    label: "Linked account",
     element: () => import("@/pages/unregister"),
     protected: true,
     shell: {
@@ -515,7 +524,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/login", {
-    label: "Login",
+    label: "Sign in",
     element: () => import("@/pages/login_picker"),
     shell: {
       section: "Home",
@@ -524,7 +533,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/login/:token", {
-    label: "Login",
+    label: "Sign in",
     element: () => import("./pages/login"),
     shell: {
       section: "Home",
@@ -551,7 +560,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/nation_picker", {
-    label: "Nation Picker",
+    label: "Sign in with in-game mail",
     element: () => import("@/pages/nation_picker"),
     shell: {
       section: "Home",
@@ -560,7 +569,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/register", {
-    label: "Register",
+    label: "Linked account",
     element: () => import("@/pages/unregister"),
     shell: {
       section: "Home",
@@ -570,7 +579,6 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute("/guild_member", {
-    label: "Member Overview",
     navigation: {
       sidebarLabel: "Member Overview",
       requireGuild: true,
@@ -582,7 +590,6 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute(["/announcements", "/announcement"] as const, {
-    label: "Announcements",
     navigation: {
       sidebarLabel: "Announcements",
       requireGuild: true,
@@ -606,9 +613,8 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute(["/balance", "/balance/:category"] as const, {
-    label: "Holdings",
     navigation: {
-      sidebarLabel: "Holdings",
+      sidebarLabel: "My Bank",
       requireGuild: true,
     },
     element: () => import("@/pages/balance"),
@@ -619,10 +625,21 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
-  defineRoute("/records", {
-    label: "Ledger",
+  defineRoute("/grant_requests", {
     navigation: {
-      sidebarLabel: "Ledger",
+      sidebarLabel: "Grant requests",
+      requireGuild: true,
+    },
+    element: () => import("./pages/grant_requests"),
+    protected: true,
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: {
+      section: "Economy",
+    },
+  }),
+  defineRoute("/records", {
+    navigation: {
+      sidebarLabel: "My transactions",
       requireGuild: true,
     },
     element: () => import("./pages/records"),
@@ -633,9 +650,8 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/tax_expenses", {
-    label: "Tax Expenses",
     navigation: {
-      sidebarLabel: "Tax Expenses",
+      sidebarLabel: "Taxes",
       requireGuild: true,
       preserveSearchParams: TAX_EXPENSE_ROUTE_SEARCH_PARAMS,
     },
@@ -647,14 +663,13 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/tax_expenses/by_time", {
-    label: "Tax Expenses By Time",
     navigation: {
-      sidebarLabel: "By Time",
+      sidebarLabel: "Taxes over time",
       requireGuild: true,
       preserveSearchParams: TAX_EXPENSE_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("@/pages/tax_expenses/byTime"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    cachePolicy: { ...RECENT_PAGE_CACHE_POLICY, ignoredSearchParams: TAX_EXPENSE_ROUTE_SEARCH_PARAMS },
     protected: true,
     shell: {
       section: "Economy",
@@ -662,9 +677,8 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute(["/war", "/war/:nation"] as const, {
-    label: "War Finder",
     navigation: {
-      sidebarLabel: "War Finder",
+      sidebarLabel: "War targets",
       preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/war"),
@@ -674,22 +688,9 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
-  defineRoute("/war/blitz", {
-    label: "Blitz Planner",
-    navigation: {
-      sidebarLabel: "Blitz Planner",
-    },
-    element: () => import("./pages/war/blitz"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
-    shell: {
-      section: "War",
-    },
-  }),
-
   defineRoute(["/raid", "/raid/:nation"] as const, {
-    label: "Raid Finder",
     navigation: {
-      sidebarLabel: "Raid Finder",
+      sidebarLabel: "Raid targets",
       preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/raid"),
@@ -700,9 +701,8 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute(["/damage", "/damage/:nation"] as const, {
-    label: "Damage Finder",
     navigation: {
-      sidebarLabel: "Damage Finder",
+      sidebarLabel: "Damage targets",
       preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/damage"),
@@ -713,9 +713,8 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute(["/spy", "/spy/:nation"] as const, {
-    label: "Spy Targets",
     navigation: {
-      sidebarLabel: "Spy Targets",
+      sidebarLabel: "Spy targets",
       preserveSearchParams: WAR_FINDER_ROUTE_SEARCH_PARAMS,
     },
     element: () => import("./pages/spy"),
@@ -725,19 +724,42 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
 
+  defineRoute("/war/assignments", {
+    navigation: {
+      sidebarLabel: "Assignment Sheets",
+      requireGuild: true,
+    },
+    element: () => import("./pages/war/assignments"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    protected: true,
+    shell: {
+      section: "War",
+    },
+  }),
+
+  defineRoute("/war/blitz", {
+    navigation: {
+      sidebarLabel: "Blitz Planner",
+    },
+    element: () => import("./pages/war/blitz"),
+    cachePolicy: { ...RECENT_PAGE_CACHE_POLICY, historyEntry: true },
+    shell: {
+      section: "War",
+    },
+  }),
+
   defineRoute("/custom_table", {
-    label: "Tables",
     navigation: {
       sidebarLabel: "Tables",
     },
     element: () => import("./pages/custom_table/TablePage"),
-    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    cachePolicy: { ...RECENT_PAGE_CACHE_POLICY, historyEntry: true },
     shell: {
       section: "Stats",
     },
   }),
   defineRoute("/view_table", {
-    label: "Table View",
+    label: "Table results",
     navigation: {
       sectionPath: "/custom_table",
     },
@@ -762,9 +784,8 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute(["/edit_graph", "/edit_graph/:type"] as const, {
-    label: "Edit Graph",
     navigation: {
-      sidebarLabel: "Chart Viewer",
+      sidebarLabel: CHARTS_LABEL,
       sectionPath: "/edit_graph",
     },
     element: () => import("./pages/graphs/edit_graph"),
@@ -773,7 +794,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/view_graph/:type", {
-    label: "View Graph",
+    label: CHARTS_LABEL,
     navigation: {
       sectionPath: "/edit_graph",
     },
@@ -783,16 +804,16 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/view_graph", {
-    label: "View Graph",
+    label: CHARTS_LABEL,
+    navigation: { sectionPath: "/edit_graph" },
     element: () => import("./pages/graphs/edit_graph"),
     shell: {
       section: "Stats",
     },
   }),
   defineRoute(["/edit_ranking", "/edit_ranking/:type"] as const, {
-    label: "Edit Ranking",
     navigation: {
-      sidebarLabel: "Rankings",
+      sidebarLabel: RANKINGS_LABEL,
       sectionPath: "/edit_ranking",
     },
     element: () => import("./pages/rankings/edit_ranking"),
@@ -801,7 +822,7 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/view_ranking/:type", {
-    label: "View Ranking",
+    label: RANKINGS_LABEL,
     navigation: {
       sectionPath: "/edit_ranking",
     },
@@ -811,36 +832,72 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/edit_ranking", {
-    label: "Edit Ranking",
+    label: RANKINGS_LABEL,
     element: () => import("./pages/rankings/edit_ranking"),
     shell: {
       section: "Stats",
     },
   }),
+  defineRoute(["/nation", "/nation/:nation"] as const, {
+    navigation: {
+      sidebarLabel: "Nation lookup",
+      sectionPath: "/nation",
+    },
+    element: () => import("./pages/a2/nation/nation"),
+    shell: {
+      section: "Stats",
+    },
+  }),
+  defineRoute("/alliances", {
+    navigation: { sidebarLabel: "Alliances" },
+    element: () => import("./pages/a2/alliances/alliances"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: { section: "Stats" },
+  }),
   defineRoute("/alliance/:alliance", {
     label: "Alliance",
+    navigation: { sectionPath: "/alliances" },
     element: () => import("./pages/a2/alliance/alliance"),
     shell: {
       section: "Stats",
     },
   }),
   defineRoute("/multi/:nation", {
-    label: "Multi Investigation",
+    label: MULTI_CHECKER_LABEL,
     element: () => import("./pages/a2/nation/multi"),
+    navigation: { sectionPath: "/multi-patterns" },
+    shell: { section: "Internal Affairs" },
   }),
-  defineRoute("/multi_v2/:nation?", {
-    label: "Multi Investigation",
+  defineRoute("/members", {
     navigation: {
-      sidebarLabel: "Multi Checker",
-      sectionPath: "/multi_v2",
+      sidebarLabel: "Members & applicants",
     },
-    element: () => import("./pages/a2/nation/multi_2"),
+    element: () => import("./pages/a2/nations/nations"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
     shell: {
       section: "Internal Affairs",
     },
   }),
+  defineRoute("/nations/:nations", {
+    label: "Compare nations",
+    navigation: { sectionPath: "/nation" },
+    element: () => import("./pages/a2/nations/nations"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: { section: "Stats" },
+  }),
+  defineRoute("/multi-patterns", {
+    navigation: { sidebarLabel: MULTI_CHECKER_LABEL },
+    element: () => import("./pages/a2/nation/multiPatterns"),
+    cachePolicy: RECENT_PAGE_CACHE_POLICY,
+    shell: { section: "Internal Affairs" },
+  }),
+  defineRoute("/multi_v2/:nation?", {
+    label: MULTI_CHECKER_LABEL,
+    navigation: { sectionPath: "/multi-patterns" },
+    element: () => import("./pages/a2/nation/multi_2"),
+    shell: { section: "Internal Affairs" },
+  }),
   defineRoute("/conflicts", {
-    label: "Conflicts",
     navigation: {
       sidebarLabel: "Conflicts",
     },
@@ -861,7 +918,6 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute("/settings", {
-    label: "Server Settings",
     navigation: {
       sidebarLabel: "Server Settings",
       requireGuild: true,
@@ -874,7 +930,6 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute(["/roles", "/server/roles"] as const, {
-    label: "Role Management",
     navigation: {
       sidebarLabel: "Roles",
       requireGuild: true,
@@ -887,7 +942,6 @@ export const routeConfigs: AppRouteConfig[] = [
     },
   }),
   defineRoute("/coalitions", {
-    label: "Coalitions",
     navigation: {
       sidebarLabel: "Coalitions",
       requireGuild: true,
@@ -900,7 +954,6 @@ export const routeConfigs: AppRouteConfig[] = [
   }),
 
   defineRoute(["/commands", "/command"] as const, {
-    label: "Command Browser",
     navigation: {
       sidebarLabel: "Command Browser",
     },
@@ -966,7 +1019,27 @@ export function resolveAppRouteConfig(routeList: readonly AppRouteConfig[], path
   return bestMatch?.config ?? null;
 }
 
-export function getAppRouteLabel(routeConfig: AppRouteConfig | null): string | null {
+export function getAppRouteLabel(
+  routeConfig: AppRouteConfig | null,
+  search = "",
+  location?: { pathname: string; actorNationId?: number },
+): string | null {
+  const primaryPath = routeConfig && getAppRoutePrimaryPath(routeConfig);
+  // An explicit inspected population or transaction subject need not be part
+  // of the current server or belong to the acting nation.
+  if (primaryPath === "/records") {
+    const subjects = new URLSearchParams(search).getAll("nation");
+    if (subjects.length && (subjects.length !== 1 || !location?.actorNationId || subjects[0] !== String(location.actorNationId))) {
+      return "Transactions";
+    }
+  }
+  // The price preset is an actual specialized view, not every resource table.
+  if (routeConfig && getAppRoutePrimaryPath(routeConfig) === "/view_table" && search) {
+    const params = getQueryParams(search);
+    if (getTableTypeFromParams(params) === "ResourceType" && isPricePreset(getTableColumnsFromParams(params))) {
+      return TRADE_PRICES_LABEL;
+    }
+  }
   const label = routeConfig?.label?.trim();
   if (label) {
     return label;

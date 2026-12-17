@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { useDebounce } from "use-debounce";
-import { Filter, ListFilter } from "lucide-react";
+import { ListFilter } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import ListComponent from "@/components/cmd/ListComponent";
 import TriStateInput from "@/components/cmd/TriStateInput";
 import MarkupRenderer from "@/components/ui/MarkupRenderer";
 import SearchBar from "@/components/cmd/SearchBar";
-import CopyToClipboard from "@/components/ui/copytoclipboard";
+import { BlockCopyButton } from "@/components/ui/block-copy-button";
 import { WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN } from "@/components/ui/virtuosoTuning";
 import {
     CMD_TRI_FILTER_DEFS,
@@ -20,7 +20,7 @@ import {
     type CmdTriFilterKey,
 } from "@/components/cmd/cmdBrowserState";
 import { cn } from "@/lib/utils";
-import { getCharFrequency, simpleSimilarity } from "@/utils/StringUtil";
+import { browseCommands, commandBrowseTopic, commandBrowseTopics, searchCommands, type CommandBrowseTopic } from "./commandSearch";
 import type { BaseCommand } from "@/utils/Command";
 import { getSearchListKeyboardAction, getSearchListOptionId, useSearchListActiveNavigation } from "./searchListPrimitives";
 import { useCommandEscapeArming } from "./useCommandShellKeyboard";
@@ -36,18 +36,15 @@ type CmdListProps = {
     onRequestClose?: () => void;
     autoFocusSearch?: boolean;
     modalMode?: boolean;
+    browseTopic?: CommandBrowseTopic;
+    onBrowseTopicChange?: (topic: CommandBrowseTopic | undefined) => void;
     viewportHeight?: string | number;
     className?: string;
 };
 
 type SelectOption = { label: string; value: string };
 
-const CMD_LIST_DEFAULT_ROW_HEIGHT = 48;
-const CMD_LIST_HINT_SLOT_CLASS = "min-h-[1rem] overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground";
-
-function normalizeSearchQuery(query: string): string {
-    return query.trim().replace(/^\/+/, "").toLowerCase();
-}
+const CMD_LIST_DEFAULT_ROW_HEIGHT = 44;
 
 function CompactFilterCard({
     label,
@@ -87,26 +84,28 @@ function CommandListRow({
 }) {
     const path = command.getPathString();
     const description = command.getDescShort();
-    const argCount = command.getArguments().length;
 
-    const rowBody = (
-        <div className={cn("flex min-w-0 items-start", compact ? "gap-1.5" : "gap-2") }>
-            <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-1">
-                    <div className={cn("truncate font-mono font-semibold text-foreground", compact ? "text-[12px]" : "text-[13px]")}>
-                        <span className="text-muted-foreground">{prefix}</span>
-                        {path}
-                    </div>
-                    {argCount > 0 && (
-                        <span className={cn("shrink-0 rounded-md border border-border/70 bg-muted/40 font-medium text-muted-foreground", compact ? "px-1 py-0 text-[9px]" : "px-1 py-0.5 text-[10px]")}>
-                            {argCount}
-                        </span>
-                    )}
-                </div>
-                <div className={cn("mt-0.5 text-muted-foreground", compact ? "line-clamp-1 text-[10px]" : "line-clamp-2 text-[11px]")}>
-                    <MarkupRenderer content={description} />
-                </div>
-            </div>
+    const literalPath = (
+        <div className="min-w-0 break-words font-mono text-[12px] leading-4 text-muted-foreground" title={prefix + path}>
+            <span className="text-muted-foreground/75">{prefix}</span>{path}
+        </div>
+    );
+    const summary = (
+        <div className="min-w-0 line-clamp-2 text-sm leading-5 text-foreground">
+            <MarkupRenderer content={description} />
+        </div>
+    );
+    // Command descriptions express the purpose; literal syntax remains visible
+    // and aligned for experts. Placeholders still prioritise their identifier.
+    const rowBody = prefix === "/" && description.trim() ? (
+        <div className={cn("grid min-w-0 gap-x-4", !compact && "md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-center")}>
+            {summary}
+            {literalPath}
+        </div>
+    ) : (
+        <div className="min-w-0">
+            {literalPath}
+            {description.trim() && summary}
         </div>
     );
 
@@ -125,9 +124,8 @@ function CommandListRow({
                 aria-selected={isActive}
                 onMouseMove={onMouseMove}
                 className={cn(
-                    "w-full rounded-md border border-transparent bg-card/65 text-left transition-colors hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    compact ? "px-1.5 py-1" : "px-2 py-1.5",
-                    isActive && "border-border bg-card ring-1 ring-border/70",
+                     "w-full text-left border-b border-border/45 px-2.5 py-1.5 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isActive && "bg-accent/70",
                 )}
             >
                 {rowBody}
@@ -138,15 +136,14 @@ function CommandListRow({
     return (
         <a
             ref={rowRef as React.Ref<HTMLAnchorElement> | undefined}
-            href={`#command/${path}`}
+            href={`#/command/${path}`}
             id={optionId}
             role="option"
             aria-selected={isActive}
             onMouseMove={onMouseMove}
             className={cn(
-                "block rounded-md border border-transparent bg-card/65 no-underline transition-colors hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                compact ? "px-1.5 py-1" : "px-2 py-1.5",
-                isActive && "border-border bg-card ring-1 ring-border/70",
+                "block border-b border-border/45 px-2.5 py-1.5 no-underline! hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                isActive && "bg-accent/70",
             )}
         >
             {rowBody}
@@ -164,18 +161,6 @@ function serializeTableCopy(commands: BaseCommand[], prefix: string): string {
     return [header, ...rows].join("\n");
 }
 
-function buildLauncherShortcutHints({
-    modalMode,
-}: {
-    modalMode: boolean;
-}) {
-    if (!modalMode) {
-        return ["Type filters", "Arrows browse", "Enter opens", "Esc clears, then leaves"];
-    }
-
-    return ["Type filters", "/ refocuses", "Arrows browse", "Enter opens", "Esc clears, then closes"];
-}
-
 export default function CmdList({
     commands,
     prefix,
@@ -186,11 +171,14 @@ export default function CmdList({
     onRequestClose,
     autoFocusSearch = true,
     modalMode = false,
-    viewportHeight = "70vh",
+    browseTopic,
+    onBrowseTopicChange,
+    viewportHeight = "70dvh",
     className,
 }: CmdListProps) {
     const [uncontrolledState, setUncontrolledState] = useState<CmdBrowserState>(() => createDefaultCmdBrowserState(initialState));
     const browserState = controlledState ?? uncontrolledState;
+    const showBrowseTopics = onBrowseTopicChange != null;
     const [filtersInitialized, setFiltersInitialized] = useState<boolean>(() => {
         const startingState = controlledState ?? createDefaultCmdBrowserState(initialState);
         return startingState.showFilters || countActiveCmdBrowserFilters(startingState) > 0;
@@ -218,7 +206,7 @@ export default function CmdList({
     }, [browserState]);
 
     useEffect(() => {
-        if (!autoFocusSearch) {
+        if (!autoFocusSearch || (!modalMode && window.matchMedia?.("(pointer: coarse)").matches)) {
             return;
         }
 
@@ -228,12 +216,11 @@ export default function CmdList({
             searchRef.current?.focus();
             searchRef.current?.select();
         }
-    }, [autoFocusSearch]);
+    }, [autoFocusSearch, modalMode]);
 
     const [debouncedQuery] = useDebounce(browserState.query, 100);
     const isDebouncing = browserState.query !== debouncedQuery;
     const activeCustomFilterCount = countActiveCmdBrowserFilters(browserState);
-    const hasAnyFiltering = activeCustomFilterCount > 0 || normalizeSearchQuery(debouncedQuery).length > 0;
 
     const updateBrowserState = useCallback((updater: (currentState: CmdBrowserState) => CmdBrowserState) => {
         const nextState = updater(browserState);
@@ -363,25 +350,14 @@ export default function CmdList({
             });
         }
 
-        const normalizedQuery = normalizeSearchQuery(debouncedQuery);
-        if (!normalizedQuery) {
-            return currentCommands;
+        if (!debouncedQuery.trim() && (showBrowseTopics || modalMode && prefix === "/")) {
+            return browseCommands(currentCommands, browseTopic);
         }
+        if (browseTopic) currentCommands = currentCommands.filter(command => commandBrowseTopic(command) === browseTopic);
+        return searchCommands(currentCommands, debouncedQuery);
+    }, [argChildrenByCmd, browseTopic, browserState.filters, commands, debouncedQuery, modalMode, prefix, showBrowseTopics]);
 
-        const queryFrequency = getCharFrequency(normalizedQuery);
-        const queryWordFrequency = new Set(normalizedQuery.split(/\s+/).filter(Boolean));
-
-        return currentCommands
-            .map((command) => ({
-                command,
-                score: simpleSimilarity(normalizedQuery, queryFrequency, queryWordFrequency, command),
-            }))
-            .filter((entry) => entry.score > 0)
-            .sort((left, right) => right.score - left.score)
-            .map((entry) => entry.command);
-    }, [argChildrenByCmd, browserState.filters, commands, debouncedQuery]);
-
-    const tableCopy = useMemo(() => serializeTableCopy(filteredCommands, prefix), [filteredCommands, prefix]);
+    const getTableCopy = useCallback(() => serializeTableCopy(filteredCommands, prefix), [filteredCommands, prefix]);
 
     const focusSearchInput = useCallback(() => {
         searchRef.current?.focus();
@@ -400,10 +376,18 @@ export default function CmdList({
         activeIndex,
         setActiveIndex,
         moveActiveIndex,
+        resetActiveIndex,
     } = useSearchListActiveNavigation({
         itemCount: filteredCommands.length,
         scrollToIndex: scrollToCommandIndex,
     });
+
+    const previousResults = useRef(filteredCommands);
+    useEffect(() => {
+        if (previousResults.current === filteredCommands) return;
+        previousResults.current = filteredCommands;
+        resetActiveIndex("start");
+    }, [filteredCommands, resetActiveIndex]);
 
     const activateCommandIndex = useCallback((index: number) => {
         const command = filteredCommands[index];
@@ -417,15 +401,24 @@ export default function CmdList({
             return;
         }
 
-        rowRefs.current.get(command.getPathString())?.click();
+        const row = rowRefs.current.get(command.getPathString());
+        if (row) row.click();
+        else window.location.assign(`#/command/${command.getPathString()}`);
     }, [clearEscapeState, filteredCommands, onSelectCommand]);
 
     const setQuery = useCallback((query: string) => {
+        // A pasted slash path is an explicit catalog lookup, not a topic search.
+        if (query.trimStart().startsWith("/")) onBrowseTopicChange?.(undefined);
         updateBrowserState((currentState) => ({
             ...currentState,
             query,
         }));
-    }, [updateBrowserState]);
+    }, [onBrowseTopicChange, updateBrowserState]);
+
+    const clearBrowseTopic = useCallback(() => onBrowseTopicChange?.(undefined), [onBrowseTopicChange]);
+    const browseTopicHandlers = useMemo(() => Object.fromEntries(commandBrowseTopics.map(topic =>
+        [topic.id, () => onBrowseTopicChange?.(topic.id)],
+    )), [onBrowseTopicChange]);
 
     const setTriFilter = useCallback((key: CmdTriFilterKey, nextValue: string) => {
         updateBrowserState((currentState) => {
@@ -499,16 +492,6 @@ export default function CmdList({
         }));
     }, [updateBrowserState]);
 
-    const clearAll = useCallback(() => {
-        updateBrowserState((currentState) => ({
-            ...createDefaultCmdBrowserState(),
-            showFilters: currentState.showFilters,
-        }));
-        requestAnimationFrame(() => {
-            focusSearchInput();
-        });
-    }, [focusSearchInput, updateBrowserState]);
-
     const onFilterChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
         clearEscapeState();
         setQuery(event.target.value);
@@ -537,7 +520,7 @@ export default function CmdList({
                 return;
             case "activate":
                 event.preventDefault();
-                activateCommandIndex(activeIndex);
+                if (!isDebouncing) activateCommandIndex(activeIndex);
                 return;
             case "clear-query":
                 event.preventDefault();
@@ -551,7 +534,7 @@ export default function CmdList({
             default:
                 return;
         }
-    }, [activeIndex, activateCommandIndex, browserState.query, clearEscapeState, clearSearch, escapeArmedUntil, filteredCommands.length, moveActiveIndex, triggerEscapeArmOrBack]);
+    }, [activeIndex, activateCommandIndex, browserState.query, clearEscapeState, clearSearch, escapeArmedUntil, filteredCommands.length, isDebouncing, moveActiveIndex, triggerEscapeArmOrBack]);
 
     const registerRowRef = useCallback((path: string, node: HTMLElement | null) => {
         if (node) {
@@ -596,7 +579,7 @@ export default function CmdList({
     const renderCommandRow = useCallback((index: number, command: BaseCommand) => {
         const path = command.getPathString();
         return (
-            <div className="px-0.5 py-0.5">
+            <div>
                 <CommandListRow
                     command={command}
                     prefix={prefix}
@@ -611,10 +594,22 @@ export default function CmdList({
         );
     }, [activeIndex, commandMouseMoveHandlers, commandRowRefs, getOptionId, modalMode, onSelectCommand, prefix]);
 
-    const listHeight = typeof viewportHeight === "number" ? `${viewportHeight}px` : viewportHeight;
+    const maxListHeight = typeof viewportHeight === "number" ? `${viewportHeight}px` : viewportHeight;
+    // A small result set should not retain an empty 70vh panel. Virtuoso still
+    // owns measurements and navigation; only the page's outer height shrinks.
+    const shrinkList = showBrowseTopics && filteredCommands.length <= 10;
+    const [smallListMeasurement, setSmallListMeasurement] = useState<{ commands: BaseCommand[]; height: number }>();
+    const measureSmallList = useCallback((height: number) => {
+        if (height > 0) setSmallListMeasurement(current =>
+            current?.commands === filteredCommands && current.height === height
+                ? current : { commands: filteredCommands, height },
+        );
+    }, [filteredCommands]);
+    const smallListHeight = smallListMeasurement?.commands === filteredCommands
+        ? smallListMeasurement.height : filteredCommands.length * 72;
+    const listHeight = shrinkList ? `min(${maxListHeight}, ${smallListHeight}px)` : maxListHeight;
     const activeCommand = filteredCommands[activeIndex] ?? null;
     const activeDescendantId = activeCommand ? getOptionId(activeCommand) : undefined;
-    const launcherShortcutHints = buildLauncherShortcutHints({ modalMode });
 
     return (
         <div ref={shellRef} {...{ [DIALOG_LOCAL_ESCAPE_ATTR]: "true" }} className={cn("flex min-h-0 flex-col gap-1.5", className)}>
@@ -627,7 +622,7 @@ export default function CmdList({
                             onChange={onFilterChange}
                             onClear={clearSearch}
                             onKeyDown={onSearchKeyDown}
-                            placeholder={`Search ${prefix}commands`}
+                            placeholder={browseTopic ? `Search ${commandBrowseTopics.find(topic => topic.id === browseTopic)?.label.toLowerCase()}` : "Search by task or /command"}
                             inputProps={{
                                 role: "combobox",
                                 "aria-label": modalMode ? "Command launcher search" : "Command list search",
@@ -640,7 +635,7 @@ export default function CmdList({
                             }}
                             className={cn(
                                 "rounded-md border-input/80 bg-background/90 text-sm shadow-none",
-                                modalMode && "h-8",
+                                modalMode ? "h-10" : showBrowseTopics && "pointer-coarse:h-9",
                             )}
                         />
                     </div>
@@ -652,54 +647,37 @@ export default function CmdList({
                         aria-expanded={browserState.showFilters}
                         aria-controls="cmd-filter-panel"
                         title="Toggle filters"
-                        className="shrink-0"
+                        className="shrink-0 pointer-coarse:h-9 pointer-coarse:w-9"
                     >
                         <ListFilter className="h-4 w-4" />
                         <span className="sr-only">Toggle filters</span>
                     </Button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
-                    <div className={cn("flex min-w-0 flex-1 items-center gap-2 overflow-hidden", CMD_LIST_HINT_SLOT_CLASS)}>
-                        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-                            {launcherShortcutHints.map((hint, index) => (
-                                <React.Fragment key={hint}>
-                                    {index > 0 && <span className="shrink-0 text-muted-foreground/50">|</span>}
-                                    <span className="shrink-0 truncate">{hint}</span>
-                                </React.Fragment>
-                            ))}
-                        </div>
-                        <span role="status" aria-live="polite" className="truncate text-[11px] text-muted-foreground">{escapeHint ?? ""}</span>
+                {showBrowseTopics && (
+                    <div role="group" aria-label="Browse command topics" className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5 border-b border-border/70 pb-1 md:gap-x-1">
+                        <Button type="button" size="sm" variant="filter"
+                            aria-pressed={browseTopic === undefined} onClick={clearBrowseTopic} aria-label="All commands"
+                            className="h-7 px-1.5 md:px-2">All</Button>
+                        {commandBrowseTopics.map(topic => (
+                            <Button key={topic.id} type="button" size="sm" variant="filter"
+                                aria-pressed={browseTopic === topic.id} onClick={browseTopicHandlers[topic.id]}
+                                className="h-7 px-1.5 md:px-2">{topic.label}</Button>
+                        ))}
                     </div>
+                )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        {filteredCommands.length > 0 && (
-                            <CopyToClipboard
-                                text="Copy"
-                                copy={tableCopy}
-                                className="h-6 rounded-md px-2 text-[11px]"
-                            />
-                        )}
-                        <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/25 px-1.5 py-0.5">
-                            <Filter className="h-3 w-3" />
-                            <span>
-                                {filteredCommands.length.toLocaleString()} / {commands.length.toLocaleString()}
-                                {isDebouncing ? " updating" : " shown"}
-                            </span>
-                        </span>
-                        {activeCustomFilterCount > 0 && (
-                            <span className="inline-flex items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-primary">
-                                {activeCustomFilterCount} filter{activeCustomFilterCount === 1 ? "" : "s"}
-                            </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+                    <span>{isDebouncing ? "Searching…" : `${filteredCommands.length.toLocaleString()} ${filteredCommands.length === 1 ? "command" : "commands"}`}</span>
+                    {escapeHint && <span role="status" aria-live="polite">{escapeHint}</span>}
+                    <div className="ml-auto flex items-center gap-2">
+                        {(!modalMode || browserState.showFilters) && filteredCommands.length > 0 && (
+                            <BlockCopyButton getText={getTableCopy} aria-label="Copy command list" title="Copy command list"
+                                variant="ghost" className="h-7 w-7 [&_svg]:size-4" />
                         )}
                         {activeCustomFilterCount > 0 && (
-                            <Button type="button" size="sm" variant="ghost" className="h-6 rounded-md px-2 text-[11px]" onClick={clearFilters}>
-                                Clear filters
-                            </Button>
-                        )}
-                        {hasAnyFiltering && (
-                            <Button type="button" size="sm" variant="ghost" className="h-6 rounded-md px-2 text-[11px]" onClick={clearAll}>
-                                Reset
+                            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={clearFilters}>
+                                Clear filters ({activeCustomFilterCount})
                             </Button>
                         )}
                     </div>
@@ -760,16 +738,17 @@ export default function CmdList({
             )}
 
             {filteredCommands.length > 0 ? (
-                <div id={listboxId} role="listbox" aria-label="Commands" className="min-h-0 rounded-md border border-border/70 bg-card/60 p-px shadow-sm">
+                <div id={listboxId} role="listbox" aria-label="Commands" className="min-h-0 overflow-hidden rounded-md border border-border/70 bg-card/35">
                     <Virtuoso
                         ref={virtuosoRef}
                         style={{ height: listHeight }}
                         data={filteredCommands}
                         computeItemKey={computeCommandItemKey}
                         itemContent={renderCommandRow}
+                        totalListHeightChanged={shrinkList ? measureSmallList : undefined}
                         defaultItemHeight={CMD_LIST_DEFAULT_ROW_HEIGHT}
                         overscan={WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN}
-                        increaseViewportBy={600}
+                        increaseViewportBy={160}
                     />
                 </div>
             ) : (

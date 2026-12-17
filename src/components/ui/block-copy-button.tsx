@@ -8,23 +8,29 @@ import { useCallback } from "react"
 export function BlockCopyButton({
   getText,
   left,
+  children,
   ...props
 }: {
   getText: () => string,
   left?: boolean,
 } & ButtonProps) {
-  const [hasCopied, setHasCopied] = React.useState(false)
+  const [copyStatus, setCopyStatus] = React.useState<"idle" | "copied" | "failed">("idle")
   const buttonRef = React.useRef<HTMLButtonElement>(null)
 
   React.useEffect(() => {
-    setTimeout(() => {
-      setHasCopied(false)
-    }, 2000)
-  }, [hasCopied])
+    if (copyStatus === "idle") return
+    const timeout = setTimeout(() => setCopyStatus("idle"), 2000)
+    return () => clearTimeout(timeout)
+  }, [copyStatus])
 
-  const handleClick = useCallback(() => {
-    navigator.clipboard.writeText(getText())
-    setHasCopied(true)
+  const handleClick = useCallback(async () => {
+    setCopyStatus("idle")
+    try {
+      await navigator.clipboard.writeText(getText())
+      setCopyStatus("copied")
+    } catch {
+      setCopyStatus("failed")
+    }
   }, [getText])
 
   React.useEffect(() => {
@@ -45,6 +51,7 @@ export function BlockCopyButton({
   }, [props.className])
 
   return (
+    <>
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -56,10 +63,13 @@ export function BlockCopyButton({
           onClick={handleClick}
           {...props}
         >
-          {hasCopied ? <LazyIcon name="CheckIcon" /> : <LazyIcon name="ClipboardIcon" />}
+          {copyStatus === "copied" ? <LazyIcon name="CheckIcon" /> : copyStatus === "failed" ? <LazyIcon name="TriangleAlert" className="text-destructive" /> : <LazyIcon name="ClipboardIcon" />}
+          {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>Copy code</TooltipContent>
+      <TooltipContent>{copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Copy failed" : props["aria-label"] ?? "Copy"}</TooltipContent>
     </Tooltip>
+    <span className="sr-only" role="status">{copyStatus === "idle" ? "" : copyStatus === "copied" ? "Copied" : "Copy failed"}</span>
+    </>
   )
 }

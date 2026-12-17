@@ -99,10 +99,12 @@ vi.mock("./CommandActionButton", () => ({
   default: ({
     args,
     label,
+    shortcutLabel,
     buttonRef,
   }: {
     args: Record<string, string>;
     label?: string;
+    shortcutLabel?: string;
     buttonRef?: React.Ref<HTMLButtonElement>;
   }) => {
     commandActionButtonRenderSpy();
@@ -121,6 +123,7 @@ vi.mock("./CommandActionButton", () => ({
       <button
         type="button"
         data-testid="mock-command-action"
+        title={shortcutLabel ? `${label} (${shortcutLabel})` : undefined}
         onClick={handleActionButtonClick}
       >
         {label}|{JSON.stringify(args)}
@@ -170,7 +173,7 @@ describe("CommandDialogForm", () => {
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
 
     expect(commandActionButtonClickSpy).toHaveBeenCalled();
-    expect(screen.getByTestId("mock-command-action").textContent).toContain("Ctrl+Enter");
+    expect(screen.getByTestId("mock-command-action").getAttribute("title")).toContain("Ctrl+Enter");
   });
 
   it("only marks itself as a dialog-local escape owner when back handling is enabled", () => {

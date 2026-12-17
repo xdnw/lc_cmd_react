@@ -20,10 +20,17 @@ import {
   passthroughEffectiveNation,
 } from "./BlitzNationTable";
 import {
+  assertExactPlanResponse,
+  assertOpeningExclusions,
+  assertPinnedOpenings,
+  openingMatchesResponse,
   blitzPlannerReducer,
   buildBlitzPlanRequest,
   buildBlitzSheetTsv,
   buildReplayTimeline,
+  buildReplayCampaignSeries,
+  buildReplayActivityIndex,
+  summarizeBlitzReplay,
   createInitialBlitzPlannerState,
   getMatchingBlitzNationIds,
   hasBlitzRouteOverrideValues,
@@ -31,6 +38,8 @@ import {
   pickBlitzRouteOverrideValues,
   writeBlitzPlannerSearchParamState,
 } from "./blitzState";
+import { applyLocalWarExclusions, applyLocalPairExclusions, indexLocalLegality, remainingDraftSlots, indexDraftSlots, type DirectedWarFact } from "./blitzLegality";
+import { buildRosterCoverage, filterRoster, relatedRoster } from "./blitzRosterCoverage";
 import { parseResearchBitsInput } from "./blitzNationMath";
 import {
   appendPlannerNations,
@@ -239,6 +248,65 @@ function createStateWithRules() {
   };
 }
 
+describe("reviewed roster coverage and local exclusions", () => {
+  it("releases only returned excluded existing wars, preserving unrelated/history locks", () => {
+    const response = createResponse();
+    response.existingWarPairs = [0, 2];
+    response.existingWarLanes = [700, 118, 58, packCombatState(6, 6, 100, 100), packFlags(1, 0, 0, 0, 0)];
+    response.plannerScalarLanes[2 * 17 + 10] = 2;
+    const rows = plannerNationRows(response);
+    const war = decodeExistingWars(response)[0]!;
+    const removed = new Set([war.warId]);
+    const updated = applyLocalWarExclusions(rows, [war], removed, 3);
+    expect(updated.find(n => n.nationId === war.attackerNationId)?.freeOffensiveSlots)
+      .toBe(Math.min(rows.find(n => n.nationId === war.attackerNationId)!.maxOffensiveSlots, rows.find(n => n.nationId === war.attackerNationId)!.freeOffensiveSlots + 1));
+    expect(updated.find(n => n.nationId === war.defenderNationId)?.freeDefensiveSlots).toBe(3);
+    expect(applyLocalWarExclusions(rows, [], removed, 3)).toEqual(rows);
+    const overCapRows = rows.map(row => row.nationId === war.attackerNationId ? {...row, freeOffensiveSlots: 0} : row);
+    const occupied = Array.from({length: 5}, (_, i) => ({...war, warId: 800 + i, defenderNationId: 900 + i}));
+    expect(applyLocalWarExclusions(overCapRows, [war, ...occupied], removed, 3).find(row => row.nationId === war.attackerNationId)?.freeOffensiveSlots).toBe(0);
+    const a = war.attackerNationId, d = war.defenderNationId;
+    const lockouts = [
+      {declarerNationId:a,targetNationId:d,active:true,turnsRemaining:0},
+      {declarerNationId:d,targetNationId:a,active:true,turnsRemaining:0},
+      {declarerNationId:a,targetNationId:202,active:true,turnsRemaining:0},
+      {declarerNationId:d,targetNationId:102,active:false,turnsRemaining:4},
+    ];
+    expect(applyLocalPairExclusions(lockouts, [war], removed)).toEqual(lockouts.slice(2));
+  });
+  it("counts opening slots and cross-side coverage independently of outside wars", () => {
+    const rows = plannerNationRows(createResponse());
+    const facts: DirectedWarFact[] = [
+      {key:"101:201",source:"assignment",declarerNationId:101,targetNationId:201,warTypeOrdinal:1},
+      {key:"999:202",source:"existing",declarerNationId:999,targetNationId:202,warTypeOrdinal:1},
+      {key:"102:101",source:"existing",declarerNationId:102,targetNationId:101,warTypeOrdinal:1},
+    ];
+    const draftSlots = indexDraftSlots(facts);
+    expect(remainingDraftSlots(rows[0], draftSlots.get(101))).toEqual({offensive:1,defensive:3});
+    const coverage = buildRosterCoverage(rows, facts);
+    expect([...coverage.covered]).toEqual([201]);
+    expect([...coverage.outgoingOpening]).toEqual([101]);
+    expect(filterRoster(rows.filter(n => n.sideOrdinal === 1), "uncovered", coverage, new Map()).map(n=>n.nationId)).toEqual([202]);
+    expect(relatedRoster(rows.filter(n => n.sideOrdinal === 1), 101, "wars", new Map([[101,[201,999]]]), {isLegal: (declarer,target) => declarer===101 && target===202}).map(n=>n.nationId)).toEqual([201]);
+    const directional = {isLegal: (declarer:number,target:number) => declarer===101 && target===202 || declarer===201 && target===101};
+    const opposite = rows.filter(n=>n.sideOrdinal===1);
+    expect(relatedRoster(opposite,101,"outgoing",new Map(),directional).map(n=>n.nationId)).toEqual([202]);
+    expect(relatedRoster(opposite,101,"incoming",new Map(),directional).map(n=>n.nationId)).toEqual([201]);
+    expect(relatedRoster(opposite,101,"eligible",new Map(),directional).map(n=>n.nationId)).toEqual([201,202]);
+    const effectiveNationById = new Map(rows.map(row => [row.nationId, passthroughEffectiveNation(row)]));
+    const result = buildNationTableData({rows, nationEditsById:{}, effectiveNationById, lookupByNationId:new Map(), fightingOpponentIdsByNationId:new Map(), warFacts:facts, legalOpponentCounts:new Map(), traceByNationId:new Map(), rules:MOCK_BLITZ_MILITARY_RULES, cache:createNationRowCache()});
+    const legal = indexLocalLegality({
+      attackerRows: rows.filter(n=>n.sideOrdinal===0), defenderRows: rows.filter(n=>n.sideOrdinal===1),
+      effectiveNationById: new Map(rows.map(n=>[n.nationId,{...passthroughEffectiveNation(n),effectiveScore:100}])),
+      warFacts:facts, pairLockouts:[], rules:MOCK_BLITZ_MILITARY_RULES, sideModeOrdinal:2, passthroughEffective:passthroughEffectiveNation,
+    });
+    expect(legal.reasons(101,201)).toContain("planned-war-pair");
+    expect(legal.reasons(201,101)).toContain("planned-war-pair");
+    expect(result[0]?.[8]).toBe(4); // Three current (opening lane) + one planned.
+    expect([result[0]?.[19], result[0]?.[20]]).toEqual([3,1]);
+  });
+});
+
 describe("buildBlitzPlanRequest", () => {
   it("merges edits into full ordinal arrays and filters incomplete manual wars", () => {
     const state = createInitialBlitzPlannerState();
@@ -307,13 +375,95 @@ describe("buildBlitzPlanRequest", () => {
     expect(buildBlitzPlanRequest(state, "preview").horizonTurns).toBe(1);
   });
 
-  it("only requests replay trace for planner runs when capture is enabled", () => {
+  it("requests replay optionally for optimize and always for exact simulation", () => {
     const state = createInitialBlitzPlannerState();
 
     state.captureTrace = true;
 
     expect(buildBlitzPlanRequest(state, "preview").captureTrace).toBe(false);
     expect(buildBlitzPlanRequest(state, "run").captureTrace).toBe(true);
+    state.captureTrace = false;
+    expect(buildBlitzPlanRequest(state, "simulate")).toMatchObject({
+      runAssignment: false, captureTrace: true, plannedWars: [],
+    });
+  });
+
+  it("simulates the reviewed opening including retained generated assignments, without re-pinning them", () => {
+    const state = blitzPlannerReducer({
+      ...createInitialBlitzPlannerState(),
+      manualWars: [
+        { id: "pin", declarerNationId: "101", targetNationId: "201", warTypeOrdinal: 2, userPinned: true },
+      ],
+    }, { type: "apply-response", mode: "run", response: createResponse() });
+    const request = buildBlitzPlanRequest(state, "simulate", new Set(["102:201"]));
+    expect(request.plannedWars).toEqual([
+      { declarerNationId: 101, targetNationId: 201, warTypeOrdinal: 2, userPinned: true },
+      { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, userPinned: false },
+    ]);
+    expect(buildBlitzPlanRequest(state, "run").plannedWars).toEqual([request.plannedWars[0]]);
+    const removed = blitzPlannerReducer(state, { type: "remove-manual-war-by-pair", declarerNationId: 101, targetNationId: 201 });
+    expect(buildBlitzPlanRequest(removed, "simulate", new Set(["101:201", "102:201", "101:202"])).plannedWars).toEqual([]);
+  });
+
+  it("pins generated declarations without editing the reviewed opening, and releases accepted pins", () => {
+    const response = createResponse();
+    const state = blitzPlannerReducer(createInitialBlitzPlannerState(), { type: "apply-response", mode: "run", response });
+    const pin = (declarerNationId: number, targetNationId: number, warTypeOrdinal: number, pinned: boolean) =>
+      ({ type: "set-assignment-pin" as const, declarerNationId, targetNationId, warTypeOrdinal, pinned });
+    const fixed = blitzPlannerReducer(state, pin(101, 202, 1, true));
+    const request = buildBlitzPlanRequest(fixed, "run");
+    expect(request.plannedWars).toEqual([{ declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, userPinned: true }]);
+    expect(openingMatchesResponse(response, fixed.manualWars, new Set(), new Set())).toBe(true);
+    expect(buildBlitzPlanRequest(fixed, "simulate").plannedWars).toHaveLength(3);
+    expect(() => assertPinnedOpenings(request, response)).not.toThrow();
+    expect(() => assertPinnedOpenings(request, { ...response, assignmentPairs: [], assignmentLanes: [] })).toThrow(/pinned opening/i);
+    const released = blitzPlannerReducer(fixed, pin(101, 202, 1, false));
+    expect(buildBlitzPlanRequest(released, "run").plannedWars).toEqual([]);
+    expect(buildBlitzPlanRequest(released, "simulate").plannedWars.every(war => !war.userPinned)).toBe(true);
+    expect(openingMatchesResponse(response, released.manualWars, new Set(), new Set())).toBe(true);
+    expect(openingMatchesResponse(response, released.manualWars, new Set(["101:202"]), new Set())).toBe(false);
+  });
+
+  it("sends opening exclusions only on optimization and refuses incompatible results", () => {
+    const response = createResponse();
+    const state = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response", mode: "run", response,
+    });
+    const excluded = new Set(["102:201", "201:101"]);
+    const request = buildBlitzPlanRequest(state, "run", new Set(["102:201"]), new Set(), excluded);
+    expect(request.excludedOpeningPairs).toEqual([102, 201, 201, 101]);
+    expect(buildBlitzPlanRequest(state, "simulate", new Set(["102:201"]), new Set(), excluded).excludedOpeningPairs).toEqual([]);
+    expect(() => assertOpeningExclusions(request, response)).toThrow(/excluded opening pair/i);
+    expect(() => assertOpeningExclusions({...request, excludedOpeningPairs: [201, 101]}, response)).not.toThrow();
+    expect(buildBlitzPlanRequest(state, "run", new Set(), new Set(), excluded).excludedOpeningPairs).toEqual([102, 201, 201, 101]);
+  });
+
+  it("does not omit invalid manual drafts in exact mode", () => {
+    const state = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "add-manual-war",
+      draft: { declarerNationId: "101", targetNationId: "" },
+    });
+    expect(() => buildBlitzPlanRequest(state, "simulate")).toThrow(/complete or remove/i);
+  });
+
+  it("rejects unexpected exact results rather than replacing the reviewed plan", () => {
+    const response = createResponse();
+    setTrace(response, {
+      startTurn: 120,
+      turnMetaLanes: new Array(12).fill(0),
+      changedNationIndexes: [], changedNationMasks: [], changedNationLanes: [],
+      changedWarIndexes: [], changedWarMasks: [], changedWarLanes: [],
+      declaredWarPairs: [], declaredWarLanes: [], concludedWarLanes: [],
+      summaryScalarLanes: [], summaryWarTypeCounts: [], summaryAttackOutcomeCounts: [],
+      summaryUnitLossCounts: [], summaryInfraLossCents: [],
+    });
+    const state = blitzPlannerReducer(createInitialBlitzPlannerState(), {
+      type: "apply-response", mode: "run", response,
+    });
+    const request = buildBlitzPlanRequest(state, "simulate");
+    expect(() => assertExactPlanResponse(request, response)).not.toThrow();
+    expect(() => assertExactPlanResponse({ ...request, plannedWars: [] }, response)).toThrow(/reviewed opening plan/i);
+    expect(() => assertExactPlanResponse(request, { ...response, trace: null })).toThrow(/reviewed opening plan/i);
   });
 
   it("uses the built table ids as planner selectors after populations are loaded", () => {
@@ -761,6 +911,17 @@ describe("buildBlitzSheetTsv", () => {
     expect(rows[2]).toContain("Target Two");
   });
 
+  it("exports only the reviewed directed wars, including manual declarations, with valid annotation formulas", () => {
+    const response = createResponse();
+    const retained = decodeAssignments(response).filter(war => war.declarerNationId === 101 && war.targetNationId === 202);
+    const reviewed = [...retained, { declarerNationId: 201, targetNationId: 101, warTypeOrdinal: 2, sourceOrdinal: 0, initialAttackTypeOrdinal: -1 }];
+    const tsv = buildBlitzSheetTsv(response, MOCK_BLITZ_MILITARY_RULES, { includeWarType: true, includeInitialAttacks: true }, reviewed);
+    expect(tsv).not.toContain("Bravo");
+    expect(tsv).toContain('=HYPERLINK("https://politicsandwar.com/nation/id=201","Target One|type:Att")');
+    expect(tsv).not.toContain('")|type:');
+    expect(tsv.split("\n")).toHaveLength(3);
+  });
+
   it("omits war types by default", () => {
     const response = createResponse();
 
@@ -801,7 +962,7 @@ describe("buildBlitzSheetTsv", () => {
     expect(rows.join("\n")).not.toContain("Target Two");
   });
 
-  it("escapes formulas, preserves empty attacker cells, and caps each defender at three attackers", () => {
+  it("escapes formulas, preserves empty attacker cells, and refuses silently truncated plans", () => {
     const response = createResponse();
     replacePlannerNation(response, {
       ...plannerNation(response, 201),
@@ -827,6 +988,8 @@ describe("buildBlitzSheetTsv", () => {
       { declarerNationId: 101, targetNationId: 202, warTypeOrdinal: 1, sourceOrdinal: 1, initialAttackTypeOrdinal: 0 },
     ]);
 
+    expect(() => buildBlitzSheetTsv(response, MOCK_BLITZ_MILITARY_RULES)).toThrow(/at most three/);
+    setAssignments(response, decodeAssignments(response).filter(war => war.declarerNationId !== 104));
     const rows = buildBlitzSheetTsv(response, MOCK_BLITZ_MILITARY_RULES).split("\n");
     const firstDefenderCells = rows[1]!.split("\t");
     const secondDefenderCells = rows[2]!.split("\t");
@@ -845,7 +1008,7 @@ describe("buildBlitzSheetTsv", () => {
 });
 
 describe("buildReplayTimeline", () => {
-  it("reduces compact replay lanes into derived beige, war-table, and cumulative summary state", () => {
+  it("reduces compact replay lanes into authoritative protection, war-table, and cumulative summary state", () => {
     const response = createResponse();
     replacePlannerNation(response, {
       ...plannerNation(response, 102),
@@ -898,21 +1061,21 @@ describe("buildReplayTimeline", () => {
         firstSummaryAttackOutcomeStart,
         firstSummaryUnitLossStart,
         firstSummaryInfraStart,
-        1, 10, 0, 0, 2, 3, 0,
+        2, 11, 0, 0, 2, 3, 0,
         secondSummaryScalarStart,
         secondSummaryWarTypeStart,
         secondSummaryAttackOutcomeStart,
         secondSummaryUnitLossStart,
         secondSummaryInfraStart,
       ],
-      changedNationIndexes: [0],
-      changedNationMasks: [0x3],
-      changedNationLanes: [299000, ...alphaUnits],
+      changedNationIndexes: [0, 1, 3],
+      changedNationMasks: [0x3, 0x4, 0xC],
+      changedNationLanes: [299000, ...alphaUnits, 0, 145, 124],
       changedWarIndexes: [],
       changedWarMasks: [],
       changedWarLanes: [],
       declaredWarPairs: [1, 3],
-      declaredWarLanes: [121, packCombatState(12, 12, 100, 100), packFlags(2, 0, 0, 0, 0)],
+      declaredWarLanes: [120, packCombatState(12, 12, 100, 100), packFlags(2, 0, 0, 0, 0)],
       concludedWarLanes: [1, 2],
       summaryScalarLanes: [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
       summaryWarTypeCounts: [
@@ -932,8 +1095,11 @@ describe("buildReplayTimeline", () => {
     expect(timeline.frameCount).toBe(3);
     expect(initial?.currentTurn).toBe(0);
     expect(initial?.absoluteTurn).toBe(120);
-    expect(first?.currentTurn).toBe(1);
-    expect(first?.absoluteTurn).toBe(121);
+    expect(first?.currentTurn).toBe(0);
+    expect(first?.absoluteTurn).toBe(120);
+    expect(first?.label).toBe("Opening");
+    // Old backend records per-turn summaries only; they do not reveal action order.
+    expect(first?.actions).toBeNull();
     expect(first?.nations.find((nation) => nation.nationId === 101)?.avgInfraCents).toBe(299000);
     expect(first?.nations.find((nation) => nation.nationId === 102)?.beigeTurns).toBe(0);
     expect(first?.wars).toEqual(expect.arrayContaining([
@@ -947,8 +1113,8 @@ describe("buildReplayTimeline", () => {
     ]);
     expect(first?.summary.attackers.warsDeclared).toBe(1);
 
-    expect(second?.currentTurn).toBe(2);
-    expect(second?.absoluteTurn).toBe(122);
+    expect(second?.currentTurn).toBe(1);
+    expect(second?.absoluteTurn).toBe(121);
     expect(second?.wars).toEqual([
       expect.objectContaining({ declarerNationId: 101, targetNationId: 201, warIndex: 0 }),
     ]);
@@ -963,36 +1129,193 @@ describe("buildReplayTimeline", () => {
     expect(second?.summary.defenders.warsLost).toBe(1);
     expect(second?.summary.defenders.infraLost).toBe(80);
     expect(second?.summary.defenders.unitLossesByMilitaryUnitOrdinal[0]).toBe(120);
+    expect(summarizeBlitzReplay(response.trace)).toEqual(second?.summary);
+    const campaign = buildReplayCampaignSeries(response);
+    const sideById = new Map(plannerNationRows(response).map(n => [n.nationId, n.sideOrdinal]));
+    [initial!, first!, second!].forEach((frame, i) => {
+      for (const [ordinal, side] of [campaign[i].attackers, campaign[i].defenders].entries()) {
+        const expected = frame.nations.filter(n => sideById.get(n.nationId) === ordinal)
+          .reduce((units, nation) => units.map((u, j) => u + (nation.unitsByMilitaryUnitOrdinal[j] ?? 0)), Array(MILITARY_UNIT_LABELS.length).fill(0));
+        expect(side.units).toEqual(expected);
+      }
+    });
+    expect(campaign[2].attackers.wins).toBe(1);
+    expect(campaign[2].defenders.losses).toBe(1);
+    expect(campaign[2].defenders.infraLost).toBe(80);
+    expect(campaign[2].defenders.unitLosses[0]).toBe(120);
+    expect(buildReplayActivityIndex(response)).toBeNull();
     expect(second?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(24);
+    expect(second?.nations.find((nation) => nation.nationId === 202)?.vmTurns).toBe(3);
   });
 
-  it("replays from sparse checkpoints for later slider jumps", () => {
+  it("reuses the forward replay while preserving state across sparse-checkpoint seeks", () => {
     const response = createResponse();
+    const turns = 193;
     setTrace(response, {
       startTurn: 120,
-      turnMetaLanes: Array.from({ length: 65 }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2]).flat(),
-      changedNationIndexes: Array.from({ length: 65 }, () => 0),
-      changedNationMasks: Array.from({ length: 65 }, () => 0x1),
-      changedNationLanes: Array.from({ length: 65 }, (_, index) => 100000 + index + 1),
+      turnMetaLanes: Array.from({ length: turns }, (_, index) => [index, index, 0, 0, 0, 0, 0, index * 8, index * 2 * WAR_TYPE_LABELS.length, 0, 0, index * 2]).flat(),
+      changedNationIndexes: Array.from({ length: turns }, () => 0),
+      changedNationMasks: Array.from({ length: turns }, () => 0x1),
+      changedNationLanes: Array.from({ length: turns }, (_, index) => 100000 + index + 1),
       changedWarIndexes: [],
       changedWarMasks: [],
       changedWarLanes: [],
       declaredWarPairs: [],
       declaredWarLanes: [],
       concludedWarLanes: [],
-      summaryScalarLanes: Array.from({ length: 65 * 8 }, () => 0),
-      summaryWarTypeCounts: Array.from({ length: 65 * 2 * WAR_TYPE_LABELS.length }, () => 0),
+      summaryScalarLanes: Array.from({ length: turns * 8 }, () => 0),
+      summaryWarTypeCounts: Array.from({ length: turns * 2 * WAR_TYPE_LABELS.length }, () => 0),
       summaryAttackOutcomeCounts: [],
       summaryUnitLossCounts: [],
-      summaryInfraLossCents: Array.from({ length: 65 * 2 }, () => 0),
+      summaryInfraLossCents: Array.from({ length: turns * 2 }, () => 0),
     });
 
     const timeline = buildReplayTimeline(response);
-    const lateFrame = timeline.getFrame(65);
+    expect(timeline.frameCount).toBe(turns + 1);
+    const initial = timeline.getFrame(0);
+    const initialInfra = initial?.nations[0]?.avgInfraCents;
+    const opening = timeline.getFrame(1);
 
-    expect(timeline.frameCount).toBe(66);
-    expect(lateFrame?.currentTurn).toBe(65);
-    expect(lateFrame?.nations[0]?.avgInfraCents).toBe(100065);
+    for (const frameIndex of [2, 64, 65, 128, 193, 192, 64, 70, 130, 193, 1]) {
+      const frame = timeline.getFrame(frameIndex);
+      expect(frame?.currentTurn).toBe(frameIndex - 1);
+      expect(frame?.nations[0]?.avgInfraCents).toBe(100000 + frameIndex);
+    }
+    // Future reductions must not mutate frames already published to the UI.
+    expect(initial?.nations[0]?.avgInfraCents).toBe(initialInfra);
+    expect(timeline.getFrame(0)).toEqual(initial);
+    expect(opening?.nations[0]?.avgInfraCents).toBe(100001);
+    expect(timeline.getFrame(1)).toEqual(opening);
+    expect(timeline.getFrame(-1)).toEqual(initial);
+    expect(timeline.getFrame(0.9)).toEqual(initial);
+    expect(timeline.getFrame(Number.NaN)).toBeNull();
+    expect(timeline.getFrame(200)?.nations[0]?.avgInfraCents).toBe(100193);
+  });
+
+  it("retains ordered actions, actual post-attack state and distinct repeat wars across a checkpoint", () => {
+    const response = createResponse();
+    setExistingWars(response, [{
+      attackerNationId: 102,
+      defenderNationId: 202,
+      warId: 9001,
+      startTurn: 118,
+      turnsLeft: 60,
+      warTypeOrdinal: 1,
+      statusOrdinal: 0,
+      attackerMaps: 12,
+      defenderMaps: 12,
+      attackerResistance: 100,
+      defenderResistance: 100,
+      groundControlOwnerOrdinal: 0,
+      airSuperiorityOwnerOrdinal: 0,
+      blockadeOwnerOrdinal: 0,
+      attackerFortified: false,
+      defenderFortified: false,
+    }]);
+    const openingCombat = packCombatState(6, 6, 100, 100);
+    const openingFlags = packFlags(1, 0, 0, 0, 0);
+    const attackCombat = packCombatState(6, 3, 0, 100);
+    const attackFlags = packFlags(1, 0, 2, 0, 0);
+    const conclusionFlags = packFlags(1, 2, 2, 0, 0);
+    const laterCombat = packCombatState(4, 6, 100, 90);
+    const laterFlags = packFlags(1, 0, 1, 0, 0);
+    const defenderAttack = [1 | 4 | (0 << 3) | (3 << 9) | (2 << 15), 1, attackCombat, attackFlags, 2200, 1, 5, 7, 25, 4];
+    const turnZeroEvents = [0, 1, ...defenderAttack, 2, 1];
+    const checkpointEvents = [
+      0, 2,
+      1 | 4 | (3 << 9), 2, attackCombat, attackFlags, 2200, 0, 0,
+      2, 2,
+      0, 3,
+      1 | (1 << 9), 3, laterCombat, laterFlags, 1100, 0, 0,
+    ];
+    const finalOffset = turnZeroEvents.length + checkpointEvents.length;
+    setTrace(response, {
+      startTurn: 120,
+      turnMetaLanes: Array.from({ length: 65 }, (_, i) => {
+        // Turn 0 declares/concludes war 1; at checkpoint turn 63, war 2 is a repeat
+        // and war 3 survives with its post-attack state.
+        const declarationsBefore = i === 0 ? 0 : i <= 63 ? 1 : 3;
+        const conclusionsBefore = i === 0 ? 0 : i <= 63 ? 1 : 2;
+        return [0, 0, declarationsBefore, declarationsBefore * 2,
+          declarationsBefore * 2, declarationsBefore * 3, conclusionsBefore * 2,
+          0, 0, 0, 0, 0];
+      }).flat(),
+      changedNationIndexes: [],
+      changedNationMasks: [],
+      changedNationLanes: [],
+      changedWarIndexes: [1, 2, 3],
+      changedWarMasks: [3, 3, 3],
+      changedWarLanes: [attackCombat, conclusionFlags, attackCombat, conclusionFlags, laterCombat, laterFlags],
+      declaredWarPairs: [0, 2, 0, 2, 1, 2],
+      declaredWarLanes: [
+        120, openingCombat, openingFlags,
+        183, openingCombat, openingFlags,
+        183, openingCombat, openingFlags,
+      ],
+      concludedWarLanes: [1, 2, 2, 2],
+      summaryScalarLanes: [],
+      summaryWarTypeCounts: [],
+      summaryAttackOutcomeCounts: [],
+      summaryUnitLossCounts: [],
+      summaryInfraLossCents: [],
+      eventTurnOffsets: Array.from({ length: 66 }, (_, i) => i === 0 ? 0 : i <= 63 ? turnZeroEvents.length : finalOffset),
+      eventLanes: [...turnZeroEvents, ...checkpointEvents],
+    });
+
+    const timeline = buildReplayTimeline(response);
+    expect(timeline.getFrame(0)?.actions).toEqual([]);
+    const first = timeline.getFrame(1)!;
+    expect(first.wars.map((war) => war.warIndex)).toEqual([0]);
+    expect(first.actions?.map((action) => [action.kind, action.war.warIndex])).toEqual([
+      ["declare", 1], ["attack", 1], ["conclude", 1],
+    ]);
+    expect(first.actions?.[0]?.war.attackerResistance).toBe(100);
+    expect(first.actions?.[1]).toMatchObject({
+      actorNationId: 201, targetNationId: 101,
+      attackTypeOrdinal: 0, groundVariantOrdinal: 2, outcomeOrdinal: 2, infraLossCents: 2200,
+      war: { attackerResistance: 0, defenderMaps: 3, groundControlOwnerOrdinal: 2 },
+    });
+    const attack = first.actions?.[1];
+    expect(attack?.kind === "attack" && attack.actorLossesByMilitaryUnitOrdinal[0]).toBe(7);
+    expect(attack?.kind === "attack" && attack.targetLossesByMilitaryUnitOrdinal.slice(0, 3)).toEqual([25, 0, 4]);
+    expect(first.actions?.[2]?.war).toMatchObject({ statusOrdinal: 2, attackerResistance: 0 });
+    expect(timeline.getFrame(2)?.actions).toEqual([]);
+
+    const checkpoint = timeline.getFrame(64)!;
+    expect(checkpoint.deltaDeclaredWars.map((war) => war.warIndex)).toEqual([2, 3]);
+    expect(checkpoint.deltaConcludedWars.map((war) => war.warIndex)).toEqual([2]);
+    expect(checkpoint.actions?.map((action) => [action.kind, action.war.warIndex])).toEqual([
+      ["declare", 2], ["attack", 2], ["conclude", 2], ["declare", 3], ["attack", 3],
+    ]);
+    expect(checkpoint.actions?.[0]?.war).toMatchObject({ declarerNationId: 101, targetNationId: 201, startTurn: 183 });
+    expect(checkpoint.wars).toEqual([
+      expect.objectContaining({ warIndex: 0 }),
+      expect.objectContaining({ warIndex: 3, attackerMaps: 4, defenderResistance: 90, groundControlOwnerOrdinal: 1 }),
+    ]);
+    expect(checkpoint.declaredWarCount).toBe(3);
+    expect(checkpoint.concludedWarCount).toBe(2);
+    expect(timeline.getFrame(65)?.actions).toEqual([]);
+    expect(timeline.getFrame(64)).toEqual(checkpoint);
+    expect(timeline.getFrame(1)).toEqual(first);
+    const campaign = buildReplayCampaignSeries(response);
+    expect(campaign).toHaveLength(66);
+    expect(campaign[0].attackers.activeOpposingWars).toBe(1);
+    expect(campaign[1].attackers.activeOpposingWars).toBe(1);
+    expect(campaign[1].defenders.groundControl).toBe(0); // concluded control does not survive
+    expect(campaign[64].attackers.activeOpposingWars).toBe(2);
+    expect(campaign[64].attackers.groundControl).toBe(1);
+    expect(campaign[65]).toMatchObject({attackers: campaign[64].attackers, defenders: campaign[64].defenders});
+    const activity = buildReplayActivityIndex(response)!;
+    expect(activity.all).toEqual([1, 64]);
+    expect(activity.nations.get(101)).toEqual([1, 64]);
+    expect(activity.wars.get(1)).toEqual([1]);
+    expect(activity.wars.get(2)).toEqual([64]);
+    expect(activity.wars.get(3)).toEqual([64]);
+    expect(activity.wars.has(0)).toBe(false);
+    // An incomplete event detail stream does not masquerade as a quiet turn.
+    response.trace!.eventLanes = response.trace!.eventLanes!.slice(0, -1);
+    expect(buildReplayTimeline(response).getFrame(64)?.actions).toBeNull();
+    expect(buildReplayActivityIndex(response)).toBeNull();
   });
 
   it("renders replay infra from avgInfraCents and derives slot counts from visible active wars", () => {
@@ -1026,18 +1349,18 @@ describe("buildReplayTimeline", () => {
       lookupByNationId: new Map(),
       fightingOpponentIdsByNationId: new Map(),
       warFacts: buildTraceDirectedWarFacts(frame.wars),
-      legalOpponentIdsByNationId: new Map(),
+      legalOpponentCounts: new Map(),
       traceByNationId,
       rules: MOCK_BLITZ_MILITARY_RULES,
       cache: createNationRowCache(),
     });
 
     expect(rowData[0]?.[2]).toBe("2990");
-    expect(rowData[0]?.[8]).toBe("1/5|0/3");
-    expect(rowData[1]?.[8]).toBe("0/5|1/3");
+    expect([rowData[0]?.[8], rowData[0]?.[27]]).toEqual([1, 0]);
+    expect([rowData[1]?.[8], rowData[1]?.[27]]).toEqual([0, 1]);
   });
 
-  it("stacks beige turns by 24 for repeated losses while already beige", () => {
+  it("uses the recorded protection expiry rather than inventing stacking on repeated losses", () => {
     const response = createResponse();
     setTrace(response, {
       startTurn: 120,
@@ -1046,12 +1369,12 @@ describe("buildReplayTimeline", () => {
         0, 0, 0, 0, 0,
         0, 0, 0, 0, 2, 3, 0,
         8, 2 * WAR_TYPE_LABELS.length, 0, 0, 2,
-        0, 0, 0, 0, 4, 6, 2,
+        1, 1, 0, 0, 4, 6, 2,
         16, 4 * WAR_TYPE_LABELS.length, 0, 0, 4,
       ],
-      changedNationIndexes: [],
-      changedNationMasks: [],
-      changedNationLanes: [],
+      changedNationIndexes: [3, 3],
+      changedNationMasks: [0x4, 0x4],
+      changedNationLanes: [145, 146],
       changedWarIndexes: [],
       changedWarMasks: [],
       changedWarLanes: [],
@@ -1073,7 +1396,7 @@ describe("buildReplayTimeline", () => {
     const afterSecondLoss = timeline.getFrame(3);
 
     expect(afterFirstLoss?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(24);
-    expect(afterSecondLoss?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(47);
+    expect(afterSecondLoss?.nations.find((nation) => nation.nationId === 202)?.beigeTurns).toBe(24);
   });
 });
 

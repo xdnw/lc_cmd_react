@@ -45,23 +45,6 @@ export function isExactCommandReference(command: BaseCommand, input: string): bo
     return normalized === command.getPathString().toLowerCase() || normalized === command.name.toLowerCase();
 }
 
-export function buildCommandRouteSearchParams(output: Record<string, string | string[]>): URLSearchParams {
-    const searchParams = new URLSearchParams();
-
-    Object.entries(output).forEach(([key, value]) => {
-        if (Array.isArray(value)) {
-            value.filter(Boolean).forEach((entry) => searchParams.append(key, entry));
-            return;
-        }
-
-        if (value) {
-            searchParams.set(key, value);
-        }
-    });
-
-    return searchParams;
-}
-
 export function resolveLaunchableCommand(
     input: string,
     commandsByPath: Map<string, BaseCommand> = new Map(CM.getCommands().map((command) => [command.getPathString(), command])),

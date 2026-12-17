@@ -5,6 +5,7 @@ import { useSession } from "@/components/api/SessionContext";
 
 import {
   buildContextPreservedTo,
+  getActivityReturnTo,
   type SearchParamInput,
   RETURN_TO_PARAM,
 } from "./contextPreservingNavigation";
@@ -34,11 +35,15 @@ const ContextPreservingLink = forwardRef<HTMLAnchorElement, ContextPreservingLin
   const { session } = useSession();
 
   const resolvedTo = useMemo(() => {
+    const currentActivity = to === "/login" ? (getActivityReturnTo(location.pathname + location.search)
+      ?? (location.pathname === "/login" ? getActivityReturnTo(new URLSearchParams(location.search).get(RETURN_TO_PARAM)) : null)) : null;
     return buildContextPreservedTo({
       to,
       currentSearch: location.search,
       preserveSearchParams,
-      additionalSearchParams,
+      additionalSearchParams: to === "/login"
+        ? { ...additionalSearchParams, [RETURN_TO_PARAM]: currentActivity === "/home" ? null : currentActivity }
+        : additionalSearchParams,
       requireGuild,
       hasGuild: Boolean(session?.guild),
       guildSelectPath,
@@ -47,6 +52,7 @@ const ContextPreservingLink = forwardRef<HTMLAnchorElement, ContextPreservingLin
   }, [
     additionalSearchParams,
     guildSelectPath,
+    location.pathname,
     location.search,
     preserveSearchParams,
     requireGuild,

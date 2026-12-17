@@ -1,15 +1,15 @@
 import { ApiEndpoint, type CommonEndpoint } from "./BulkQuery";
 import type * as ApiTypes from "./apitypes";
-export const REGISTER: CommonEndpoint<ApiTypes.WebSuccess, {confirm?: string}, {confirm?: string}> = {
+export const REGISTER: CommonEndpoint<ApiTypes.WebSuccess, {nation?: string, confirm?: string}, {nation?: string, confirm?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
         "register",
         "register",
-        {"confirm":{"name":"confirm","type":"boolean"}},
+        {"nation":{"name":"nation","optional":true,"type":"DBNation"},"confirm":{"name":"confirm","type":"boolean"}},
         (data: unknown) => data as ApiTypes.WebSuccess,
         2592000,
         'None',
         "WebSuccess",
-        `Register a new user mapping after confirmation`,
+        `Register your Discord account with a nation whose in-game Discord field you control`,
         true
     )
 };
@@ -135,7 +135,7 @@ export const SET_GUILD: CommonEndpoint<ApiTypes.SetGuild, {guild?: string}, {gui
         2592000,
         'None',
         "SetGuild",
-        `Select a guild for the session and return its basic info`,
+        `Select an eligible guild for the session and return its basic info`,
         true
     )
 };
@@ -192,6 +192,34 @@ export const TRADEPRICEBYDAYJSON: CommonEndpoint<ApiTypes.WebGraph, {resources?:
         'None',
         "WebGraph",
         `Graph average trade price per unit by day for given resources`,
+        false
+    )
+};
+
+export const AUDIT_REPORT: CommonEndpoint<ApiTypes.WebTable, {nations?: string, includeAudits?: string, excludeAudits?: string, forceUpdate?: string, verbose?: string, allowNonAlliance?: string, skipDiscordAudits?: string, skipApiAudits?: string, warningOrHigher?: string}, {nations?: string, includeAudits?: string, excludeAudits?: string, forceUpdate?: string, verbose?: string, allowNonAlliance?: string, skipDiscordAudits?: string, skipApiAudits?: string, warningOrHigher?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebTable>(
+        "audit_report",
+        "audit_report",
+        {"nations":{"name":"nations","type":"Set<DBNation>","desc":"Nations to audit"},"includeAudits":{"name":"includeAudits","optional":true,"flag":"i","type":"Set<AuditType>","desc":"Only perform these audits (default: all)"},"excludeAudits":{"name":"excludeAudits","optional":true,"flag":"e","type":"Set<AuditType>","desc":"Audits to exclude"},"forceUpdate":{"name":"forceUpdate","optional":true,"flag":"u","type":"boolean","desc":"Update nation information before running"},"verbose":{"name":"verbose","optional":true,"flag":"v","type":"boolean","desc":"Include remedy descriptions instead of raw findings"},"allowNonAlliance":{"name":"allowNonAlliance","optional":true,"flag":"n","type":"boolean"},"skipDiscordAudits":{"name":"skipDiscordAudits","optional":true,"flag":"d","type":"boolean"},"skipApiAudits":{"name":"skipApiAudits","optional":true,"flag":"a","type":"boolean"},"warningOrHigher":{"name":"warningOrHigher","optional":true,"flag":"w","type":"boolean"}},
+        (data: unknown) => data as ApiTypes.WebTable,
+        2592000,
+        'None',
+        "WebTable",
+        `Compare audit findings for selected nations`,
+        false
+    )
+};
+
+export const GRANT_REQUESTS: CommonEndpoint<ApiTypes.WebGrantRequests, {resolved?: string, before?: string, limit?: string}, {resolved?: string, before?: string, limit?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebGrantRequests>(
+        "grant_requests",
+        "grant_requests",
+        {"resolved":{"name":"resolved","optional":true,"flag":"r","type":"boolean"},"before":{"name":"before","optional":true,"type":"Integer"},"limit":{"name":"limit","optional":true,"type":"Integer"}},
+        (data: unknown) => data as ApiTypes.WebGrantRequests,
+        0,
+        'None',
+        "WebGrantRequests",
+        `List your grant requests, or review the server's requests as an economic officer`,
         false
     )
 };
@@ -289,7 +317,7 @@ export const MY_WARS: CommonEndpoint<ApiTypes.WebMyWars, Record<string, never>, 
         2592000,
         'None',
         "WebMyWars",
-        `Retrieve summary of nation presently involved in the most wars`,
+        `Retrieve active war summary for your nation`,
         false
     )
 };
@@ -700,6 +728,20 @@ export const CONFLICTALLIANCES: CommonEndpoint<ApiTypes.ConflictAlliances, {conf
     )
 };
 
+export const FEATUREDCONFLICTPERMISSION: CommonEndpoint<ApiTypes.WebPermission, Record<string, never>, Record<string, never>> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebPermission>(
+        "featuredconflictpermission",
+        "featuredConflictPermission",
+        {},
+        (data: unknown) => data as ApiTypes.WebPermission,
+        2592000,
+        'None',
+        "WebPermission",
+        `Check whether the current user and guild can manage and publish featured conflicts`,
+        false
+    )
+};
+
 export const DETECTCONFLICTSTART: CommonEndpoint<ApiTypes.WebConflictStartDetection, {conflict?: string, turn_allowance?: string, force?: string, token?: string, candidate_turn?: string}, {conflict?: string, turn_allowance?: string, force?: string, token?: string, candidate_turn?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.WebConflictStartDetection>(
         "detectconflictstart",
@@ -760,6 +802,20 @@ export const REMOVEVIRTUALCONFLICT: CommonEndpoint<ApiTypes.WebSuccess, {conflic
         'None',
         "WebSuccess",
         `Delete a specified temporary conflict if the caller has appropriate permissions`,
+        true
+    )
+};
+
+export const RECONFIGUREVIRTUALCONFLICT: CommonEndpoint<ApiTypes.WebVirtualConflict, {conflict: string, revision: string, col1: string, col2: string, start: string, end?: string, participant_windows?: string}, {conflict: string, revision: string, col1: string, col2: string, start: string, end?: string, participant_windows?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebVirtualConflict>(
+        "reconfigurevirtualconflict",
+        "reconfigureVirtualConflict",
+        {"conflict":{"name":"conflict","type":"Conflict"},"revision":{"name":"revision","type":"String"},"col1":{"name":"col1","type":"Set<DBAlliance>"},"col2":{"name":"col2","type":"Set<DBAlliance>"},"start":{"name":"start","type":"long[Timestamp]"},"end":{"name":"end","optional":true,"type":"Long[Timestamp]"},"participant_windows":{"name":"participant_windows","optional":true,"type":"String"}},
+        (data: unknown) => data as ApiTypes.WebVirtualConflict,
+        0,
+        'None',
+        "WebVirtualConflict",
+        `Update the participants and date interval of an existing temporary comparison, and regenerate its analysis`,
         true
     )
 };
@@ -1455,6 +1511,20 @@ export const WARSTATUSRANKINGBYALLIANCE: CommonEndpoint<ApiTypes.RankingResult, 
     )
 };
 
+export const REQUIRED_TAX_RATES: CommonEndpoint<ApiTypes.WebTable, Record<string, never>, Record<string, never>> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebTable>(
+        "required_tax_rates",
+        "required_tax_rates",
+        {},
+        (data: unknown) => data as ApiTypes.WebTable,
+        2592000,
+        'None',
+        "WebTable",
+        `List required tax rates configured by alliance rules`,
+        false
+    )
+};
+
 export const TAX_EXPENSE_BY_TIME_RESOURCES: CommonEndpoint<ApiTypes.TaxExpenseTimeResources, {datasetId?: string}, {datasetId?: string}> = {
     endpoint: new ApiEndpoint<ApiTypes.TaxExpenseTimeResources>(
         "tax_expense_by_time_resources",
@@ -1651,6 +1721,20 @@ export const REMOVE_ALLIANCE_ROLE: CommonEndpoint<ApiTypes.WebAllianceAutoRole, 
     )
 };
 
+export const REMOVE_ROLE_ALIAS: CommonEndpoint<ApiTypes.WebSuccess, {locutusRole?: string, scope?: string, expectedRoleId?: string}, {locutusRole?: string, scope?: string, expectedRoleId?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebSuccess>(
+        "remove_role_alias",
+        "remove_role_alias",
+        {"locutusRole":{"name":"locutusRole","type":"Roles"},"scope":{"name":"scope","type":"String"},"expectedRoleId":{"name":"expectedRoleId","type":"String"}},
+        (data: unknown) => data as ApiTypes.WebSuccess,
+        2592000,
+        'None',
+        "WebSuccess",
+        `Remove one role alias mapping if its Discord role ID has not changed`,
+        true
+    )
+};
+
 export const LIST_AUTOROLE_ROLES: CommonEndpoint<ApiTypes.WebAutoRoleRoles, Record<string, never>, Record<string, never>> = {
     endpoint: new ApiEndpoint<ApiTypes.WebAutoRoleRoles>(
         "list_autorole_roles",
@@ -1721,4 +1805,18 @@ export const CURRENT_TREATIES: CommonEndpoint<ApiTypes.WebCurrentTreaties, Recor
     )
 };
 
-export const ENDPOINTS = [ADD_ALLIANCE_ROLE, ADD_CITY_ROLE, ADD_TAX_ROLE, ALLIANCEATTRIBUTERANKING, ALLIANCELOOTRANKING, ALLIANCEMETRICAB, ALLIANCEMETRICBYTURN, ALLIANCEMETRICDELTARANKING, ALLIANCEMETRICRANKING, ALLIANCESDATABYDAY, ALLIANCESTATS, ANNOUNCEMENTS, ANNOUNCEMENT_TITLES, ATTACKTYPERANKING, AUTOROLE, AUTOROLEALL, BALANCE, BANK_ACCESS, BASEBALLCHALLENGEEARNINGSRANKING, BASEBALLCHALLENGERANKING, BASEBALLEARNINGSRANKING, BASEBALLRANKING, BLITZPLAN, BLITZRULES, BOUNTY, CITYTIERGRAPH, COMMAND, COMPARESTATS, COMPARESTOCKPILEVALUEBYDAY, COMPARETIERDELTAGRAPH, COMPARETIERSTATS, CONFLICTALLIANCES, CONFLICTPOSTS, CURRENT_TREATIES, DAMAGE, DETECTCONFLICTSTART, FINDOFFSHORERANKING, FINDTRADERRANKING, GLOBALSTATS, GLOBALTIERSTATS, INCENTIVERANKING, INPUT_OPTIONS, INTEL, LIST_AUTOROLE_ROLES, LIST_COALITIONS, LIST_ROLE_ALIASES, LOCUTUS_TASK, LOCUTUS_TASKS, LOGIN_MAIL, LOGOUT, MARK_ALL_READ, METRICBYGROUP, METRIC_COMPARE_BY_TURN, MILITARIZATIONTIME, MULTI_BUSTER, MULTI_V2, MY_AUDITS, MY_WARS, NATIONATTRIBUTERANKING, NTHBEIGELOOTBYSCORERANGE, ORBISSTATBYDAY, PERMISSION, PRODUCERRANKING, PROLIFICOFFSHORESRANKING, QUERY, RADIATIONBYTURN, RAID, READ_ANNOUNCEMENT, RECORDS, RECRUITMENTRANKING, REGISTER, REMOVEVIRTUALCONFLICT, REMOVE_ALLIANCE_ROLE, REMOVE_CITY_ROLE, REMOVE_TAX_ROLE, SCORETIERGRAPH, SESSION, SETTINGS_VALIDATION_CHEAPNESS, SETTINGS_VALIDATION_ERRORS, SET_GUILD, SET_OAUTH_CODE, SET_TOKEN, SIMADHOC, SIMBLITZ, SIMSCHEDULE, SPYOPS, SPYTIERGRAPH, STRENGTHTIERGRAPH, TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES, TAX_EXPENSE_NATION, TRADEMARGINBYDAY, TRADEPRICEBYDAY, TRADEPRICEBYDAYJSON, TRADEPROFITRANKING, TRADETOTALBYDAY, TRADEVOLUMEBYDAY, TREASURE, TREATY_CHANGES, UNPROTECTED, UNREAD_ANNOUNCEMENT, UNREAD_COUNT, UNREGISTER, UNSET_GUILD, VIEW_ANNOUNCEMENT, VIRTUALCONFLICTINFO, VIRTUALCONFLICTS, WAR, WARATTACKSBYDAY, WARCOSTRANKING, WARCOSTSBYDAY, WARRANKING, WARSBETWEEN, WARSCOSTRANKINGBYDAY, WARSINVOLVING, WARSTATUSRANKINGBYALLIANCE, WARSTATUSRANKINGBYNATION, WITHDRAW];
+export const PROJECTCOST: CommonEndpoint<ApiTypes.WebTable, {nation?: string, projects?: string, technologicalAdvancement?: string, governmentSupportAgency?: string, domesticAffairs?: string, ignoreProjectSlots?: string, ignoreRequirements?: string, ignoreProjectCity?: string}, {nation?: string, projects?: string, technologicalAdvancement?: string, governmentSupportAgency?: string, domesticAffairs?: string, ignoreProjectSlots?: string, ignoreRequirements?: string, ignoreProjectCity?: string}> = {
+    endpoint: new ApiEndpoint<ApiTypes.WebTable>(
+        "projectcost",
+        "projectCost",
+        {"nation":{"name":"nation","type":"DBNation"},"projects":{"name":"projects","optional":true,"type":"Set\\u003cProject\\u003e"},"technologicalAdvancement":{"name":"technologicalAdvancement","optional":true,"type":"boolean"},"governmentSupportAgency":{"name":"governmentSupportAgency","optional":true,"type":"boolean"},"domesticAffairs":{"name":"domesticAffairs","optional":true,"type":"boolean"},"ignoreProjectSlots":{"name":"ignoreProjectSlots","optional":true,"type":"boolean"},"ignoreRequirements":{"name":"ignoreRequirements","optional":true,"type":"boolean"},"ignoreProjectCity":{"name":"ignoreProjectCity","optional":true,"type":"boolean"}},
+        (data: unknown) => data as ApiTypes.WebTable,
+        2592000,
+        'None',
+        "WebTable",
+        `Quote independent project costs and requirements for a nation`,
+        false
+    )
+};
+
+export const ENDPOINTS = [ADD_ALLIANCE_ROLE, ADD_CITY_ROLE, ADD_TAX_ROLE, ALLIANCEATTRIBUTERANKING, ALLIANCELOOTRANKING, ALLIANCEMETRICAB, ALLIANCEMETRICBYTURN, ALLIANCEMETRICDELTARANKING, ALLIANCEMETRICRANKING, ALLIANCESDATABYDAY, ALLIANCESTATS, ANNOUNCEMENTS, ANNOUNCEMENT_TITLES, ATTACKTYPERANKING, AUDIT_REPORT, AUTOROLE, AUTOROLEALL, BALANCE, BANK_ACCESS, BASEBALLCHALLENGEEARNINGSRANKING, BASEBALLCHALLENGERANKING, BASEBALLEARNINGSRANKING, BASEBALLRANKING, BLITZPLAN, BLITZRULES, BOUNTY, CITYTIERGRAPH, COMMAND, COMPARESTATS, COMPARESTOCKPILEVALUEBYDAY, COMPARETIERDELTAGRAPH, COMPARETIERSTATS, CONFLICTALLIANCES, CONFLICTPOSTS, CURRENT_TREATIES, DAMAGE, DETECTCONFLICTSTART, FEATUREDCONFLICTPERMISSION, FINDOFFSHORERANKING, FINDTRADERRANKING, GLOBALSTATS, GLOBALTIERSTATS, GRANT_REQUESTS, INCENTIVERANKING, INPUT_OPTIONS, INTEL, LIST_AUTOROLE_ROLES, LIST_COALITIONS, LIST_ROLE_ALIASES, LOCUTUS_TASK, LOCUTUS_TASKS, LOGIN_MAIL, LOGOUT, MARK_ALL_READ, METRICBYGROUP, METRIC_COMPARE_BY_TURN, MILITARIZATIONTIME, MULTI_BUSTER, MULTI_V2, MY_AUDITS, MY_WARS, NATIONATTRIBUTERANKING, NTHBEIGELOOTBYSCORERANGE, ORBISSTATBYDAY, PERMISSION, PRODUCERRANKING, PROLIFICOFFSHORESRANKING, PROJECTCOST, QUERY, RADIATIONBYTURN, RAID, READ_ANNOUNCEMENT, RECORDS, RECONFIGUREVIRTUALCONFLICT, RECRUITMENTRANKING, REGISTER, REQUIRED_TAX_RATES, REMOVEVIRTUALCONFLICT, REMOVE_ALLIANCE_ROLE, REMOVE_CITY_ROLE, REMOVE_ROLE_ALIAS, REMOVE_TAX_ROLE, SCORETIERGRAPH, SESSION, SETTINGS_VALIDATION_CHEAPNESS, SETTINGS_VALIDATION_ERRORS, SET_GUILD, SET_OAUTH_CODE, SET_TOKEN, SIMADHOC, SIMBLITZ, SIMSCHEDULE, SPYOPS, SPYTIERGRAPH, STRENGTHTIERGRAPH, TABLE, TAX_EXPENSE, TAX_EXPENSE_BRACKET_ROWS, TAX_EXPENSE_BY_TIME, TAX_EXPENSE_BY_TIME_BRACKET, TAX_EXPENSE_BY_TIME_RESOURCES, TAX_EXPENSE_NATION, TRADEMARGINBYDAY, TRADEPRICEBYDAY, TRADEPRICEBYDAYJSON, TRADEPROFITRANKING, TRADETOTALBYDAY, TRADEVOLUMEBYDAY, TREASURE, TREATY_CHANGES, UNPROTECTED, UNREAD_ANNOUNCEMENT, UNREAD_COUNT, UNREGISTER, UNSET_GUILD, VIEW_ANNOUNCEMENT, VIRTUALCONFLICTINFO, VIRTUALCONFLICTS, WAR, WARATTACKSBYDAY, WARCOSTRANKING, WARCOSTSBYDAY, WARRANKING, WARSBETWEEN, WARSCOSTRANKINGBYDAY, WARSINVOLVING, WARSTATUSRANKINGBYALLIANCE, WARSTATUSRANKINGBYNATION, WITHDRAW];

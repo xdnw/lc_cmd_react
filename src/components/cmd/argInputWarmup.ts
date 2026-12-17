@@ -9,6 +9,7 @@ import { resolveArgInput } from "./argInputMetadata";
 import type { ExpressionValueSourceRef } from "./expression/expressionSchema";
 import { getPlaceholderExpressionDescriptor } from "./expression/expressionTypes";
 import { ensureQueryOptionDatasetFromPayload } from "./queryOptionWorkerClient";
+import { assertScopeGeneration, getScopeGeneration } from "@/lib/sessionScope";
 import { ASYNC_QUERY_OPTION_THRESHOLD, getQueryOptionCount } from "./queryOptionUtils";
 
 type WarmQueryTarget = {
@@ -75,6 +76,7 @@ export function collectArgInputWarmQueryTargets(breakdown: TypeBreakdown): WarmQ
 }
 
 export async function prefetchArgInputData(queryClient: QueryClient, breakdown: TypeBreakdown): Promise<void> {
+  const generation = getScopeGeneration();
   const targets = collectArgInputWarmQueryTargets(breakdown);
   if (targets.length === 0) {
     return;
@@ -88,6 +90,7 @@ export async function prefetchArgInputData(queryClient: QueryClient, breakdown: 
     );
 
     await queryClient.prefetchQuery(queryOptions);
+    assertScopeGeneration(generation);
 
     if (!target.warmWorkerDataset) {
       return;

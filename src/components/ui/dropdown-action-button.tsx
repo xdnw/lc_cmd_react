@@ -10,6 +10,7 @@ export type DropdownActionButtonProps = {
   label: React.ReactNode;
   dropdownLabel?: string;
   disabled?: boolean;
+  modalMenu?: boolean;
   onDefaultAction: () => void;
   children: React.ReactNode;
   variant?: ButtonProps["variant"];
@@ -23,6 +24,7 @@ export function DropdownActionButton({
   label,
   dropdownLabel = "More actions",
   disabled = false,
+  modalMenu = false,
   onDefaultAction,
   children,
   variant = "default",
@@ -32,25 +34,25 @@ export function DropdownActionButton({
   contentClassName,
 }: DropdownActionButtonProps) {
   return (
-    <div className={cn("inline-flex max-w-full overflow-hidden rounded-md", className)}>
+    <div className={cn("inline-flex max-w-full rounded-md", className)}>
       <Button
         type="button"
         variant={variant}
         size={size}
-        className="flex-1 rounded-r-none"
+        className="flex-1 rounded-r-none focus-visible:z-10"
         disabled={disabled}
         onClick={onDefaultAction}
       >
         {label}
       </Button>
-      <DropdownMenu>
+      <DropdownMenu modal={modalMenu}>
         <DropdownMenuTrigger
           type="button"
           aria-label={dropdownLabel}
           disabled={disabled}
           className={cn(
             buttonVariants({ variant, size }),
-            "shrink-0 rounded-l-none border-l border-border/70 px-1.5",
+            "shrink-0 rounded-l-none border-l border-border/70 px-1.5 focus-visible:z-10",
           )}
         >
           <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />

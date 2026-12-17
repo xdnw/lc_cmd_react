@@ -1,3 +1,4 @@
+import { getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +18,9 @@ import { applyGenericColumnCustomization, createGenericColumnCustomizationItems,
 import {
     getGuildSettingKeyByOrdinal,
     getGuildSettingOrdinal,
+    getSettingTitle,
+    getSettingCategoryTitle,
+    getSettingSubgroupTitle,
     hasVisibleSettingsSubgroup,
     type SettingKey,
     type SettingRow,
@@ -52,12 +56,13 @@ const VALIDATION_SUBGROUP_COLUMN_ID = "settings-validation:subgroup";
 const VALIDATION_VALUE_COLUMN_ID = "settings-validation:value";
 const VALIDATION_RESULT_COLUMN_ID = "settings-validation:result";
 
-const DEFAULT_VISIBLE_VALIDATION_COLUMN_IDS = new Set<string>([
+const DEFAULT_VISIBLE_VALIDATION_COLUMN_IDS = [
     VALIDATION_SETTING_COLUMN_ID,
-    VALIDATION_VALUE_COLUMN_ID,
     VALIDATION_RESULT_COLUMN_ID,
-]);
+    VALIDATION_VALUE_COLUMN_ID,
+];
 const VALIDATION_RESULT_RENDERER_KEY = "settings-validation-result";
+const VALIDATION_SETTING_RENDERER_KEY = "settings-validation-setting";
 
 function getErrorMessage(error: unknown): string {
     if (error instanceof Error && error.message) {
@@ -89,7 +94,7 @@ function formatSettingValue(row: SettingRow): string {
 }
 
 function formatSettingSubgroup(row: SettingRow): string {
-    return hasVisibleSettingsSubgroup(row.metadata.subgroup) ? row.metadata.subgroup : "";
+    return hasVisibleSettingsSubgroup(row.metadata.subgroup) ? getSettingSubgroupTitle(row.metadata.subgroup) : "";
 }
 
 async function callSettingsValidationEndpoint<T>(endpoint: ValidationEndpoint, settingKeys: readonly SettingKey[]): Promise<T> {
@@ -156,13 +161,13 @@ function ValidationStatusCell({ state }: { state: ValidationCellState }) {
         return (
             <div className="inline-flex items-center gap-2 text-muted-foreground">
                 <Loading size={3} variant="ripple" />
-                <span>Running</span>
+                <span>Checking</span>
             </div>
         );
     }
 
     if (state.status === "success") {
-        return <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Success</span>;
+        return <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">No issues found</span>;
     }
 
     if (state.status === "error") {
@@ -176,7 +181,7 @@ function ValidationStatusCell({ state }: { state: ValidationCellState }) {
         );
     }
 
-    return <span className="text-xs text-muted-foreground">Not run</span>;
+    return <span className="text-xs text-muted-foreground">Not checked</span>;
 }
 
 function ValidationRunAlert({
@@ -204,10 +209,12 @@ export default function SettingsValidationDialog({
     open,
     onOpenChange,
     rows,
+    onInspectSetting,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     rows: SettingRow[];
+    onInspectSetting: (settingKey: SettingKey) => void;
 }) {
     const validationRows = useMemo(() => buildValidationRows(rows), [rows]);
     const sourceSelection = useMemo<TableSourceSelectionCopy | undefined>(() => {
@@ -284,8 +291,23 @@ export default function SettingsValidationDialog({
             sortable: true,
             editable: false,
             draggable: false,
-            width: 220,
-            cellClassName: "font-mono text-xs",
+            width: 180,
+            cellClassName: "text-xs",
+            cell: (value, context) => {
+                const settingKey = String(context.row[SETTING_RESULT_INDEX]);
+                const title = String(value);
+                return createTableCellModel({
+                    view: { kind: "custom", rendererKey: VALIDATION_SETTING_RENDERER_KEY, props: { settingKey, title } },
+                    inspectText: `${title} (${settingKey})`,
+                    exportText: settingKey,
+                    copyText: settingKey,
+                });
+            },
+            customCellRenderers: {
+                [VALIDATION_SETTING_RENDERER_KEY]: ({ settingKey, title }) => typeof settingKey === "string" && typeof title === "string" ? (
+                    <button type="button" title={settingKey} disabled={isValidating} aria-label={`View ${title}`} className="max-w-full truncate text-left text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={() => onInspectSetting(settingKey as SettingKey)}>{title}</button>
+                ) : null,
+            },
         },
         {
             title: "Category",
@@ -310,14 +332,14 @@ export default function SettingsValidationDialog({
             cellClassName: "text-xs",
         },
         {
-            title: "Current value",
+            title: "Set here",
             columnId: VALIDATION_VALUE_COLUMN_ID,
             index: SETTING_VALUE_INDEX,
             source: "client",
             sortable: false,
             editable: false,
             draggable: false,
-            width: 420,
+            width: 340,
             cellClassName: "text-xs",
         },
         {
@@ -328,7 +350,7 @@ export default function SettingsValidationDialog({
             sortable: false,
             editable: false,
             draggable: false,
-            width: 460,
+            width: 320,
             cell: (value) => {
                 const settingKey = typeof value === "string" ? value as SettingKey : null;
                 const state = settingKey ? statusByKey[settingKey] ?? IDLE_VALIDATION_STATE : IDLE_VALIDATION_STATE;
@@ -354,9 +376,9 @@ export default function SettingsValidationDialog({
                 },
             },
         },
-    ], [statusByKey]);
+    ], [isValidating, onInspectSetting, statusByKey]);
     const defaultVisibleColumns = useMemo(
-        () => allColumns.filter((column) => column.columnId && DEFAULT_VISIBLE_VALIDATION_COLUMN_IDS.has(column.columnId)),
+        () => DEFAULT_VISIBLE_VALIDATION_COLUMN_IDS.flatMap(id => allColumns.filter(column => column.columnId === id)),
         [allColumns],
     );
     const defaultCustomizationItems = useMemo(
@@ -380,8 +402,8 @@ export default function SettingsValidationDialog({
     const allSelected = validationRows.length > 0 && selectedIds.size === validationRows.length;
 
     const tableData = useMemo<JSONValue[][]>(() => validationRows.map((row) => [
-        row.settingKey,
-        row.metadata.category,
+        getSettingTitle(row.settingKey),
+        getSettingCategoryTitle(row.metadata.category),
         formatSettingSubgroup(row),
         formatSettingValue(row),
         row.settingKey,
@@ -454,8 +476,8 @@ export default function SettingsValidationDialog({
     }, []);
 
     const getSettingRowId = useCallback((row: JSONValue[]) => {
-        return typeof row[SETTING_KEY_INDEX] === "string"
-            ? row[SETTING_KEY_INDEX] as SettingKey
+        return typeof row[SETTING_RESULT_INDEX] === "string"
+            ? row[SETTING_RESULT_INDEX] as SettingKey
             : null;
     }, []);
 
@@ -471,8 +493,8 @@ export default function SettingsValidationDialog({
             ));
         },
         getLabel: (settingKey) => typeof settingKey === "string" && selectedIds.has(settingKey as SettingKey)
-            ? `Deselect ${settingKey}`
-            : `Select ${settingKey}`,
+            ? `Deselect ${getSettingTitle(settingKey)}`
+            : `Select ${typeof settingKey === "string" ? getSettingTitle(settingKey) : settingKey}`,
         copySelection: {
             label: "Copy selected settings",
             serialize: (nextSelectedIds) => serializeSettingKeys(
@@ -506,7 +528,9 @@ export default function SettingsValidationDialog({
         </>
     ), [allSelected, handleSelectAll, handleUnselectAll, isValidating, selectedIds.size, validationRows.length]);
 
+    const validationScope = useScopeGeneration();
     const handleRunValidation = useCallback(async () => {
+        if (validationScope !== getScopeGeneration() || isScopeTransitioning()) return;
         const selectedSettingKeys = selectedRows.map((row) => row.settingKey);
         if (selectedSettingKeys.length === 0 || isValidating) {
             return;
@@ -526,7 +550,7 @@ export default function SettingsValidationDialog({
             return next;
         });
 
-        const isActiveRun = () => activeRunIdRef.current === runId;
+        const isActiveRun = () => activeRunIdRef.current === runId && validationScope === getScopeGeneration() && !isScopeTransitioning();
 
         try {
             const cheapnessPayload = await callSettingsValidationEndpoint<WebSettingValidationCheapness>(
@@ -561,7 +585,7 @@ export default function SettingsValidationDialog({
 
                     const message = getErrorMessage(error);
                     setStatuses(cheapKeys, { status: "error", message });
-                    setRunError(`Failed to validate the cheap settings batch: ${message}`);
+                    setRunError(`Could not check settings: ${message}`);
                     return;
                 }
             }
@@ -599,20 +623,20 @@ export default function SettingsValidationDialog({
                 return;
             }
 
-            setRunError(`Failed to determine validation cheapness: ${getErrorMessage(error)}`);
+            setRunError(`Could not start settings check: ${getErrorMessage(error)}`);
         } finally {
-            if (isActiveRun()) {
+            if (activeRunIdRef.current === runId) {
                 setIsValidating(false);
                 setIsCancelling(false);
             }
         }
-    }, [applyValidationPayload, isValidating, selectedRows, setStatuses]);
+    }, [applyValidationPayload, isValidating, selectedRows, setStatuses, validationScope]);
 
     return (
         <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-            <DialogContent className="grid h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-2 sm:h-[85vh] sm:max-h-[85vh] sm:gap-3 sm:p-3" showCloseButton={!isValidating}>
+            <DialogContent className="grid h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-2 p-2 sm:max-w-[min(64rem,calc(100vw-2rem))] sm:h-[85vh] sm:max-h-[85vh] sm:gap-3 sm:p-3" showCloseButton={!isValidating}>
                 <DialogHeader className="space-y-1 pr-10 text-left">
-                    <DialogTitle className="text-left text-base font-semibold tracking-tight">Validate set settings</DialogTitle>
+                    <DialogTitle className="text-left text-base font-semibold tracking-tight">Check settings</DialogTitle>
                 </DialogHeader>
 
                 <div className="min-h-0 flex flex-col gap-3 overflow-hidden">
@@ -632,7 +656,7 @@ export default function SettingsValidationDialog({
                             />
                         ) : (
                             <div className="flex h-full items-center rounded border border-border/60 bg-muted/15 px-3 py-4 text-sm text-muted-foreground">
-                                No settings with current values are available for validation.
+                                No settings are set in this server.
                             </div>
                         )}
                     </div>
@@ -658,7 +682,7 @@ export default function SettingsValidationDialog({
                             onClick={handleRunValidation}
                             disabled={isValidating || selectedIds.size === 0}
                         >
-                            Run validation
+                            Check selected ({selectedIds.size})
                         </Button>
                     </div>
                 </div>

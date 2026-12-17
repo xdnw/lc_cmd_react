@@ -1,3 +1,4 @@
+import { formatDiscordTimestamp } from "./discordTimestamp";
 import { describe, expect, it } from "vitest";
 
 import { canUseFastMarkupPath, createOptions, markup, markupWithPreparedOptions } from "./discord";
@@ -34,6 +35,16 @@ describe("markup", () => {
 
         expect(html).toContain("<strong>bold</strong>");
         expect(html).toContain("<em>italic</em>");
+    });
+
+    it("renders masked HTTP links without leaking angle delimiters or injecting markup", () => {
+        const html = markup({ txt: "[Alder & Reach](<https://politicsandwar.com/nation/id=92010>) [docs](https://example.com) [<img>](https://example.com) [bad](javascript:alert(1))", replaceEmoji: false });
+        expect(html).toContain('href="https://politicsandwar.com/nation/id=92010"');
+        expect(html).toContain('>Alder &amp; Reach</a>');
+        expect(html).toContain('>docs</a>');
+        expect(html).toContain('&lt;img&gt;</a>');
+        expect(html).not.toContain('href="javascript:');
+        expect(html).not.toContain('[Alder');
     });
 
     it("renders slash command references as in-app command links", () => {
@@ -84,5 +95,25 @@ describe("markup", () => {
         expect(prepared).toContain('@Jesse');
         expect(prepared).toContain('#general');
         expect(prepared).toBe(direct);
+    });
+});
+describe("Discord timestamp format", () => {
+    it("uses seconds on the wire, supports all declared styles, and preserves malformed literals", () => {
+        const html = markup({ txt: "<t:1800000000> <t:1800000000:s> <t:1800000000:S> <t:1800000000:z> <t:999999999999999999:R> `<t:1800000000:R>`", replaceEmoji: false });
+        expect(html.match(/data-discord-timestamp=/g)).toHaveLength(3);
+        expect(html).toContain('datetime="2027-01-15T08:00:00.000Z"');
+        expect(html).toContain("&lt;t:1800000000:z&gt;");
+        expect(html).toContain("<code>&lt;t:1800000000:R&gt;</code>");
+        expect(html).not.toContain("iframe");
+        expect(html).not.toContain("epochconverter");
+    });
+
+    it("formats signed relative durations at changing scales", () => {
+        const now = 1800000000000;
+        expect(formatDiscordTimestamp(now + 3600000, "R", now)).toBe("in 1 hour");
+        expect(formatDiscordTimestamp(now - 3600000, "R", now)).toBe("1 hour ago");
+        expect(formatDiscordTimestamp(now + 30 * 86400000, "R", now)).toBe("in 1 month");
+        expect(formatDiscordTimestamp(now, "R", now)).toBe("just now");
+        expect(formatDiscordTimestamp(now + 59000, "R", now)).toBe("in 59 seconds");
     });
 });

@@ -1,4 +1,3 @@
-import { COMMANDS } from "@/lib/commands";
 import { parseMapStringDetailed } from "@/utils/MapParser";
 
 import { normalizeKeyValueEntries, summarizeCollectionNotices, type CollectionNotice } from "./collectionInputNormalization";
@@ -30,39 +29,65 @@ function compactModifierKey(value: string): string {
     return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-function extractBuildingNames(): string[] {
-    const tokens = new Set<string>();
-    const selectors = COMMANDS.placeholders.Building?.selectors ?? [];
-
-    for (const selector of selectors) {
-        for (const value of selector) {
-            if (typeof value !== "string") {
-                continue;
-            }
-
-            const matches = value.match(/imp[A-Za-z]+/g) ?? [];
-            for (const match of matches) {
-                const buildingName = match.replace(/^imp/, "").toLowerCase();
-                if (buildingName) {
-                    tokens.add(buildingName);
-                }
-            }
+// CityBuild.java's export fields, arranged in P&W city-page categories.
+export const CITY_BUILD_GROUPS = [
+    { label: "Power", fields: [["imp_coalpower", "Coal plant"], ["imp_oilpower", "Oil plant"], ["imp_windpower", "Wind farm"], ["imp_nuclearpower", "Nuclear plant"]] },
+    { label: "Raw resources", fields: [["imp_coalmine", "Coal mine"], ["imp_oilwell", "Oil well"], ["imp_uramine", "Uranium mine"], ["imp_leadmine", "Lead mine"], ["imp_ironmine", "Iron mine"], ["imp_bauxitemine", "Bauxite mine"], ["imp_farm", "Farm"]] },
+    { label: "Manufacturing", fields: [["imp_gasrefinery", "Gas refinery"], ["imp_aluminumrefinery", "Aluminum refinery"], ["imp_munitionsfactory", "Munitions factory"], ["imp_steelmill", "Steel mill"]] },
+    { label: "Civil", fields: [["imp_policestation", "Police station"], ["imp_hospital", "Hospital"], ["imp_recyclingcenter", "Recycling center"], ["imp_subway", "Subway"]] },
+    { label: "Commerce", fields: [["imp_supermarket", "Supermarket"], ["imp_bank", "Bank"], ["imp_mall", "Shopping mall"], ["imp_stadium", "Stadium"]] },
+    { label: "Military", fields: [["imp_barracks", "Barracks"], ["imp_factory", "Factory"], ["imp_hangars", "Hangars"], ["imp_drydock", "Drydock"]] },
+] as const;
+const IMPROVEMENT_KEYS = CITY_BUILD_GROUPS.flatMap(group => group.fields.map(([key]) => key));
+export const CITY_BUILD_ALLOWED_KEYS = [...BASE_MODIFIER_KEYS, ...IMPROVEMENT_KEYS];
+const ALLOWED_KEY_LOOKUP = new Map<string, string>(
+    CITY_BUILD_ALLOWED_KEYS.map(key => [compactModifierKey(key), key]),
+);
+ALLOWED_KEY_LOOKUP.set("infra", "infra_needed");
+for (const key of IMPROVEMENT_KEYS) ALLOWED_KEY_LOOKUP.set(key.slice(4), key);
+for (const suffix of ["refinery", "mine", "well", "mill", "power"]) {
+    for (const key of IMPROVEMENT_KEYS) {
+        if (key.endsWith(suffix)) {
+            const shorthand = key.slice(4, -suffix.length);
+            if (!ALLOWED_KEY_LOOKUP.has(shorthand)) ALLOWED_KEY_LOOKUP.set(shorthand, key);
         }
     }
-
-    return Array.from(tokens).sort((left, right) => left.localeCompare(right));
+}
+export function cityBuildImprovementCount(modifiers: readonly CityBuildModifier[]): number {
+    return modifiers.reduce((total, { key, value }) => total + (key.startsWith("imp_") ? Number(value) : 0), 0);
 }
 
-const BUILDING_NAMES = extractBuildingNames();
-export const CITY_BUILD_ALLOWED_KEYS = [
-    ...BASE_MODIFIER_KEYS,
-    ...BUILDING_NAMES.map((buildingName) => `imp_${buildingName}`),
-] as const;
+// Missing counts mean zero in CityBuild's constructor. Keep optional land/age absent.
+export function exportCityBuildJson(modifiers: readonly CityBuildModifier[]): string {
+    const values = new Map(modifiers.map(({ key, value }) => [key, Number(value)]));
+    const total = cityBuildImprovementCount(modifiers);
+    const result: Record<string, number> = {
+        infra_needed: values.get("infra_needed") ?? total * 50,
+        imp_total: total,
+    };
+    for (const key of IMPROVEMENT_KEYS) result[key] = values.get(key) ?? 0;
+    for (const key of ["land", "age"]) if (values.has(key)) result[key] = values.get(key)!;
+    return JSON.stringify(result);
+}
 
-const ALLOWED_KEY_LOOKUP = new Map<string, string>([
-    ...BASE_MODIFIER_KEYS.map((key) => [compactModifierKey(key), key] as const),
-    ...BUILDING_NAMES.map((buildingName) => [compactModifierKey(`imp_${buildingName}`), `imp_${buildingName}`] as const),
-]);
+/** GetBuild groups by improvement counts and required infra, not land or age.
+ * Its export can contain one representative city's values; they must not
+ * become draft assumptions or an all-city land purchase by accident. */
+export function groupedImprovementJson(raw: string): string {
+    return exportCityBuildJson(parseCityBuildInput(raw).modifiers.filter(({ key }) => key !== "age" && key !== "land"));
+}
+
+export function isFullCityBuildJson(raw: string): boolean {
+    try {
+        const value = JSON.parse(raw);
+        return value && typeof value === "object" && !Array.isArray(value) &&
+            typeof value.infra_needed === "number" &&
+            IMPROVEMENT_KEYS.every(key => Number.isInteger(value[key]) && value[key] >= 0) &&
+            !parseCityBuildInput(raw).error;
+    } catch {
+        return false;
+    }
+}
 
 function sortModifiers(modifiers: CityBuildModifier[]): CityBuildModifier[] {
     return [...modifiers].sort((left, right) => {
@@ -102,7 +127,7 @@ export function normalizeCityBuildModifiers(modifiers: CityBuildModifier[]): { m
             };
         },
         normalizeValue: (rawValue, normalizedKey) => {
-            const normalizedValue = normalizeModifierValue(rawValue);
+            const normalizedValue = normalizeModifierValue(rawValue, normalizedKey);
             if (normalizedValue.error) {
                 return {
                     value: "",
@@ -179,7 +204,7 @@ export function normalizeCityBuildModifierKey(rawKey: string): { key?: string; i
     return { key: canonicalKey };
 }
 
-function normalizeModifierValue(rawValue: string | null | undefined): { value: string; error?: string } {
+function normalizeModifierValue(rawValue: string | null | undefined, key: string): { value: string; error?: string } {
     const normalizedRawValue = normalizeCityBuildText(rawValue);
     const validation = validateNumberInput(normalizedRawValue, { isFloat: true });
     if (!validation.isValid) {
@@ -189,6 +214,10 @@ function normalizeModifierValue(rawValue: string | null | undefined): { value: s
         };
     }
 
+    const number = Number(validation.normalizedValue);
+    if (!normalizedRawValue.trim() || !Number.isFinite(number) || number < 0 || (key !== "land" && !Number.isInteger(number))) {
+        return { value: "", error: key === "land" ? "Enter a non-negative number." : "Enter a non-negative whole number." };
+    }
     return { value: validation.normalizedValue };
 }
 
@@ -215,7 +244,7 @@ function parseModifierPart(rawValue: string | null | undefined): { modifiers: Ci
         return { modifiers: [], notices: [] };
     }
 
-    const parsed = parseMapStringDetailed(normalizedRawValue);
+    const parsed = parseMapStringDetailed(normalizedRawValue.replace(/\r\n/g, "\n"));
     if (!parsed.entries) {
         return {
             modifiers: [],
@@ -224,17 +253,19 @@ function parseModifierPart(rawValue: string | null | undefined): { modifiers: Ci
         };
     }
 
-    return normalizeCityBuildModifiers(parsed.entries.map((entry) => {
+    const entries = parsed.entries.flatMap((entry) => {
         const rawKey = Object.keys(entry)[0] ?? "";
-        return {
-            key: rawKey,
-            value: rawKey ? entry[rawKey] ?? "" : "",
-        };
-    }));
+        const value = rawKey ? entry[rawKey] ?? "" : "";
+        if (compactModifierKey(rawKey) === "mmr" && /^\d{4}$/.test(value)) {
+            return ["imp_barracks", "imp_factory", "imp_hangars", "imp_drydock"].map((key, index) => ({ key, value: value[index] }));
+        }
+        return [{ key: rawKey, value }];
+    });
+    return normalizeCityBuildModifiers(entries);
 }
 
 export function parseCityBuildInput(rawValue: string | null | undefined): CityBuildParseResult {
-    const trimmed = normalizeCityBuildText(rawValue).trim();
+    const trimmed = normalizeCityBuildText(rawValue).trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
     if (!trimmed) {
         return {
             cityId: "",

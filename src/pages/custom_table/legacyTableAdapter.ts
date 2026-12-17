@@ -3,11 +3,14 @@ import type { ReactNode } from "react";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { WebTable } from "@/lib/apitypes";
 import { getRendererFromUnknown } from "@/components/ui/renderers";
+import { resolveLayoutColumnTemplate } from "@/lib/layouts";
 
 import type { TableDataProvider, TableQueryState, TableRowId } from "./grid/types";
 import type { ClientColumnOverlay, ConfigColumns } from "./DataTable";
 import { createLegacyRendererColumnBridge, resolveColumnRendererOverride, type ColumnRendererInput } from "./legacyRendererNormalization";
 import { buildInMemoryTableRenderModel, getTableRenderModelColumnKey } from "./tableRenderModelFactory";
+import { createPlaceholderSemanticCell, getPlaceholderValueSemantic } from "./placeholderValueSemantics";
+import type { ComparisonPeriod } from "./comparisonPeriod";
 
 type LegacyPreparedRow = {
   raw: JSONValue[];
@@ -116,7 +119,9 @@ function mergeWebTableClientColumns(
     editable: overlay.editable ?? false,
     draggable: overlay.draggable ?? false,
     width: overlay.width,
-    hideOnMobile: overlay.hideOnMobile,
+    align: overlay.align,
+    pinIdentity: overlay.pinIdentity,
+    onCellAction: overlay.onCellAction,
     cellClassName: overlay.cellClassName,
     headerCellClassName: overlay.headerCellClassName,
   }));
@@ -158,33 +163,94 @@ function mergeWebTableClientColumns(
   return merged;
 }
 
+// Comparison columns opt in to the shared narrow-grid geometry. Match the
+// source preset first, then its exact expressions. Shorten only its default
+// aliases; older saved and custom titles retain their own words and may fit the
+// same width budget when short enough.
+const narrowComparisonHeadings: Record<string, string> = {
+  "Members (+change)": "Members ±",
+  "Members Δ": "Mbrs Δ",
+  "Members now": "Mbrs now",
+  "Net members": "Net mbrs",
+  "City buys/member": "City buys/mbr",
+  "Retained $/member": "Retained $/mbr",
+  "Retained/revenue": "Ret. / revenue",
+  "Revenue value $": "Revenue $",
+  "Join city value $": "Join cities $",
+  "City buy value $": "City buys $",
+  "Project buy value $": "Project buys $",
+  "Retained city buys": "Retained buys",
+  "Retained city value $": "Retained cities $",
+  "Net city value $": "Net cities $",
+};
+
+type ColumnGeometry = Pick<ConfigColumns, "narrowTitle" | "narrowWidth">;
+
+function comparisonColumnGeometry(period: ComparisonPeriod | undefined, columns: ReadonlyMap<string, string | null>): Map<string, ColumnGeometry> {
+  const geometry = new Map<string, ColumnGeometry>();
+  if (!period) return geometry;
+  const preset = resolveLayoutColumnTemplate("DBAlliance", period.preset, period.values);
+  for (const entry of preset?.value ?? []) {
+    if (typeof entry === "string") continue;
+    const [key, alias] = entry;
+    const title = columns.get(key);
+    if (!title) continue;
+    if (key === "{getmarkdownurl}") {
+      if (title.length <= 12) geometry.set(key, { narrowWidth: 114 });
+      continue;
+    }
+    const canonical = title === alias;
+    if (!canonical && title.length > 18) continue;
+    const narrowTitle = canonical ? narrowComparisonHeadings[alias] ?? alias : title;
+    geometry.set(key, {
+      narrowWidth: Math.max(78, narrowTitle.length * 6 + 30),
+      ...(narrowTitle !== title ? { narrowTitle } : {}),
+    });
+  }
+  return geometry;
+}
+
 export function createWebTableColumnsInfo(options: {
   webTable: WebTable;
+  placeholderType?: string;
   requestedColumns: Map<string, string | null>;
   clientColumns?: ClientColumnOverlay[];
   columnRenderers?: Record<string, ColumnRendererInput>;
   columnOrder?: readonly string[];
+  comparisonPeriod?: ComparisonPeriod;
 }): ConfigColumns[] {
   const requestedKeys = Array.from(options.requestedColumns.keys());
   const header = options.requestedColumns.size > 0
     ? Array.from(options.requestedColumns, ([key, value]) => value ?? key)
     : ((options.webTable.cells[0] as string[] | undefined) ?? []);
   const renderFuncNames = options.webTable.renderers ?? [];
+  const geometry = comparisonColumnGeometry(options.comparisonPeriod, options.requestedColumns);
   const placeholderColumns = header.map<ConfigColumns>((columnTitle, index) => {
     const columnKey = requestedKeys[index];
     const bridgeColumnKey = columnKey ? toLegacyPlaceholderColumnId(columnKey) : `column:${index}`;
     const overrideRenderer = resolveColumnRendererOverride(options.columnRenderers, columnKey, columnTitle);
     const backendRenderer = getRendererFromUnknown(renderFuncNames[index]);
+    const renderer = overrideRenderer ?? backendRenderer;
+    // Respect explicit renderers and real backend-specific formats. Recover
+    // semantics only when the transport has supplied a generic numeric format.
+    const semantic = !overrideRenderer && (renderFuncNames[index] == null || renderFuncNames[index] === "comma")
+      ? getPlaceholderValueSemantic(options.placeholderType, columnKey)
+      : undefined;
+    const identityExpression = columnKey?.trim().toLowerCase().replace(/^\{|\}$/g, "");
     return {
       title: formatColName(columnTitle),
       index,
       key: columnKey,
       columnId: columnKey ? toLegacyPlaceholderColumnId(columnKey) : undefined,
       source: "placeholder",
+      ...(columnKey ? geometry.get(columnKey) : undefined),
       ...createLegacyRendererColumnBridge({
         columnKey: bridgeColumnKey,
-        renderer: overrideRenderer ?? backendRenderer,
+        renderer,
+        cell: semantic ? value => createPlaceholderSemanticCell(semantic, value) : undefined,
       }),
+      align: semantic === "alliance-position" ? "start" : semantic === "identifier" ? "end" : renderer?.cellKind === "badge" ? "start" : renderer?.cellKind === "money" || renderer?.cellKind === "number" || renderer?.cellKind === "date-ms" || renderer?.cellKind === "date-sec" ? "end" : undefined,
+      pinIdentity: index === 0 && (identityExpression === "getnation" || identityExpression === "getalliancename" || identityExpression === "getmarkdownurl"),
       sortable: true,
       exportable: true,
       editable: false,

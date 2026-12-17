@@ -100,16 +100,24 @@ describe("GuildContextBar", () => {
     renderBar();
 
     expect(screen.getByText("Loading context")).toBeTruthy();
-    expect(screen.queryByText("Select guild")).toBeNull();
+    expect(screen.queryByText("Select server")).toBeNull();
   });
 
   it("keeps the ready state compact and free of the old noise", () => {
-    mockSessionState({ session: buildSession() });
+    mockSessionState({
+      session: buildSession({
+        alliance: 33,
+        alliance_name: "Personal Alliance",
+        delegate_server_name: "Delegate Server",
+        fa_server_name: "Foreign Affairs Server",
+        ma_server_name: "Military Affairs Server",
+      }),
+    });
 
     renderBar();
 
-    expect(screen.getByRole("button", { name: /Guild Forty Two/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /2 alliances/i })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: /Guild Forty Two/i });
+    expect(trigger).toBe(screen.getByRole("button", { name: /2 alliances/i }));
     expect(screen.queryByRole("button", { name: /Test Nation/i })).toBeNull();
     expect(screen.queryByText("Ready")).toBeNull();
     expect(
@@ -119,9 +127,16 @@ describe("GuildContextBar", () => {
     expect(screen.queryByText("Server Settings")).toBeNull();
     expect(screen.queryByText("Commands")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Guild Forty Two/i }));
+    fireEvent.keyDown(trigger, { key: "Enter" });
 
-    expect(screen.getByRole("link", { name: /Logout/i })).toBeTruthy();
+    const menu = screen.getByRole("menu");
+    expect(menu.textContent).toContain("Registered alliances");
+    for (const name of ["Alpha (11)", "Beta (22)", "Personal Alliance", "Delegate Server", "Foreign Affairs Server", "Military Affairs Server", "Test User"]) {
+      expect(screen.getByText(name, { exact: true })).toBeTruthy();
+    }
+    expect(screen.getByRole("menuitem", { name: /Switch server/i })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /Manage linked account/i })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /Logout/i })).toBeTruthy();
   });
 
   it("surfaces only meaningful repair actions when setup is incomplete", () => {

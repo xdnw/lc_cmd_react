@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataTable, type ConfigColumns, type DataTableHandle, type TableRenderModel, type TableRowSelection } from "./DataTable";
 import type { TableBootstrapResult, TableDataProvider, TablePageResult, TableQueryState, TableRowId } from "./grid/types";
 import { getConfigColumnDisplayText, renderConfigColumnValue } from "./legacyRendererNormalization";
+import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 
 vi.mock("react-virtuoso", () => ({
   TableVirtuoso: ({ totalCount, fixedHeaderContent, itemContent, components, rangeChanged, computeItemKey, fixedItemHeight }: {
@@ -187,6 +188,29 @@ function renderStaticRowDetails() {
 }
 
 describe("DataTable", () => {
+  it("renders configured ordered sort and exports that same full order after successive sorts", async () => {
+    const columns: ConfigColumns[] = [
+      { index: 0, title: "Nation", columnId: "nation", sortable: true },
+      { index: 1, title: "Cities", columnId: "cities", sortable: true, type: "number" },
+    ];
+    const model = createInMemoryDataTableModel({
+      columnsInfo: columns,
+      data: [["Bravo", 10], ["Alpha", 10], ["Charlie", 20]],
+      getRowId: row => String(row[0]),
+    });
+    const onSnapshotChange = vi.fn();
+    const props = { table: { current: null }, model, searchSet: new Set<number>(), setColumns: vi.fn(), setSort: vi.fn(), onSnapshotChange };
+    const { rerender } = render(<DataTable {...props} sort={[{ idx: 1, dir: "desc" }, { idx: 0, dir: "asc" }]} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Cities.*↓1/ })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /Nation.*↑2/ })).toBeTruthy();
+    await waitFor(() => expect(onSnapshotChange.mock.lastCall?.[0].filteredRowIds).toEqual(["Charlie", "Alpha", "Bravo"]));
+    const first = onSnapshotChange.mock.lastCall?.[0];
+    expect((await first.provider.exportRows(first.queryState)).rows.map((row: string[]) => row[0])).toEqual(["Charlie", "Alpha", "Bravo"]);
+    rerender(<DataTable {...props} sort={[{ idx: 1, dir: "desc" }, { idx: 0, dir: "desc" }]} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Nation.*↓2/ })).toBeTruthy());
+    await waitFor(() => expect(onSnapshotChange.mock.lastCall?.[0].filteredRowIds).toEqual(["Charlie", "Bravo", "Alpha"]));
+  });
+
   it("shows a loading state before the initial query resolves", async () => {
     let resolveQuery: ((result: TablePageResult) => void) | null = null;
     const provider: TableDataProvider = {
@@ -311,6 +335,34 @@ describe("DataTable", () => {
     await waitFor(() => {
       expect(provider.query).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("does not extend a shift selection from the former index of a filtered-out row", async () => {
+    const cols: ConfigColumns[] = [{ title: "Name", index: 0 }];
+    const getRowId = (row: unknown[]) => String(row[0]);
+    const fullModel = createInMemoryDataTableModel({ data: [["A"], ["B"], ["C"], ["D"]], columnsInfo: cols, getRowId });
+    const filteredModel = createInMemoryDataTableModel({ data: [["A"], ["C"], ["D"]], columnsInfo: cols, getRowId });
+    function Harness() {
+      const [filtered, setFiltered] = React.useState(false);
+      const [selected, setSelected] = React.useState<Set<TableRowId>>(new Set());
+      return <>
+        <button type="button" onClick={() => setFiltered(true)}>Filter B</button>
+        <output>{Array.from(selected).join(",")}</output>
+        <DataTable table={{ current: null }} model={filtered ? filteredModel : fullModel}
+          rowSelection={{ selectedIds: selected, onSelectedIdsChange: setSelected, showRowNumber: false }}
+          searchSet={new Set()} setColumns={vi.fn()} setSort={vi.fn()} />
+      </>;
+    }
+    render(<Harness />);
+    const b = await screen.findByRole("checkbox", { name: "Toggle selection for B" });
+    fireEvent.click(b);
+    fireEvent.click(screen.getByRole("button", { name: "Filter B" }));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Toggle selection for B" })).toBeNull());
+    const d = await screen.findByRole("checkbox", { name: "Toggle selection for D" });
+    fireEvent.mouseDown(d, { shiftKey: true });
+    fireEvent.click(d);
+    await waitFor(() => expect(screen.getByText("B,D")).toBeTruthy());
+    expect((screen.getByRole("checkbox", { name: "Toggle selection for C" }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("loads and renders expanded row details only after the user opens a row", async () => {
@@ -733,7 +785,7 @@ describe("DataTable", () => {
     expect(screen.queryByText("Alpha")).toBeNull();
   });
 
-  it("opens the cell dialog with inspect text instead of the truncated display text", async () => {
+  it("opens anchored exact value inspection without replacing the table", async () => {
     const provider: TableDataProvider = {
       bootstrap: vi.fn().mockResolvedValue(createBootstrap()),
       query: vi.fn().mockResolvedValue(createPageResult({
@@ -774,12 +826,11 @@ describe("DataTable", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "1.2M" }));
 
-    expect(showDialogMock).toHaveBeenCalledTimes(1);
-    const dialogBody = showDialogMock.mock.calls[0]?.[1];
-    expect(React.isValidElement(dialogBody)).toBe(true);
-    if (React.isValidElement(dialogBody)) {
-      expect((dialogBody as React.ReactElement<{ text: string }>).props.text).toBe("1234567");
-    }
+    expect(showDialogMock).not.toHaveBeenCalled();
+    const inspection = screen.getByRole("dialog", { name: "Name" });
+    expect(inspection.textContent).toContain("1234567");
+    expect(screen.getByRole("button", {name: "Copy value"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "1.2M"})).toBeTruthy();
   });
 
   it("uses fixed index-owned virtual row geometry so scrollbar math does not depend on loaded data", async () => {

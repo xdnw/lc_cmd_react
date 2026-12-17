@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { Activity, useCallback, useState } from "react";
+import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import CommandsPage from ".";
@@ -14,7 +15,8 @@ vi.mock("@/components/ui/copytoclipboard", () => ({
   default: () => null,
 }));
 
-vi.mock("@/utils/Command", () => {
+vi.mock("@/utils/Command", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/utils/Command")>();
   function createCommand(path: string, description: string) {
     const lowerPath = path.toLowerCase();
     const words = new Set(lowerPath.split(/\s+/).filter(Boolean));
@@ -35,10 +37,12 @@ vi.mock("@/utils/Command", () => {
   }
 
   return {
+    ...actual,
     CM: {
       getCommands: () => [
         createCommand("alpha", "First command"),
         createCommand("beta", "Second command"),
+        createCommand("war find raid", "Find targets to raid"),
       ],
     },
   };
@@ -51,10 +55,16 @@ function renderCommandsPage(initialEntry = "/commands") {
   }
 
   function CommandsShell() {
+    const [hidden, setHidden] = useState(false);
+    const navigate = useNavigate();
+    const toggleHidden = useCallback(() => setHidden(value => !value), []);
+    const newQuery = useCallback(() => void navigate("/commands?q=beta"), [navigate]);
     return (
       <>
         <LocationSearchProbe />
-        <Outlet />
+        <button onClick={toggleHidden}>{hidden ? "Show commands" : "Hide commands"}</button>
+        <button onClick={newQuery}>New query</button>
+        <Activity mode={hidden ? "hidden" : "visible"}><Outlet /></Activity>
       </>
     );
   }
@@ -81,7 +91,33 @@ describe("CommandsPage", () => {
     expect(screen.getByTestId("location-search").textContent).toBe("?q=%20alpha%20&roles=%20member%20&unused=1");
   });
 
-  it("keeps the search focused while syncing query params", async () => {
+  it("retains edited search on Activity reveal and reseeds only on a new incoming query", async () => {
+    renderCommandsPage("/commands?q=alpha");
+    const search = await screen.findByRole("combobox", { name: /command list search/i });
+    fireEvent.change(search, { target: { value: "custom search" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide commands" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
+    await waitFor(() => expect((screen.getByRole("combobox", { name: /command list search/i }) as HTMLInputElement).value).toBe("custom search"));
+    fireEvent.click(screen.getByRole("button", { name: "New query" }));
+    await waitFor(() => expect((screen.getByRole("combobox", { name: /command list search/i }) as HTMLInputElement).value).toBe("beta"));
+  });
+
+  it("retains the selected topic on return and clears it for a new incoming query", async () => {
+    renderCommandsPage();
+    fireEvent.click(screen.getByRole("button", { name: "War & spies" }));
+    expect(screen.getByRole("option").textContent).toContain("war find raid");
+    expect(screen.queryByText("Second command")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hide commands" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show commands" }));
+    expect(screen.getByRole("button", { name: "War & spies" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "New query" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "All commands" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("option").textContent).toContain("beta");
+    });
+  });
+
+  it("keeps the search focused without writing free text to the URL", async () => {
     renderCommandsPage();
 
     const search = screen.getByRole("combobox", { name: /command list search/i }) as HTMLInputElement;
@@ -93,7 +129,7 @@ describe("CommandsPage", () => {
       const currentSearch = screen.getByRole("combobox", { name: /command list search/i }) as HTMLInputElement;
       expect(currentSearch.value).toBe("a");
       expect(document.activeElement).toBe(currentSearch);
-      expect(screen.getByTestId("location-search").textContent).toBe("?q=a");
+      expect(screen.getByTestId("location-search").textContent).toBe("");
     });
 
     fireEvent.change(document.activeElement as HTMLInputElement, { target: { value: "al" } });
@@ -102,7 +138,7 @@ describe("CommandsPage", () => {
       const currentSearch = screen.getByRole("combobox", { name: /command list search/i }) as HTMLInputElement;
       expect(currentSearch.value).toBe("al");
       expect(document.activeElement).toBe(currentSearch);
-      expect(screen.getByTestId("location-search").textContent).toBe("?q=al");
+      expect(screen.getByTestId("location-search").textContent).toBe("");
     });
   });
 });

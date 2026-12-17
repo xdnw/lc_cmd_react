@@ -12,6 +12,7 @@ function createEmptyHydration(): RankingHydrationLookup {
   return {
     nationNamesById: new Map<number, string>(),
     allianceNamesByNationId: new Map<number, string>(),
+    allianceIdsByNationId: new Map<number, number>(),
     allianceNamesById: new Map<number, string>(),
   };
 }
@@ -57,8 +58,9 @@ describe("adaptRankingToPreparedTable", () => {
 
     expect(adapted.value.columnsInfo.map((column) => column.title)).toEqual([
       "Nation",
-      "Alliance",
+      "Rank",
       "Nation Attribute Ranking",
+      "Alliance",
     ]);
     expect(adapted.value.rows).toHaveLength(2);
     expect(adapted.value.rows[0][0]).toBe("Nation One");
@@ -83,9 +85,11 @@ describe("adaptRankingToPreparedTable", () => {
 
     expect(adapted.value.columnsInfo.map((column) => column.title)).toEqual([
       "Nation",
+      "Rank",
       "Trade Ranking",
       "Amount",
       "Price Per Unit",
+      "Alliance",
     ]);
   });
 
@@ -104,11 +108,35 @@ describe("adaptRankingToPreparedTable", () => {
 
     expect(adapted.value.columnsInfo.map((column) => column.title)).toEqual([
       "Nation",
+      "Rank",
       "Section",
       "Nation Attribute",
+      "Alliance",
     ]);
-    expect(adapted.value.rows[0][1]).toBe("Victories");
-    expect(adapted.value.rows[1][1]).toBe("Losses");
+    expect(adapted.value.rows[0][2]).toBe("Victories");
+    expect(adapted.value.rows[1][2]).toBe("Losses");
+  });
+
+  it("keeps separate section occurrences and their source position, with exact entity identity", () => {
+    const hydration = createEmptyHydration();
+    hydration.nationNamesById.set(2, "Same nation");
+    hydration.allianceNamesByNationId.set(2, "Alpha");
+    hydration.allianceIdsByNationId.set(2, 91);
+    const adapted = adaptRankingToPreparedTable(createBaseResult({
+      keyIds: [2, 1, 2],
+      valueColumns: [{kind: "PRIMARY", format: "NUMBER", values: [12, 5, 8]}],
+      sectionRanges: [{kind: "VICTORIES", rowOffset: 0, rowCount: 2}, {kind: "LOSSES", rowOffset: 2, rowCount: 1}],
+    }), hydration);
+    if (!adapted.ok) throw new Error(adapted.message);
+    const { rows, columnsInfo, rowKeyIndex, entityByRowKey } = adapted.value;
+    const rankIndex = columnsInfo.find(c => c.key === "ranking_source_rank")!.index;
+    expect(rows.map(row => row[rankIndex])).toEqual([1, 2, 1]);
+    expect(rows[0][rowKeyIndex]).not.toBe(rows[2][rowKeyIndex]);
+    expect([...entityByRowKey.values()]).toEqual([2, 1, 2]);
+    expect(adapted.value.sourceSelection?.value).toBe("2,1");
+    const alliance = columnsInfo.find(c => c.key === "ranking_alliance_label")!;
+    expect(alliance.cell!(rows[0][alliance.index], {row: rows[0], rowIdx: 0, column: alliance, rowId: 2, columnKey: "alliance"}).view)
+      .toEqual({kind: "custom", rendererKey: "ranking-identity", props: {id: 91, name: "Alpha", kind: "alliance"}});
   });
 
   it("intersects highlighted IDs with known row IDs", () => {

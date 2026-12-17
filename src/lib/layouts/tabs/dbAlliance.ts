@@ -1,12 +1,12 @@
 import { COMMANDS } from '@/lib/commands';
 import { LAYOUT_PACK_SEPARATOR, LAYOUT_RENDERERS } from '@/lib/layoutRenderers';
-import { defineConfigurableColumns, layoutVar } from '@/lib/layouts';
-import type { LayoutColumnTemplateBuilder, LayoutRawTemplate, LayoutVarRef, TabDefault } from '@/lib/layouts';
+import { defineConfigurableColumns, type LayoutColumnTemplateBuilder } from '@/lib/layouts/configurable';
+import { layoutVar, type LayoutRawTemplate, type LayoutVarRef, type TabDefault } from '@/lib/layouts/types';
 import { CM } from '@/utils/Command';
 
 type TierBand = (typeof tierBands)[number];
 
-function createStartEndVariables(startDesc: string) {
+function createStartEndVariables(startDesc: string, endDesc = 'End of comparison (now by default).') {
     return {
         start: {
             defaultValue: '30d',
@@ -16,7 +16,7 @@ function createStartEndVariables(startDesc: string) {
         end: {
             defaultValue: '0d',
             label: 'End',
-            desc: 'Time end (default: 0d).',
+            desc: endDesc,
         },
     } as const;
 }
@@ -73,6 +73,18 @@ function allianceTierCountRaw<V extends string>(
         },
         'countnations',
     );
+}
+
+// Locutus math treats a nonnumeric divisor as a null result. Guard the
+// divisor before division (rather than returning Infinity/NaN on empty
+// alliances or zero/negative revenue). This stays a native editable numeric
+// expression for table queries, shared URLs and sheets.
+function positiveDenominatorRatio<V extends string>(
+    tpl: LayoutColumnTemplateBuilder<'DBAlliance', V>,
+    numerator: LayoutRawTemplate<V>,
+    denominator: LayoutRawTemplate<V>,
+): LayoutRawTemplate<V> {
+    return tpl.rawConcat(numerator, '/(', denominator, '>0?', denominator, ':NA)');
 }
 
 function packTierValues<V extends string>(
@@ -136,54 +148,78 @@ export const dbAllianceTab: TabDefault = {
         },
         'City Growth (30d)': {
             ...defineConfigurableColumns('DBAlliance', 'City Growth (30d)', {
-                variables: createStartEndVariables('Time start for all growth metrics (for example: 7d, 14d, 30d).'),
-                sort: { idx: 17, dir: 'desc' },
+                variables: createStartEndVariables('Start of the city comparison (for example: 7d, 14d, 30d).'),
+                sort: { idx: 1, dir: 'desc' },
             }, (tpl) => {
                 const time = startEndArgs();
                 return tpl
                     .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
-                    .add({ cmd: 'countmembers', alias: 'Members' })
-                    .add({ cmd: 'getcities', alias: 'Cities' })
-                    .add({ cmd: 'getmembershipchangesbyreason', args: { reasons: 'recruited,joined', ...time }, alias: 'Joined' })
-                    .add({ cmd: 'getmembershipchangesbyreason', args: { reasons: 'left', ...time }, alias: 'Left' })
-                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Net' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'joined', assets: 'cities', ...time }, alias: 'Poached City' })
-                    .add({ cmd: 'getmembershipchangeassetvalue', args: { reasons: 'joined', assets: 'cities', ...time }, alias: 'Poached City $' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'recruited', assets: 'cities', ...time }, alias: 'Recruited City' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'left', assets: 'cities', ...time }, alias: 'Left City' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'vm_returned', assets: 'cities', ...time }, alias: 'VM Ended City' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'vm_left', assets: 'cities', ...time }, alias: 'VM City' })
-                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'deleted', assets: 'cities', ...time }, alias: 'Deleted City' })
-                    .add({ cmd: 'getboughtassetcount', args: { assets: 'cities', ...time }, alias: 'City Buy' })
-                    .add({ cmd: 'geteffectiveboughtassetcount', args: { assets: 'cities', ...time }, alias: 'City Buy (remain)' })
-                    .add({ cmd: 'getspendingvalue', args: { assets: 'cities', ...time }, alias: 'City Buy $' })
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'cities', ...time }, alias: 'City Buy $ (remain)' })
-                    .add({ cmd: 'getnetasset', args: { asset: 'cities', ...time }, alias: 'Net City' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: 'cities', ...time }, alias: 'Net City $' });
+                    .add({ cmd: 'getnetasset', args: { asset: 'cities', ...time }, alias: 'Net cities', renderer: LAYOUT_RENDERERS.signedQuantity })
+                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Net members', renderer: LAYOUT_RENDERERS.signedQuantity })
+                    .add({ cmd: 'getboughtassetcount', args: { assets: 'cities', ...time }, alias: 'Cities bought' })
+                    .add({ cmd: 'geteffectiveboughtassetcount', args: { assets: 'cities', ...time }, alias: 'Retained city buys' })
+                    .add({ cmd: 'countmembers', alias: 'Members now' })
+                    .add({ cmd: 'getcities', alias: 'Cities now' })
+                    .add({ cmd: 'getmembershipchangesbyreason', args: { reasons: 'recruited,joined', ...time }, alias: 'Join events' })
+                    .add({ cmd: 'getmembershipchangesbyreason', args: { reasons: 'left', ...time }, alias: 'Leave events' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'joined', assets: 'cities', ...time }, alias: 'Join cities' })
+                    .add({ cmd: 'getmembershipchangeassetvalue', args: { reasons: 'joined', assets: 'cities', ...time }, alias: 'Join city value $' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'recruited', assets: 'cities', ...time }, alias: 'Recruit cities' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'left', assets: 'cities', ...time }, alias: 'Departing cities' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'vm_returned', assets: 'cities', ...time }, alias: 'VM return cities' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'vm_left', assets: 'cities', ...time }, alias: 'VM entry cities' })
+                    .add({ cmd: 'getmembershipchangeassetcount', args: { reasons: 'deleted', assets: 'cities', ...time }, alias: 'Deleted nation cities' })
+                    .add({ cmd: 'getspendingvalue', args: { assets: 'cities', ...time }, alias: 'City buy value $' })
+                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'cities', ...time }, alias: 'Retained city value $' })
+                    .add({ cmd: 'getnetassetvalue', args: { asset: 'cities', ...time }, alias: 'Net city value $', renderer: LAYOUT_RENDERERS.signedMoney });
             }),
         },
-        'Growth (30d)': {
-            ...defineConfigurableColumns('DBAlliance', 'Growth (30d)', {
-                variables: createStartEndVariables('Time start for alliance growth metrics.'),
-                sort: { idx: 9, dir: 'desc' },
+        'Asset Change (30d)': {
+            ...defineConfigurableColumns('DBAlliance', 'Asset Change (30d)', {
+                variables: createStartEndVariables('Start of the asset and membership comparison.'),
+                sort: { idx: 1, dir: 'desc' },
             }, (tpl) => {
                 const time = startEndArgs();
                 return tpl
                     .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
-                    .add({ cmd: 'countmembers', alias: 'Members' })
-                    .add({ cmd: 'getscore', alias: 'Score' })
-                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Net Member' })
-                    .add({ cmd: 'getnetasset', args: { asset: 'cities', ...time }, alias: 'Net City' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: 'cities', ...time }, alias: 'Net City $' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: 'projects', ...time }, alias: 'Net Project $' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: 'land', ...time }, alias: 'Net Land $' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: 'infra', ...time }, alias: 'Net Infra $' })
-                    .add({ cmd: 'getnetassetvalue', args: { asset: '*', ...time }, alias: 'Net Asset $' })
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'cities', ...time }, alias: 'City Buy $' })
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'projects', ...time }, alias: 'Project Buy $' })
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'land', ...time }, alias: 'Land Buy $' })
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'infra', ...time }, alias: 'Infra Buy-Loss $' })
-                    .add({ cmd: 'getcumulativerevenuevalue', args: time, alias: 'Total Revenue' });
+                    .add({ cmd: 'getnetassetvalue', args: { asset: '*', ...time }, alias: 'Assets Δ $', renderer: LAYOUT_RENDERERS.signedMoney })
+                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Members Δ', renderer: LAYOUT_RENDERERS.signedQuantity })
+                    .add({ cmd: 'getnetasset', args: { asset: 'cities', ...time }, alias: 'Cities Δ', renderer: LAYOUT_RENDERERS.signedQuantity })
+                    .add({ cmd: 'countmembers', alias: 'Members now' })
+                    .add({ cmd: 'getscore', alias: 'Score now' })
+                    .add({ cmd: 'getnetassetvalue', args: { asset: 'cities', ...time }, alias: 'Cities Δ $', renderer: LAYOUT_RENDERERS.signedMoney })
+                    .add({ cmd: 'getnetassetvalue', args: { asset: 'projects', ...time }, alias: 'Projects Δ $', renderer: LAYOUT_RENDERERS.signedMoney })
+                    .add({ cmd: 'getnetassetvalue', args: { asset: 'land', ...time }, alias: 'Land Δ $', renderer: LAYOUT_RENDERERS.signedMoney })
+                    .add({ cmd: 'getnetassetvalue', args: { asset: 'infra', ...time }, alias: 'Infra Δ $', renderer: LAYOUT_RENDERERS.signedMoney });
+            }),
+        },
+        'Retained Investment (30d)': {
+            ...defineConfigurableColumns('DBAlliance', 'Retained Investment (30d)', {
+                variables: createStartEndVariables(
+                    'Investment covers cities, projects and land; revenue includes all members during the period.',
+                    'End members exclude applicants and VM. Only their purchases and asset changes count toward investment.',
+                ),
+                sort: { idx: 1, dir: 'desc' },
+            }, (tpl) => {
+                const time = startEndArgs();
+                const members = allianceTierCountRaw(tpl, tpl.rawVar('end'), 0);
+                const cityBuys = tpl.rawCommand('geteffectiveboughtassetcount', { assets: 'cities', ...time });
+                // Infra is a signed value change (including war losses), so keep
+                // it separate from the city, project and land investment ratio.
+                const investment = tpl.rawCommand('geteffectivespendingvalue', { assets: 'cities,projects,land', ...time });
+                const revenue = tpl.rawCommand('getcumulativerevenuevalue', time);
+                return tpl
+                    .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
+                    .addRaw(positiveDenominatorRatio(tpl, cityBuys, members), 'City buys/member')
+                    .addRaw(positiveDenominatorRatio(tpl, investment, members), 'Retained $/member')
+                    .addRaw(positiveDenominatorRatio(tpl, investment, revenue), 'Retained/revenue')
+                    .addRaw(members, 'End members')
+                    .addRaw(investment, 'City+proj+land $')
+                    .addRaw(revenue, 'Revenue value $')
+                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'cities', ...time }, alias: 'City buy value $' })
+                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'projects', ...time }, alias: 'Project buy value $' })
+                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'land', ...time }, alias: 'Land net $', renderer: LAYOUT_RENDERERS.signedMoney })
+                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'infra', ...time }, alias: 'Infra net $', renderer: LAYOUT_RENDERERS.signedMoney });
             }),
         },
         'Membership Changes (30d)': {
@@ -194,23 +230,23 @@ export const dbAllianceTab: TabDefault = {
                 const time = startEndArgs();
                 return tpl
                     .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
-                    .add({ cmd: 'countmembers', alias: 'Members' })
-                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Net Member' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'recruited', ...time }, alias: 'RECRUITED' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'joined', ...time }, alias: 'JOINED' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'left', ...time }, alias: 'LEFT' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'deleted', ...time }, alias: 'DELETED' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'vm_left', ...time }, alias: 'VM_LEFT' })
-                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'vm_returned', ...time }, alias: 'VM_RETURNED' })
+                    .add({ cmd: 'getnetmembersacquired', args: time, alias: 'Net members', renderer: LAYOUT_RENDERERS.signedQuantity })
+                    .add({ cmd: 'countmembers', alias: 'Members now' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'recruited', ...time }, alias: 'Recruited' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'joined', ...time }, alias: 'Joined' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'left', ...time }, alias: 'Left' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'deleted', ...time }, alias: 'Deleted' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'vm_left', ...time }, alias: 'Entered VM' })
+                    .add({ cmd: 'getmembershipchangeuniquenationsbyreason', args: { reasons: 'vm_returned', ...time }, alias: 'Left VM' })
             }),
         },
-        'Tier Delta (30d)': {
-            ...defineConfigurableColumns('DBAlliance', 'Tier Delta (30d)', {
+        'City Tier Change (30d)': {
+            ...defineConfigurableColumns('DBAlliance', 'City Tier Change (30d)', {
                 variables: createBaselineCurrentVariables(
                     'Snapshot offset used as the comparison baseline (for example: 30d, 90d, 365d).',
                     'Snapshot offset used as the current comparison point (typically 0d).',
                 ),
-                sort: { idx: 12, dir: 'desc' },
+                sort: { idx: 1, dir: 'desc' },
             }, (tpl) => {
                 const withSummary = tpl
                     .add({ cmd: 'getmarkdownurl', alias: 'Alliance' });
@@ -243,88 +279,6 @@ export const dbAllianceTab: TabDefault = {
                 return withSummary;
             }),
         },
-        'Tier Bands (30d)': {
-            ...defineConfigurableColumns('DBAlliance', 'Tier Bands (30d)', {
-                variables: createBaselineCurrentVariables(
-                    'Snapshot offset used as the comparison baseline.',
-                    'Snapshot offset used as the current comparison point.',
-                ),
-                sort: { idx: 8, dir: 'desc' },
-            }, (tpl) => {
-                const withSummary = tpl
-                    .add({ cmd: 'getmarkdownurl', alias: 'Alliance' });
-
-                const { current, baseline } = baselineCurrentRefs(withSummary);
-
-                withSummary.addRaw(
-                    packTierValues(
-                        withSummary,
-                        allianceTierCountRaw(withSummary, current, 0),
-                        allianceTierCountRaw(withSummary, baseline, 0),
-                    ),
-                    'Members (+change)',
-                    LAYOUT_RENDERERS.numberWithDeltaFromBaseline
-                );
-
-                for (const band of tierBands) {
-                    const max = getBandMax(band);
-                    withSummary.addRaw(
-                        packTierValues(
-                            withSummary,
-                            allianceTierCountRaw(
-                                withSummary,
-                                current,
-                                band.min,
-                                max
-                            ),
-                            allianceTierCountRaw(
-                                withSummary,
-                                baseline,
-                                band.min,
-                                max
-                            )
-                        ),
-                        `${band.label} now (Delta)`,
-                        LAYOUT_RENDERERS.numberWithDeltaFromBaseline
-                    );
-                }
-
-                return withSummary;
-            }),
-        },
-        'Normalized Growth (30d)': {
-            ...defineConfigurableColumns('DBAlliance', 'Normalized Growth (30d)', {
-                variables: createStartEndVariables('Time start for normalized growth calculations.'),
-                sort: { idx: 2, dir: 'desc' },
-            }, (tpl) => {
-                const time = startEndArgs();
-                return tpl
-                    .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
-                    .add({ cmd: 'countmembers', alias: 'Members' })
-                    .addRaw(
-                        tpl.rawConcat(
-                            tpl.rawCommand('geteffectiveboughtassetcount', {
-                                assets: 'cities',
-                                ...time,
-                            }),
-                            '/{countmembers}'
-                        ),
-                        'Cities/Member'
-                    )
-                    .add({ cmd: 'geteffectivespendingvalue', args: { assets: 'cities,projects,land', ...time }, alias: 'Invest/Member' })
-                    .addRaw(
-                        tpl.rawConcat(
-                            tpl.rawCommand('geteffectivespendingvalue', {
-                                assets: 'cities,projects,land',
-                                ...time,
-                            }),
-                            '/',
-                            tpl.rawCommand('getcumulativerevenuevalue', time)
-                        ),
-                        'Invest/Revenue'
-                    );
-            }),
-        },
         'Cumulative Revenue (30d)': {
             ...defineConfigurableColumns('DBAlliance', 'Cumulative Revenue (30d)', {
                 variables: createStartEndVariables('Time start for cumulative revenue snapshots.'),
@@ -333,14 +287,16 @@ export const dbAllianceTab: TabDefault = {
                 const time = startEndArgs();
                 const withValue = tpl
                     .add({ cmd: 'getmarkdownurl', alias: 'Alliance' })
-                    .add({ cmd: 'getcumulativerevenuevalue', args: time, alias: 'Value' });
+                    .add({ cmd: 'getcumulativerevenuevalue', args: time, alias: 'Revenue $' });
 
                 const resourceColumns = COMMANDS.options.ResourceType.options.filter((f) => f !== 'CREDITS');
                 for (const resourceType of resourceColumns) {
                     withValue.addRaw(
                         withValue.rawConcat(
-                            '{getcumulativerevenue(',
+                            '{getcumulativerevenue(start: ',
                             withValue.rawVar('start'),
+                            ' end: ',
+                            withValue.rawVar('end'),
                             `).${resourceType}}`
                         ),
                         resourceType

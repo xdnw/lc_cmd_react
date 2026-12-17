@@ -8,6 +8,8 @@ import {
     formatCoalitionMemberToken,
     getCoalitionMemberQueryMatch,
     getCoalitionMemberKind,
+    getExactCoalitionMemberToken,
+    indexCoalitionMemberGroups,
     normalizeCoalitions,
     toCoalitionMemberRecord,
 } from "./coalitionsDomain";
@@ -99,26 +101,53 @@ describe("coalitionsDomain", () => {
         expect(matchedMembersOnly[0]?.visibleMembers.map((member) => member.name)).toEqual(["Rose"]);
     });
 
-    it("keeps coalition keys stable across local rename refreshes", () => {
-        const beforeRename = normalizeCoalitions({
-            coalitions: [{
-                name: "Old Banner",
-                members: [],
-            }],
-        });
-        const afterRename = normalizeCoalitions({
-            coalitions: [{
-                name: "New Banner",
-                members: [],
-            }],
-        });
+    it("keeps keys attached to coalition names, never response positions", () => {
+        const before = normalizeCoalitions({ coalitions: [
+            { name: "Old Banner", members: [] },
+            { name: "Second Group", members: [] },
+        ] });
+        const after = normalizeCoalitions({ coalitions: [
+            { name: "Second Group", members: [] },
+            { name: "New Banner", members: [] },
+        ] });
+        expect(after.find(group => group.name === "Second Group")?.key)
+            .toBe(before.find(group => group.name === "Second Group")?.key);
+        expect(after.find(group => group.name === "New Banner")?.key)
+            .not.toBe(before.find(group => group.name === "Old Banner")?.key);
+    });
 
-        const beforeCoalition = beforeRename.find((coalition) => coalition.name === "Old Banner");
-        const afterCoalition = afterRename.find((coalition) => coalition.name === "New Banner");
+    it("keeps a built-in's identity when its actual membership arrives", () => {
+        const before = normalizeCoalitions({ coalitions: [] }).find(group => group.name === "ALLIES");
+        const after = normalizeCoalitions({ coalitions: [{ name: "allies", members: [{ id: 77, name: "Rose", deleted: false }] }] })
+            .find(group => group.name === "allies");
+        expect(before?.listed).toBe(false);
+        expect(after?.listed).toBe(true);
+        expect(after?.key).toBe(before?.key);
+    });
 
-        expect(beforeCoalition?.key).toBe("coalition:0");
-        expect(afterCoalition?.key).toBe(beforeCoalition?.key);
-        expect(afterCoalition?.name).toBe("New Banner");
+    it("never targets an imprecise guild number or ambiguous name for direct removal", () => {
+        const rounded = toCoalitionMemberRecord({ id: Number.MAX_SAFE_INTEGER + 100, name: "Guild", deleted: false });
+        expect(getExactCoalitionMemberToken(rounded)).toBe("");
+        const exact = toCoalitionMemberRecord({ id: 9007199254741111n as unknown as number, name: "Guild", deleted: false });
+        expect(exact.idText).toBe("9007199254741111");
+        expect(getExactCoalitionMemberToken(exact)).toBe("guild:9007199254741111");
+        const deleted = toCoalitionMemberRecord({ id: Number.MAX_SAFE_INTEGER + 100, name: "guild:9007199254741111", deleted: true });
+        expect(getExactCoalitionMemberToken(deleted)).toBe("guild:9007199254741111");
+        expect(formatCoalitionMemberToken(deleted, { value: "id" })).toBe("guild:9007199254741111");
+        const wireString = toCoalitionMemberRecord({ id: "9007199254741111" as unknown as number, name: "Guild", deleted: false });
+        expect(getExactCoalitionMemberToken(wireString)).toBe("guild:9007199254741111");
+    });
+
+    it("indexes other memberships by exact kind and ID, not shared names", () => {
+        const groups = normalizeCoalitions({ coalitions: [
+            { name: "First", members: [{ id: 77, name: "Shared", deleted: false }, { id: 78, name: "Shared", deleted: false }] },
+            { name: "Second", members: [{ id: 77, name: "Shared", deleted: false }, { id: 77, name: "Shared", deleted: false }] },
+            { name: "Third", members: [{ id: Number.MAX_SAFE_INTEGER + 100, name: "Shared", deleted: false }] },
+        ] });
+        const index = indexCoalitionMemberGroups(groups);
+        expect(index.get("aa:77")?.map(group => group.name)).toEqual(["First", "Second"]);
+        expect(index.get("aa:78")?.map(group => group.name)).toEqual(["First"]);
+        expect(index.size).toBe(2);
     });
 
     it("adds built-in coalition descriptions when a known coalition name matches", () => {

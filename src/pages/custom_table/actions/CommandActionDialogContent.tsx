@@ -25,7 +25,7 @@ export default function CommandActionDialogContent<
         [action, context],
     );
 
-    const onCompleteSuccess = useMemo(() => {
+    const onReadback = useMemo(() => {
         if (!onSuccess) return undefined;
         return () => {
             onSuccess(action.id);
@@ -39,8 +39,7 @@ export default function CommandActionDialogContent<
             description={action.description ?? "Configure command arguments and submit."}
             runLabel={`Run ${action.label}`}
             displayMode={displayMode}
-            showResultDialog={true}
-            onCompleteSuccess={onCompleteSuccess}
+            onReadback={onReadback}
         />
     );
 }

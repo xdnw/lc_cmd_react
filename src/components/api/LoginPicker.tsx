@@ -1,123 +1,86 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-
-import { useDialog } from "@/components/layout/DialogContext";
 import { Button } from "@/components/ui/button";
-import CopyToClipboard from "@/components/ui/copytoclipboard";
 import LazyIcon from "@/components/ui/LazyIcon";
-import { Card } from "@/components/ui/card";
+import { Copy, Mail } from "lucide-react";
 import { getDiscordAuthUrl } from "@/utils/Auth";
+import { useSession } from "@/components/api/SessionContext";
+import { activityEntryPath } from "@/components/layout/contextPreservingNavigation";
+import { activityLabel, rememberAuthReturn } from "@/pages/authReturn";
 
-export default function LoginPicker() {
-  const { showDialog } = useDialog();
-  const webActionButtonClass = "border-primary/45 bg-card text-foreground hover:bg-primary/12 hover:text-foreground";
+export function DiscordSignInButton({ destination, label = "Sign in with Discord", linkAccount = false }: { destination: string | null; label?: string; linkAccount?: boolean }) {
+    const { session } = useSession();
+    const [error, setError] = useState(false);
+    const signIn = useCallback(() => {
+        const state = crypto.randomUUID();
+        if (!rememberAuthReturn("discord", destination, session, state, linkAccount)) {
+            setError(true);
+            return;
+        }
+        window.location.assign(getDiscordAuthUrl(state));
+    }, [destination, session, linkAccount]);
+    return <>
+        <Button onClick={signIn} size="sm" className="max-sm:min-h-10" aria-label={label}>
+            <LazyIcon name="KeyRound" size={16} /> {label}
+        </Button>
+        {error && <p role="alert" className="text-sm text-destructive">Enable this tab's session storage to sign in with Discord, or use in-game mail.</p>}
+    </>;
+}
 
-  const discordMessage = useMemo(
-    () => (
-      <div className="space-y-3">
-        <p className="text-sm text-foreground">
-          <strong>Login (OAuth)</strong>: Clicking <em>Login with Discord</em> opens the OAuth flow in your browser to
-          link your account immediately.
-        </p>
+// This copy action also starts an optional tab-local /web return intent.
+// Keep the command visible and usable if clipboard access is denied.
+export function AuthCommand({ command, onCopyIntent }: { command: string; onCopyIntent?: () => void }) {
+    const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+    const copy = useCallback(async () => {
+        onCopyIntent?.();
+        try {
+            await navigator.clipboard.writeText(command);
+            setStatus("copied");
+        } catch { setStatus("failed"); }
+    }, [command, onCopyIntent]);
+    return <span className="inline-flex flex-wrap items-center gap-1">
+        <Button variant="outline" size="sm" className="font-mono gap-1 max-sm:min-h-8"
+            onClick={copy} aria-label={"Copy " + command + " to clipboard"}>
+            <Copy className="size-3" aria-hidden="true" />{command}
+        </Button>
+        {status !== "idle" && <span role="status" className="text-xs text-muted-foreground">{status === "copied" ? "Copied" : "Copy unavailable"}</span>}
+    </span>;
+}
 
-        <p className="text-sm text-foreground">
-          <strong>Request a web link</strong>: Use <CopyToClipboard text="/web" /> in a channel with the Locutus bot to
-          request a web login link.
-        </p>
+export function WebLoginCommand({ destination, linkAccount = false }: { destination: string | null; linkAccount?: boolean }) {
+    const { session } = useSession();
+    const remember = useCallback(() => {
+        rememberAuthReturn("token", destination, session, undefined, linkAccount);
+    }, [destination, session, linkAccount]);
+    return <AuthCommand command="/web" onCopyIntent={remember} />;
+}
 
-        <div className="mt-2">
-          <Button variant="outline" size="sm" asChild>
-            <a href="https://discord.com/download" target="_blank" rel="noreferrer">
-              Download Discord
-            </a>
-          </Button>
-        </div>
-      </div>
-    ),
-    [],
-  );
-
-  const mailMessage = useMemo(
-    () => (
-      <div className="space-y-2">
-        <h3 className="font-semibold text-foreground">How to authenticate</h3>
-        <ol className="list-inside list-decimal text-sm text-foreground">
-          <li>Select your nation</li>
-          <li>Open your in-game mail</li>
-          <li>Click the authentication link</li>
-        </ol>
-      </div>
-    ),
-    [],
-  );
-
-  const openDiscordInfo = useCallback(() => {
-    showDialog("Discord: Login vs `/web`", discordMessage);
-  }, [discordMessage, showDialog]);
-
-  const openMailInfo = useCallback(() => {
-    showDialog("In-Game Mail Authentication", mailMessage);
-  }, [mailMessage, showDialog]);
-
-  return (
-    <div className="mt-3 rounded-lg border border-border bg-card p-3 shadow-sm">
-      <div className="mb-3 flex items-center justify-between gap-3 border-b border-border pb-3">
-        <div>
-          <h1 className="text-2xl font-bold">Sign in to access web features</h1>
-          <div className="mt-1 text-sm text-muted-foreground">Link your Discord or in-game nation.</div>
-        </div>
-        <LazyIcon name="KeyRound" size={32} className="text-muted-foreground" />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Card className="rounded-lg border border-border p-3 transition-shadow hover:shadow-md">
-          <div className="mb-3 flex items-center gap-2 text-lg font-semibold text-foreground">
-            <LazyIcon name="KeyRound" size={20} className="text-primary" />
-            Login with Discord
-          </div>
-
-          <div className="mb-3 text-sm text-muted-foreground">
-            Click <strong>Login with Discord</strong> to open the OAuth flow and link your account.
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" className={webActionButtonClass} asChild>
-              <a href={getDiscordAuthUrl()} aria-label="Login via Discord">
-                <LazyIcon name="KeyRound" size={16} className="mr-2" />
-                Login with Discord
-              </a>
+export default function LoginPicker({ destination, linkAccount = false }: { destination: string | null; linkAccount?: boolean }) {
+    const label = activityLabel(destination);
+    return (
+        <section className="mx-auto max-w-lg rounded-lg border border-border bg-card p-4 space-y-4">
+            <div>
+                <h1 className="text-xl font-semibold">Sign in</h1>
+                {label && destination !== "/home" && <p className="text-sm text-muted-foreground">Continue to {label}</p>}
+            </div>
+            <div className="space-y-2">
+                <DiscordSignInButton destination={destination} linkAccount={linkAccount} />
+                <p className="text-sm text-muted-foreground">Use the Discord account you play with.</p>
+            </div>
+            <div className="border-t border-border pt-3 space-y-2">
+                <Button variant="outline" size="sm" className="max-sm:min-h-10" asChild>
+                    <Link to={activityEntryPath("/nation_picker", destination)} state={{ linkAccount }}>
+                        <Mail aria-hidden="true" className="size-4" /> Sign in with in-game mail
+                    </Link>
+                </Button>
+                <p className="text-sm text-muted-foreground">Receive a login link in your Politics &amp; War inbox.</p>
+            </div>
+            <div className="border-t border-border pt-2 text-sm">
+                Copy <WebLoginCommand destination={destination} linkAccount={linkAccount} />, run it in Discord, then open its login link in this tab.
+            </div>
+            <Button variant="ghost" size="sm" className="max-sm:min-h-10" asChild>
+                <Link to="/home">Browse public tools</Link>
             </Button>
-            <Button variant="outline" size="sm" onClick={openDiscordInfo}>
-              What is Discord?
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="rounded-lg border border-border p-3 transition-shadow hover:shadow-md">
-          <div className="mb-3 flex items-center gap-2 text-lg font-semibold text-foreground">
-            <LazyIcon name="Mail" size={20} className="text-primary" />
-            Authenticate via In-Game Mail
-          </div>
-
-          <div className="mb-3 text-sm leading-relaxed text-muted-foreground">
-            You will receive a login link via in-game mail.
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" className={webActionButtonClass} asChild>
-              <Link to={`${process.env.BASE_PATH}nation_picker`}>Choose Nation</Link>
-            </Button>
-            <Button variant="outline" size="sm" onClick={openMailInfo}>
-              Help
-            </Button>
-          </div>
-        </Card>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm text-muted-foreground">
-        <span>Need a login link on Discord?</span>
-        <CopyToClipboard text="/web" />
-      </div>
-    </div>
-  );
+        </section>
+    );
 }

@@ -1,0 +1,14 @@
+/* Keep the project grid's intrinsic width inside its own scroll area, not the dialog. */
+[role="dialog"]:has([data-growth-project-workspace]) {
+    grid-template-columns: minmax(0, 1fr);
+}
+[role="dialog"]:has([data-growth-project-workspace]) > * {
+    min-width: 0;
+}
+
+/* A multi-entity project comparison earns more width; level calculators stay compact. */
+@media (min-width: 640px) {
+    [role="dialog"]:has([data-growth-project-workspace]:not([data-state="inactive"] *)) {
+        max-width: min(600px, calc(100vw - 2rem));
+    }
+}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ConfigColumns } from "./DataTable";
 import { getStableConfigColumnId } from "./tableCore";
 
@@ -18,12 +19,17 @@ export function areConfigColumnsEquivalent(left: readonly ConfigColumns[], right
       && column.index === other.index
       && column.key === other.key
       && column.source === other.source
+      && column.type === other.type
       && column.width === other.width
+      && column.narrowWidth === other.narrowWidth
+      && column.narrowTitle === other.narrowTitle
       && column.sortable === other.sortable
       && column.editable === other.editable
       && column.draggable === other.draggable
       && column.exportable === other.exportable
-      && column.hideOnMobile === other.hideOnMobile
+      && column.align === other.align
+      && column.pinIdentity === other.pinIdentity
+      && column.onCellAction === other.onCellAction
       && column.cellClassName === other.cellClassName
       && column.headerCellClassName === other.headerCellClassName
       && column.cell === other.cell
@@ -31,53 +37,32 @@ export function areConfigColumnsEquivalent(left: readonly ConfigColumns[], right
   });
 }
 
-export function areConfigColumnIdListsEqual(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  return left.every((columnId, index) => columnId === right[index]);
+// Source configuration and locally customized view are distinct. A new ordered
+// projection (including aliases) wins; a refresh of the same projection carries
+// compatible local visibility/order/title choices onto the new column definitions.
+export function sameSourceConfiguration(left: readonly ConfigColumns[], right: readonly ConfigColumns[]): boolean {
+  return left.length === right.length && left.every((column, i) => {
+    const other = right[i];
+    return getStableConfigColumnId(column) === getStableConfigColumnId(other)
+      && column.index === other.index && column.title === other.title;
+  });
 }
 
-export function mergeConfigColumnsState(
-  current: readonly ConfigColumns[],
-  next: readonly ConfigColumns[],
-  previousSourceColumnIds: readonly string[],
-  nextSourceColumnIds: readonly string[],
-): ConfigColumns[] {
-  if (current.length === 0) {
-    return [...next];
-  }
-
-  const sourceStructureChanged = !areConfigColumnIdListsEqual(previousSourceColumnIds, nextSourceColumnIds);
-  const nextById = new Map(next.map((column) => [getStableConfigColumnId(column), column]));
-  const mergedColumns: ConfigColumns[] = [];
-
-  for (const currentColumn of current) {
-    const columnId = getStableConfigColumnId(currentColumn);
-    const nextColumn = nextById.get(columnId);
-    if (!nextColumn) {
-      continue;
-    }
-
-    mergedColumns.push({
-      ...nextColumn,
-      title: currentColumn.title,
-    });
-    nextById.delete(columnId);
-  }
-
-  if (sourceStructureChanged && nextById.size > 0) {
-    for (const nextColumn of next) {
-      const columnId = getStableConfigColumnId(nextColumn);
-      if (!nextById.has(columnId)) {
-        continue;
-      }
-
-      mergedColumns.push(nextColumn);
-      nextById.delete(columnId);
+export function useConfigColumnsState(source: ConfigColumns[], generation?: number) {
+  const [previous, setPrevious] = useState({ source, generation });
+  const [columns, setColumns] = useState(source);
+  if (source !== previous.source || generation !== previous.generation) {
+    setPrevious({ source, generation });
+    if (generation !== previous.generation || !sameSourceConfiguration(previous.source, source)) {
+      setColumns(source);
+    } else {
+      const nextById = new Map(source.map(column => [getStableConfigColumnId(column), column]));
+      const reconciled = columns.flatMap(column => {
+        const next = nextById.get(getStableConfigColumnId(column));
+        return next ? [{ ...next, title: column.title }] : [];
+      });
+      if (!areConfigColumnsEquivalent(columns, reconciled)) setColumns(reconciled);
     }
   }
-
-  return areConfigColumnsEquivalent(current, mergedColumns) ? current as ConfigColumns[] : mergedColumns;
+  return [columns, setColumns] as const;
 }

@@ -11,12 +11,13 @@ export function hasToken(): boolean {
     return Cookies.get('lc_token_exists') !== undefined;
 }
 
-export function getDiscordAuthUrl(): string {
+export function getDiscordAuthUrl(state: string): string {
     const params = new URLSearchParams();
     params.append("client_id", APPLICATION_ID);
     params.append("redirect_uri", `${DOMAIN}#/oauth2`);
     params.append("response_type", "code");
     params.append("scope", "identify guilds");
+    params.append("state", state);
 
     const query = params.toString();
     return `${AUTHORIZE_URL}?${query}`;

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CommandActionButton, { type CommandActionButtonProps, type CommandActionResult } from "@/components/cmd/CommandActionButton";
+import { shouldReadback } from "@/components/cmd/useCommandExecution";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { useScopeGeneration } from "@/lib/sessionScope";
 import type { AnyCommandPath } from "@/utils/Command";
 
 type ResetOnCompleteMode = "always" | "non-error" | "never";
 
 type ConfirmCommandActionButtonProps<P extends AnyCommandPath> = Pick<
     CommandActionButtonProps<P>,
-    "command" | "args" | "showResultDialog" | "presentResult" | "onStart" | "onSuccess" | "onError" | "onComplete"
+    "command" | "args" | "showResultDialog" | "presentResult" | "onStart" | "onReadback" | "onError" | "onComplete"
 > & {
     label?: string;
     confirmLabel?: string;
@@ -26,9 +28,10 @@ type ConfirmCommandActionButtonProps<P extends AnyCommandPath> = Pick<
 };
 
 function shouldResetConfirmation(result: CommandActionResult | undefined, resetOnComplete: ResetOnCompleteMode): boolean {
+    if (result?.status === "unknown" || (result?.status === "error" && shouldReadback(result))) return true;
     if (resetOnComplete === "always") return true;
     if (resetOnComplete === "never") return false;
-    return result?.status !== "error";
+    return result?.status === "success" || result?.status === "output" || result?.status === "action";
 }
 
 export default function ConfirmCommandActionButton<P extends AnyCommandPath>({
@@ -51,36 +54,50 @@ export default function ConfirmCommandActionButton<P extends AnyCommandPath>({
     showResultDialog,
     presentResult,
     onStart,
-    onSuccess,
+    onReadback,
     onError,
     onComplete,
 }: ConfirmCommandActionButtonProps<P>) {
     const [internalConfirming, setInternalConfirming] = useState(false);
+    const [pending, setPending] = useState(false);
+    const pendingRef = useRef(false);
+    const reviewCancelled = useRef(false);
+    const updatePending = useCallback((next: boolean) => { pendingRef.current = next; setPending(next); }, []);
+    const generation = useScopeGeneration();
+    const [reviewedArgs, setReviewedArgs] = useState<string>();
+    const currentArgs = JSON.stringify([generation, command, Object.entries(args).sort(([a], [b]) => a.localeCompare(b))]);
 
     const isControlled = typeof isConfirming === "boolean";
     const confirming = isControlled ? isConfirming : internalConfirming;
 
     const setConfirming = useCallback((next: boolean) => {
+        reviewCancelled.current = !next;
         if (!isControlled) {
             setInternalConfirming(next);
         }
         onConfirmingChange?.(next);
     }, [isControlled, onConfirmingChange]);
 
+    useEffect(() => { if (confirming) reviewCancelled.current = false; }, [confirming]);
+
     useEffect(() => {
-        if (disabled && confirming) {
+        if (!pending && confirming && (disabled || (reviewedArgs !== undefined && reviewedArgs !== currentArgs))) {
             setConfirming(false);
         }
-    }, [confirming, disabled, setConfirming]);
+    }, [confirming, disabled, setConfirming, pending, reviewedArgs, currentArgs]);
 
     const startConfirm = useCallback(() => {
-        if (disabled) return;
+        if (disabled || pendingRef.current) return;
+        setReviewedArgs(currentArgs);
         setConfirming(true);
-    }, [disabled, setConfirming]);
+    }, [disabled, setConfirming, currentArgs]);
 
     const cancelConfirm = useCallback(() => {
-        setConfirming(false);
+        if (!pendingRef.current) setConfirming(false);
     }, [setConfirming]);
+
+    const canSubmit = useCallback(() => !reviewCancelled.current && !pendingRef.current &&
+        (reviewedArgs === undefined || reviewedArgs === currentArgs), [reviewedArgs, currentArgs]);
 
     const handleComplete = useCallback((result?: CommandActionResult) => {
         if (shouldResetConfirmation(result, resetOnComplete)) {
@@ -95,8 +112,9 @@ export default function ConfirmCommandActionButton<P extends AnyCommandPath>({
                 variant={buttonVariant}
                 size={buttonSize}
                 className={buttonClassName}
+                type="button"
                 onClick={startConfirm}
-                disabled={disabled}
+                disabled={disabled || pending}
             >
                 {label}
             </Button>
@@ -110,11 +128,13 @@ export default function ConfirmCommandActionButton<P extends AnyCommandPath>({
                 args={args}
                 label={confirmLabel}
                 classes={classes}
-                disabled={disabled}
+                disabled={disabled || (reviewedArgs !== undefined && reviewedArgs !== currentArgs)}
+                canSubmit={canSubmit}
+                onPendingChange={updatePending}
                 showResultDialog={showResultDialog}
                 presentResult={presentResult}
                 onStart={onStart}
-                onSuccess={onSuccess}
+                onReadback={onReadback}
                 onError={onError}
                 onComplete={handleComplete}
             />
@@ -122,6 +142,8 @@ export default function ConfirmCommandActionButton<P extends AnyCommandPath>({
                 variant={cancelVariant}
                 size={cancelSize}
                 className={cancelClassName}
+                disabled={pending}
+                type="button"
                 onClick={cancelConfirm}
             >
                 {cancelLabel}

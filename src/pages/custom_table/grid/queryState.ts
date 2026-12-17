@@ -1,4 +1,4 @@
-import type { TablePageSize, TableQueryState, TableSort } from "./types";
+import { getSortItems, toSortOrder, type TablePageSize, type TableQueryState, type TableSort, type TableSortOrder } from "./types";
 
 export type PersistedTableQueryState = Partial<
     Pick<
@@ -13,7 +13,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeSort(value: unknown): TableSort | undefined {
+function normalizeSortItem(value: unknown): TableSort | undefined {
     if (!isPlainObject(value)) return undefined;
 
     const key = typeof value.key === "string" ? value.key.trim() : "";
@@ -21,6 +21,18 @@ function normalizeSort(value: unknown): TableSort | undefined {
     if (!key || dir == null) return undefined;
 
     return { key, dir };
+}
+
+function normalizeSort(value: unknown): TableSortOrder | undefined {
+    if (value === null) return null;
+    const seen = new Set<string>();
+    const items = (Array.isArray(value) ? value : [value]).flatMap(item => {
+        const normalized = normalizeSortItem(item);
+        if (!normalized || seen.has(normalized.key)) return [];
+        seen.add(normalized.key);
+        return [normalized];
+    });
+    return items.length ? toSortOrder(items) : Array.isArray(value) && value.length === 0 ? null : undefined;
 }
 
 function normalizeFilters(value: unknown): Record<string, string> | undefined {
@@ -73,7 +85,7 @@ function normalizePersistedTableQueryState(
     const visibleColumnKeys = normalizeStringArray(value.visibleColumnKeys);
     const columnOrderKeys = normalizeStringArray(value.columnOrderKeys);
 
-    if (sort) {
+    if (sort !== undefined) {
         next.sort = sort;
     }
     if (filters) {
@@ -93,12 +105,13 @@ function normalizePersistedTableQueryState(
 }
 
 function sortsEqual(
-    left: TableSort | null | undefined,
-    right: TableSort | null | undefined,
+    left: TableSortOrder | undefined,
+    right: TableSortOrder | undefined,
 ): boolean {
-    if (!left && !right) return true;
-    if (!left || !right) return false;
-    return left.key === right.key && left.dir === right.dir;
+    if (left === undefined || right === undefined) return left === right;
+    const a = getSortItems(left);
+    const b = getSortItems(right);
+    return a.length === b.length && a.every((item, i) => item.key === b[i].key && item.dir === b[i].dir);
 }
 
 function stringArraysEqual(left?: string[], right?: string[]): boolean {
@@ -133,7 +146,7 @@ export function createTableQueryStateOverride(
     const normalizedDefaults = normalizePersistedTableQueryState(defaults);
     const next: PersistedTableQueryState = {};
 
-    if (!sortsEqual(normalizedState.sort, normalizedDefaults.sort) && normalizedState.sort) {
+    if (!sortsEqual(normalizedState.sort, normalizedDefaults.sort) && normalizedState.sort !== undefined) {
         next.sort = normalizedState.sort;
     }
     if (
@@ -179,8 +192,9 @@ export function serializeTableDataQueryState(
     if (!state) return null;
 
     return JSON.stringify({
-        sort: state.sort ?? null,
+        sort: normalizeSort(state.sort) ?? null,
         filters: normalizeFilters(state.filters) ?? {},
+        matchingRowIds: state.matchingRowIds ?? null,
         pageIndex: Math.max(0, Math.floor(state.pageIndex ?? 0)),
         pageSize: normalizePageSize(state.pageSize) ?? 10,
         visibleColumnKeys: normalizeStringArray(state.visibleColumnKeys) ?? [],

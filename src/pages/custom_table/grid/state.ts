@@ -1,3 +1,4 @@
+import { getSortItems, toSortOrder } from "./types";
 import type {
     TableBootstrapResult,
     TableColumnDefinition,
@@ -5,11 +6,12 @@ import type {
     TablePageSize,
     TableQueryState,
     TableRowId,
-    TableSort,
+    TableSortOrder,
     TableViewport,
 } from "./types";
 
 export const TABLE_PAGE_SIZE_OPTIONS: TablePageSize[] = [10, 25, 50, 100, "all"];
+export const TABLE_SEARCH_FILTER = "$search";
 export const TABLE_DEFAULT_PAGE_SIZE: TablePageSize = 10;
 
 function uniqueKeys(values: string[]): string[] {
@@ -90,7 +92,7 @@ export function normalizeFilters(
 
     for (const [key, value] of Object.entries(filters)) {
         const column = getColumnByKey(bootstrap, key);
-        if (!column?.filterable) continue;
+        if (key !== TABLE_SEARCH_FILTER && !column?.filterable) continue;
         const normalized = value.trim();
         if (!normalized) continue;
         next[key] = normalized;
@@ -107,17 +109,15 @@ export function normalizePageSize(value: TablePageSize | null | undefined): Tabl
 
 export function normalizeSort(
     bootstrap: TableBootstrapResult,
-    sort: TableSort | null | undefined,
-): TableSort | null {
-    if (!sort) return bootstrap.defaultSort ?? null;
-    const column = getColumnByKey(bootstrap, sort.key);
-    if (!column || column.sortable === false) {
-        return bootstrap.defaultSort ?? null;
-    }
-    return {
-        key: column.key,
-        dir: sort.dir === "asc" ? "asc" : "desc",
-    };
+    sort: TableSortOrder | undefined,
+): TableSortOrder {
+    const seen = new Set<string>();
+    return toSortOrder(getSortItems(sort === undefined ? bootstrap.defaultSort : sort).flatMap(item => {
+        const column = getColumnByKey(bootstrap, item.key);
+        if (!column || column.sortable === false || seen.has(item.key) || (item.dir !== "asc" && item.dir !== "desc")) return [];
+        seen.add(item.key);
+        return [{ key: column.key, dir: item.dir }];
+    }));
 }
 
 export function normalizeViewport(
@@ -146,6 +146,7 @@ export function normalizeTableControllerState(
     return {
         sort: normalizeSort(bootstrap, state?.sort),
         filters: normalizeFilters(bootstrap, state?.filters),
+        matchingRowIds: state?.matchingRowIds,
         pageIndex: Math.max(0, Math.floor(state?.pageIndex ?? 0)),
         pageSize,
         visibleColumnKeys,
@@ -169,6 +170,7 @@ export function toTableQueryState(state: TableControllerState): TableQueryState 
     return {
         sort: state.sort,
         filters: { ...state.filters },
+        matchingRowIds: state.matchingRowIds,
         pageIndex: state.pageIndex,
         pageSize: state.pageSize,
         visibleColumnKeys: [...state.visibleColumnKeys],

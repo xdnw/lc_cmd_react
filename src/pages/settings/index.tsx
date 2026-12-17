@@ -1,21 +1,22 @@
 import { useMemo, useState, useCallback, useEffect, useRef, type ChangeEvent, type ComponentProps, type Dispatch, type KeyboardEventHandler, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { SquarePen } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import SearchBar from "@/components/cmd/SearchBar";
 import LocalSidebarModeTabs, { type LocalSidebarMode } from "@/components/layout/LocalSidebarModeTabs";
 import ContextPreservingLink from "@/components/layout/ContextPreservingLink";
 import { usePageHeader, type PageHeaderConfig } from "@/components/layout/PageHeaderContext";
 import { useDefaultPageSidebar, usePageSidebar } from "@/components/layout/PageSidebarContext";
-import usePageSearchListKeyboard, { getPageSearchShortcutLabel } from "@/components/layout/usePageSearchListKeyboard";
+import usePageSearchListKeyboard from "@/components/layout/usePageSearchListKeyboard";
 import {
     type SidebarNavConfig,
     type SidebarNavItem,
-    type SidebarNavStatus,
 } from "@/components/layout/SidebarNav";
 import Loading from "@/components/ui/loading";
 import MarkupRenderer from "@/components/ui/MarkupRenderer";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { ClipboardCheck, Ellipsis, RefreshCw, Table2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
     WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN,
     WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT,
@@ -26,13 +27,12 @@ import {
     deriveSettingsBrowserRows,
     type FlattenedSettingsItem,
     getSettingsVisibleContext,
-    hasVisibleSettingsSubgroup,
+    getSettingCategoryTitle,
     parseSettingsPageSearchParams,
     type SettingsBrowserCounts,
     type SettingsBrowserState,
-    type SettingRow,
-    type UnsupportedInputIssue,
 } from "./settingsDomain";
+import { useDefenseChannelChoices } from "./defenseChannelChoices";
 import { useGuildSettingsData } from "./useGuildSettingsData";
 import { useGuildSettingDialogs } from "./useGuildSettingDialogs";
 import SettingsValidationDialog from "./components/SettingsValidationDialog";
@@ -43,9 +43,6 @@ type SearchBarInputProps = NonNullable<ComponentProps<typeof SearchBar>["inputPr
 function SettingsHeaderControls({
     browserState,
     counts,
-    rowParseErrorCount,
-    schemaErrorCount,
-    unsupportedIssues,
     viewTableTo,
     searchRef,
     searchInputProps,
@@ -53,12 +50,11 @@ function SettingsHeaderControls({
     searchHint,
     onBrowserStateChange,
     onOpenValidationDialog,
+    onRefresh,
+    isRefreshing,
 }: {
     browserState: SettingsBrowserState;
     counts: SettingsBrowserCounts;
-    rowParseErrorCount: number;
-    schemaErrorCount: number;
-    unsupportedIssues: UnsupportedInputIssue[];
     viewTableTo: string;
     searchRef: RefObject<HTMLInputElement | null>;
     searchInputProps: SearchBarInputProps;
@@ -66,18 +62,12 @@ function SettingsHeaderControls({
     searchHint: ReactNode;
     onBrowserStateChange: Dispatch<SetStateAction<SettingsBrowserState>>;
     onOpenValidationDialog: () => void;
+    onRefresh: () => void;
+    isRefreshing: boolean;
 }) {
     const updateState = useCallback((updater: (currentState: SettingsBrowserState) => SettingsBrowserState) => {
         onBrowserStateChange((currentState) => updater(currentState));
     }, [onBrowserStateChange]);
-
-    const showAllAvailability = browserState.availability === "all";
-    const onlySet = browserState.hasValue === "only";
-    const showInvalid = browserState.invalid === "only";
-    const showChannels = browserState.channelType === "only";
-    const showUnsupported = browserState.unsupported === "only";
-    const unsupportedIssueCount = unsupportedIssues.length;
-    const hasWarnings = schemaErrorCount > 0 || rowParseErrorCount > 0 || unsupportedIssueCount > 0;
 
     const handleSearchChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
         const nextQuery = event.target.value;
@@ -96,259 +86,91 @@ function SettingsHeaderControls({
         }));
     }, [updateState]);
 
-    const toggleAvailability = useCallback(() => {
-        updateState((currentState) => ({
-            ...currentState,
-            availability: currentState.availability === "all" ? "available" : "all",
+    const view = browserState.invalid === "only" ? "invalid" : browserState.unsupported === "only" ? "raw"
+        : browserState.channelType === "only" ? "channels" : browserState.hasValue === "only" ? "configured"
+        : browserState.hasValue === "exclude" ? "unset" : "all";
+    const changeAvailability = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+        const availability = event.target.value as SettingsBrowserState["availability"];
+        updateState(current => ({ ...current, availability }));
+    }, [updateState]);
+    const changeView = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+        const value = event.target.value;
+        updateState(current => ({
+            ...current,
+            invalid: value === "invalid" ? "only" : "all",
+            unsupported: value === "raw" ? "only" : "all",
+            channelType: value === "channels" ? "only" : "all",
+            hasValue: value === "configured" ? "only" : value === "unset" ? "exclude" : "all",
         }));
     }, [updateState]);
-
-    const toggleHasValue = useCallback(() => {
-        updateState((currentState) => ({
-            ...currentState,
-            hasValue: currentState.hasValue === "only" ? "all" : "only",
-        }));
-    }, [updateState]);
-
-    const toggleInvalid = useCallback(() => {
-        updateState((currentState) => ({
-            ...currentState,
-            invalid: currentState.invalid === "only" ? "all" : "only",
-        }));
-    }, [updateState]);
-
-    const toggleUnsupported = useCallback(() => {
-        updateState((currentState) => ({
-            ...currentState,
-            unsupported: currentState.unsupported === "only" ? "all" : "only",
-        }));
-    }, [updateState]);
-
-    const toggleChannelType = useCallback(() => {
-        updateState((currentState) => ({
-            ...currentState,
-            channelType: currentState.channelType === "only" ? "all" : "only",
-        }));
-    }, [updateState]);
-
     return (
-        <div className="space-y-3">
-            <div className="grid gap-2 lg:grid-cols-[minmax(18rem,32rem)_minmax(0,1fr)] lg:items-center">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <h1 className="sr-only">Server Settings</h1>
+            <div className="order-1 min-w-0 flex-1 basis-28">
                 <SearchBar
                     ref={searchRef}
                     value={browserState.query}
                     onChange={handleSearchChange}
                     onClear={handleSearchClear}
                     onKeyDown={onSearchKeyDown}
-                    placeholder={`Press ${getPageSearchShortcutLabel()} to search settings`}
-                    className="h-7 border-border/70 bg-background px-2 pr-8 text-sm"
+                    placeholder="Search settings"
+                    className="border-border/70 bg-background px-2 pr-8 text-sm"
                     hint={searchHint}
                     inputProps={searchInputProps}
                 />
-
-                <div className="flex flex-wrap items-center gap-2 lg:justify-between">
-                    <div className="overflow-x-auto pb-0.5">
-                        <div className="flex w-max min-w-full flex-nowrap items-center gap-1 lg:justify-start">
-                            <Button
-                                type="button"
-                                variant={showAllAvailability ? "default" : "outline"}
-                                size="sm"
-                                onClick={toggleAvailability}
-                            >
-                                {showAllAvailability
-                                    ? "Show available"
-                                    : counts.unavailableRows > 0
-                                        ? `Show all (${counts.unavailableRows})`
-                                        : "Show all"}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={onlySet ? "default" : "outline"}
-                                size="sm"
-                                onClick={toggleHasValue}
-                            >
-                                {onlySet ? "Showing set" : `Show set (${counts.hasValueRows})`}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={showInvalid ? "default" : "outline"}
-                                size="sm"
-                                onClick={toggleInvalid}
-                                disabled={counts.invalidRows === 0 && !showInvalid}
-                            >
-                                {showInvalid ? `Showing invalid (${counts.invalidRows})` : `Invalid (${counts.invalidRows})`}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={showUnsupported ? "default" : "outline"}
-                                size="sm"
-                                onClick={toggleUnsupported}
-                                disabled={counts.unsupportedRows === 0 && !showUnsupported}
-                            >
-                                {showUnsupported ? `Showing unsupported (${counts.unsupportedRows})` : `Unsupported (${counts.unsupportedRows})`}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant={showChannels ? "default" : "outline"}
-                                size="sm"
-                                onClick={toggleChannelType}
-                                disabled={counts.channelTypeRows === 0 && !showChannels}
-                            >
-                                {showChannels ? `Showing channels (${counts.channelTypeRows})` : `Channels (${counts.channelTypeRows})`}
-                            </Button>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0"
-                            onClick={onOpenValidationDialog}
-                            disabled={counts.hasValueRows === 0}
-                        >
-                            Validate set settings
-                        </Button>
-                        <Button variant="outline" size="sm" className="shrink-0" asChild>
-                            <ContextPreservingLink to={viewTableTo}>View table</ContextPreservingLink>
-                        </Button>
-                    </div>
-                </div>
             </div>
-
-            {hasWarnings ? (
-                <div className="border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-                    {unsupportedIssueCount > 0 && <span>{unsupportedIssueCount} unsupported</span>}
-                    {(schemaErrorCount > 0 || rowParseErrorCount > 0) && (
-                        <span>{unsupportedIssueCount > 0 ? " | " : ""}{schemaErrorCount + rowParseErrorCount} data warnings</span>
-                    )}
-                    {unsupportedIssues.length > 0 ? (
-                        <div className="mt-1 truncate">
-                            {unsupportedIssues.slice(0, 4).map((issue) => issue.settingKey).join(", ")}
-                            {unsupportedIssues.length > 4 && `, +${unsupportedIssues.length - 4} more`}
-                        </div>
-                    ) : null}
-                </div>
-            ) : null}
+            <div className="order-3 flex w-full min-w-0 items-center gap-1.5 sm:order-2 sm:w-auto sm:gap-2">
+                <Select className="flex-1 sm:flex-none" aria-label="Filter settings" value={view} onChange={changeView}>
+                    <option value="all">All settings</option>
+                    <option value="configured">Set here</option>
+                    <option value="unset">Not set here</option>
+                    <option value="invalid">Needs repair</option>
+                    <option value="channels">Channel settings</option>
+                    <option value="raw">Text input settings</option>
+                </Select>
+                <Select className="flex-1 sm:flex-none" aria-label="Filter by edit status" value={browserState.availability} onChange={changeAvailability}>
+                    <option value="all">Any edit status</option>
+                    <option value="available">Can edit</option>
+                    <option value="unavailable">Cannot edit</option>
+                </Select>
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                    {counts.visibleRows === counts.totalRows ? `${counts.totalRows} settings` : `${counts.visibleRows} of ${counts.totalRows}`}
+                </span>
+            </div>
+            <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">
+                <Button variant="outline" size="sm" className="max-sm:min-h-9 pointer-coarse:min-h-9" onClick={onOpenValidationDialog} disabled={counts.hasValueRows === 0} aria-label="Check settings" title="Check settings">
+                    <ClipboardCheck size={14} aria-hidden="true" />
+                    <span>Check<span className="hidden sm:inline"> settings</span></span>
+                </Button>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm" className="max-sm:min-h-9 max-sm:min-w-9 pointer-coarse:min-h-9 pointer-coarse:min-w-9" aria-label="More settings actions" title="More settings actions">
+                            <Ellipsis size={16} aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={onRefresh} disabled={isRefreshing}>
+                            <RefreshCw size={14} className="mr-2" aria-hidden="true" /> Refresh settings
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <ContextPreservingLink to={viewTableTo}>
+                                <Table2 size={14} className="mr-2" aria-hidden="true" /> Open settings table
+                            </ContextPreservingLink>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
         </div>
     );
 }
 
-function getSettingsSidebarStatus(item: FlattenedSettingsItem): SidebarNavStatus {
-    if (item.kind !== "setting") {
-        return "default";
-    }
-
-    if (!item.row.flags.isAllowed) {
-        return "disabled";
-    }
-
-    if (item.row.flags.invalid) {
-        return "error";
-    }
-
-    if (!item.row.editor.inputSupport.supported) {
-        return "warning";
-    }
-
-    return item.row.value.hasValue ? "set" : "unset";
-}
-
-function buildSettingsSidebarItems({
-    items,
-    activeKey,
-    activeCategory,
-    activeSubgroup,
-    activeSettingKey,
-    onSelect,
-    onEdit,
-}: {
-    items: FlattenedSettingsItem[];
-    activeKey: string | null;
-    activeCategory: string | null;
-    activeSubgroup: string | null;
-    activeSettingKey: string | null;
-    onSelect: (index: number) => void;
-    onEdit: (row: SettingRow) => void;
-}): SidebarNavItem[] {
-    return items.map((item, index) => {
-        if (item.kind === "category") {
-            return {
-                id: item.key,
-                label: item.category,
-                level: 0,
-                tone: "section",
-                status: "default",
-                meta: item.settingCount,
-                active: activeKey === item.key,
-                inActivePath: activeCategory === item.category,
-                onSelect: () => onSelect(index),
-            } satisfies SidebarNavItem;
-        }
-
-        if (item.kind === "subgroup") {
-            return {
-                id: item.key,
-                label: item.subgroup,
-                level: 1,
-                tone: "subsection",
-                status: "default",
-                meta: item.settingCount,
-                active: activeKey === item.key,
-                inActivePath: activeCategory === item.category && activeSubgroup === item.subgroup,
-                onSelect: () => onSelect(index),
-            } satisfies SidebarNavItem;
-        }
-
-        const canEdit = item.row.flags.isAllowed;
-
-        return {
-            id: item.key,
-            label: item.row.settingKey,
-            level: hasVisibleSettingsSubgroup(item.row.metadata.subgroup) ? 2 : 1,
-            tone: "item",
-            title: `${item.row.settingKey} - ${item.row.metadata.helpShort}`,
-            status: getSettingsSidebarStatus(item),
-            active: activeKey === item.key,
-            inActivePath: activeSettingKey === item.row.settingKey,
-            onSelect: () => onSelect(index),
-            quickAction: canEdit
-                ? {
-                    label: `${item.row.value.hasValue ? "Edit" : "Set"} ${item.row.settingKey}`,
-                    icon: <SquarePen className="h-3.5 w-3.5" />,
-                    onClick: () => onEdit(item.row),
-                }
-                : undefined,
-        } satisfies SidebarNavItem;
-    });
-}
-
-function getSettingsSidebarTriggerValue(activeItem: FlattenedSettingsItem | null): string {
-    if (!activeItem) {
-        return "Browse settings";
-    }
-
-    if (activeItem.kind === "setting") {
-        return activeItem.row.settingKey;
-    }
-
-    if (activeItem.kind === "category") {
-        return activeItem.category;
-    }
-
-    return activeItem.subgroup;
-}
-
 function buildSettingsSidebarConfig({
-    activeItem,
     hasGuild,
     isLoading,
     hasError,
     headerContent,
     items,
 }: {
-    activeItem: FlattenedSettingsItem | null;
     hasGuild: boolean;
     isLoading: boolean;
     hasError: boolean;
@@ -356,22 +178,21 @@ function buildSettingsSidebarConfig({
     items: SidebarNavItem[];
 }): SidebarNavConfig {
     return {
-        ariaLabel: "Settings navigation",
+        ariaLabel: "Setting categories",
         layout: "tree",
         headerContent,
         items,
         emptyMessage: !hasGuild
-            ? "Select a guild to browse settings."
+            ? "Select a server to browse settings."
             : isLoading
                 ? "Loading settings navigation..."
                 : hasError
                     ? "Failed to load settings navigation."
                     : "No settings available.",
-        mobileTriggerLabel: "Settings",
-        mobileTriggerValue: getSettingsSidebarTriggerValue(activeItem),
-        mobileButtonLabel: "Settings",
-        mobileSheetTitle: "Settings",
-        mobileSheetSubtitle: "Server configuration",
+        mobileTriggerValue: "Categories",
+        mobileButtonLabel: "Categories",
+        mobileSheetTitle: "Categories",
+        mobileSheetSubtitle: "Server Settings",
     };
 }
 
@@ -398,13 +219,19 @@ export default function SettingsPage() {
         refreshSingleSetting,
         viewTableTo,
     } = useGuildSettingsData();
-    const { openEditDialog, openHelpDialog, openClearDialog } = useGuildSettingDialogs(refreshSingleSetting);
+    const { channels: channelDirectory } = useDefenseChannelChoices(hasGuild && normalized.rows.some(row => row.flags.isChannelType && !row.value.unreadable && (row.value.hasValue || row.value.inherited)));
+    const { openEditDialog, openHelpDialog, openClearDialog } = useGuildSettingDialogs(refreshSingleSetting, normalized.rows);
     const validationRows = useMemo(
         () => normalized.rows.filter((row) => row.value.hasValue),
         [normalized.rows],
     );
     const openValidationDialog = useCallback(() => {
         setValidationDialogOpen(true);
+    }, []);
+    const inspectCheckedSetting = useCallback((settingKey: string) => {
+        setValidationDialogOpen(false);
+        setBrowserState(parseSettingsPageSearchParams(new URLSearchParams({ focus: settingKey })).browserState);
+        setPendingFocusSettingKey(settingKey);
     }, []);
 
     const browserResult = useMemo(
@@ -452,14 +279,6 @@ export default function SettingsPage() {
         return Math.min(visibleIndex, browserResult.flattenedItems.length - 1);
     }, [browserResult.flattenedItems.length, visibleIndex]);
 
-    const activeItem = useMemo(() => {
-        if (browserResult.flattenedItems.length === 0) {
-            return null;
-        }
-
-        return browserResult.flattenedItems[activeIndex] ?? null;
-    }, [activeIndex, browserResult.flattenedItems]);
-
     const visibleContext = useMemo(
         () => getSettingsVisibleContext(browserResult.flattenedItems, activeIndex),
         [activeIndex, browserResult.flattenedItems],
@@ -494,7 +313,7 @@ export default function SettingsPage() {
         },
         {
             trigger: "delete-empty-search" as const,
-            isEnabled: (item: FlattenedSettingsItem) => item.kind === "setting" && item.row.flags.isAllowed && item.row.value.hasValue,
+            isEnabled: (item: FlattenedSettingsItem) => item.kind === "setting" && item.row.flags.isAllowed && item.row.value.hasValue && item.row.settingKey !== "MAIL_NEW_APPLICANTS",
             run: (item: FlattenedSettingsItem) => {
                 if (item.kind === "setting") {
                     openClearDialog(item.row);
@@ -514,7 +333,7 @@ export default function SettingsPage() {
         activeIndex,
         onActiveIndexChange: setVisibleIndex,
         getItemId: getSettingsKeyboardItemId,
-        listboxLabel: "Guild settings results",
+        listboxLabel: "Server settings results",
         scrollToIndex: setPendingScrollIndex,
         resetActiveIndexKey: settingsKeyboardResetKey,
         actions: settingsKeyboardActions,
@@ -582,7 +401,7 @@ export default function SettingsPage() {
         }
 
         setPendingFocusSettingKey(null);
-        setPerSettingWarning(`Could not focus setting "${pendingFocusSettingKey}" because it was not found in this guild.`);
+        setPerSettingWarning(`Could not focus setting "${pendingFocusSettingKey}" because it was not found in this server.`);
     }, [browserResult.flattenedItems, browserState.availability, browserState.query, browserState.sort, listQuery.isFetching, listQuery.isLoading, pendingFocusSettingKey]);
 
     const handleVisibleRangeChanged = useCallback(({ startIndex }: { startIndex: number; endIndex: number }) => {
@@ -610,19 +429,30 @@ export default function SettingsPage() {
         });
     }, [refreshSingleSetting]);
 
-    const sidebarItems = useMemo(() => buildSettingsSidebarItems({
-        items: browserResult.flattenedItems,
-        activeKey: activeItem?.key ?? null,
-        activeCategory: visibleContext.category,
-        activeSubgroup: visibleContext.subgroup,
-        activeSettingKey: activeItem?.kind === "setting" ? activeItem.row.settingKey : null,
-        onSelect: handleSelectSidebarItem,
-        onEdit: openEditDialog,
-    }), [activeItem, browserResult.flattenedItems, handleSelectSidebarItem, openEditDialog, visibleContext.category, visibleContext.subgroup]);
+    // The rail remains a category navigator while an intent search is open.
+    // Picking a category returns to the grouped view without dropping value/access filters.
+    const groupedItems = useMemo(() => browserState.query.trim()
+        ? deriveSettingsBrowserRows(normalized.rows, { ...browserState, query: "", sort: "category" }).flattenedItems
+        : browserResult.flattenedItems, [browserResult.flattenedItems, browserState, normalized.rows]);
+    const jumpToCategory = useCallback((index: number) => {
+        if (browserState.query.trim()) {
+            setBrowserState(current => ({ ...current, query: "", sort: "category" }));
+            setVisibleIndex(index);
+            setPendingScrollIndex(index);
+        } else handleSelectSidebarItem(index);
+    }, [browserState.query, handleSelectSidebarItem]);
+    const sidebarItems = useMemo<SidebarNavItem[]>(() => groupedItems.flatMap((item, index): SidebarNavItem[] => item.kind === "category" ? [{
+        id: item.key,
+        label: getSettingCategoryTitle(item.category),
+        level: 0,
+        meta: item.settingCount,
+        active: visibleContext.category === item.category,
+        onSelect: () => jumpToCategory(index),
+    }] : []), [groupedItems, jumpToCategory, visibleContext.category]);
 
     const sidebarHeaderContent = useMemo(() => (
         <LocalSidebarModeTabs
-            localLabel="Settings"
+            localLabel="Categories"
             mode={sidebarMode}
             isRefreshing={listQuery.isFetching}
             onModeChange={handleSidebarModeChange}
@@ -630,13 +460,12 @@ export default function SettingsPage() {
     ), [handleSidebarModeChange, listQuery.isFetching, sidebarMode]);
 
     const settingsSidebarConfig = useMemo<SidebarNavConfig>(() => buildSettingsSidebarConfig({
-        activeItem,
         hasGuild,
         isLoading: listQuery.isLoading,
         hasError: Boolean(listQuery.error),
         headerContent: sidebarHeaderContent,
         items: sidebarItems,
-    }), [activeItem, hasGuild, listQuery.error, listQuery.isLoading, sidebarHeaderContent, sidebarItems]);
+    }), [hasGuild, listQuery.error, listQuery.isLoading, sidebarHeaderContent, sidebarItems]);
 
     const mainSidebarConfig = useMemo<SidebarNavConfig | null>(() => {
         if (!defaultSidebar) {
@@ -651,34 +480,30 @@ export default function SettingsPage() {
 
     const activeSidebarConfig = sidebarMode === "local" ? settingsSidebarConfig : mainSidebarConfig;
 
+    const onRefreshAll = useCallback(() => {
+        setPerSettingWarning(null);
+        refetchAll();
+    }, [refetchAll]);
+
     const pageHeaderConfig = useMemo<PageHeaderConfig | null>(() => {
         if (!hasGuild || listQuery.isLoading || listQuery.error) {
             return null;
         }
 
         return {
-            title: (
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">Guild settings</h1>
-                    <span className="text-xs text-muted-foreground">
-                        {browserResult.counts.visibleRows} shown of {browserResult.counts.totalRows}
-                    </span>
-                </div>
-            ),
             content: (
                 <SettingsHeaderControls
                     browserState={browserState}
                     counts={browserResult.counts}
-                    rowParseErrorCount={normalized.rowParseErrors.length}
-                    schemaErrorCount={normalized.schemaErrors.length}
-                    unsupportedIssues={normalized.unsupportedInputRows}
                     viewTableTo={viewTableTo}
                     searchRef={searchInputRef}
                     searchInputProps={settingsKeyboard.searchInputProps}
                     onSearchKeyDown={settingsKeyboard.onSearchKeyDown}
-                    searchHint="Arrow keys navigate, Enter edits, Delete clears the active setting."
+                    searchHint={null}
                     onBrowserStateChange={setBrowserState}
                     onOpenValidationDialog={openValidationDialog}
+                    onRefresh={onRefreshAll}
+                    isRefreshing={listQuery.isFetching}
                 />
             ),
         } satisfies PageHeaderConfig;
@@ -687,10 +512,9 @@ export default function SettingsPage() {
         browserState,
         listQuery.error,
         listQuery.isLoading,
-        normalized.rowParseErrors.length,
-        normalized.schemaErrors.length,
-        normalized.unsupportedInputRows,
+        listQuery.isFetching,
         hasGuild,
+        onRefreshAll,
         openValidationDialog,
         settingsKeyboard.onSearchKeyDown,
         settingsKeyboard.searchInputProps,
@@ -702,16 +526,21 @@ export default function SettingsPage() {
 
     const getFlattenedItemKey = useCallback((_: number, item: FlattenedSettingsItem) => item.key, []);
 
-    const renderFlattenedItem = useCallback((index: number, item: FlattenedSettingsItem) => (
-        <SettingsFlattenedItem
+    const renderFlattenedItem = useCallback((index: number, item: FlattenedSettingsItem) => {
+        const previous = browserResult.flattenedItems[index - 1];
+        const showGroupContext = Boolean(browserState.query.trim()) && item.kind === "setting"
+            && (previous?.kind !== "setting" || previous.category !== item.category || previous.subgroup !== item.subgroup);
+        return <SettingsFlattenedItem
             item={item}
             showCategorySeparator={index > 0}
+            showGroupContext={showGroupContext}
+            channelDirectory={channelDirectory}
             isHighlighted={item.kind === "setting" && highlightedSettingKey === item.row.settingKey}
             onEdit={openEditDialog}
             onShowHelp={openHelpDialog}
             onRefreshSetting={handleRefreshSetting}
-        />
-    ), [handleRefreshSetting, highlightedSettingKey, openEditDialog, openHelpDialog]);
+        />;
+    }, [browserResult.flattenedItems, browserState.query, channelDirectory, handleRefreshSetting, highlightedSettingKey, openEditDialog, openHelpDialog]);
 
     const renderKeyboardFlattenedItem = useCallback((index: number, item: FlattenedSettingsItem) => (
         <div
@@ -721,11 +550,6 @@ export default function SettingsPage() {
             {renderFlattenedItem(index, item)}
         </div>
     ), [renderFlattenedItem, settingsKeyboard]);
-
-    const onRefreshAll = useCallback(() => {
-        setPerSettingWarning(null);
-        refetchAll();
-    }, [refetchAll]);
 
     if (!hasGuild) {
         return <LoginPickerPage />;
@@ -797,7 +621,7 @@ export default function SettingsPage() {
                     ) : (
                         <div className="text-sm text-muted-foreground">
                             {browserResult.counts.totalRows === 0
-                                ? "No settings available for this guild selection."
+                                ? "No settings available for this server."
                                 : "No settings match the current search and filters."}
                         </div>
                     )}
@@ -808,6 +632,7 @@ export default function SettingsPage() {
                 open={validationDialogOpen}
                 onOpenChange={setValidationDialogOpen}
                 rows={validationRows}
+                onInspectSetting={inspectCheckedSetting}
             />
         </div>
     );

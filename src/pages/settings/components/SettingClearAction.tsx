@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import ConfirmCommandActionButton from "@/components/cmd/ConfirmCommandActionButton";
-import type { CommandActionResult } from "@/components/cmd/CommandActionButton";
 import { COMMANDS } from "@/lib/commands";
 import type { CommandArguments } from "@/utils/Command";
 
@@ -24,8 +23,7 @@ export default function SettingClearAction({
 
     const deleteArgs: SettingsDeleteArgs = { key: settingKey };
 
-    const handleComplete = useCallback((result?: CommandActionResult) => {
-        if (result?.status === "error") return;
+    const handleComplete = useCallback(() => {
         onSuccess?.();
     }, [onSuccess]);
 
@@ -33,10 +31,11 @@ export default function SettingClearAction({
         <ConfirmCommandActionButton
             command={SETTINGS_DELETE_COMMAND}
             args={deleteArgs}
-            label="Clear"
+            label={settingKey === "RECRUIT_MESSAGE_OUTPUT" ? "Disable" : "Clear"}
+            confirmLabel={settingKey === "RECRUIT_MESSAGE_OUTPUT" ? "Disable automatic recruitment?" : undefined}
             disabled={!hasValue}
             showResultDialog={showResultDialog}
-            onComplete={handleComplete}
+            onReadback={handleComplete}
             resetOnComplete="always"
         />
     );

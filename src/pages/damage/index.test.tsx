@@ -115,6 +115,7 @@ describe("DamageSection settings button", () => {
 
   it("opens the damage command for the default active tab", () => {
     renderDamagePage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
     const button = screen.getByRole("button", { name: /open active settings/i });
     const initialValues = readButtonInitialValues(button);
@@ -129,8 +130,9 @@ describe("DamageSection settings button", () => {
 
   it("keeps shared damage command args when switching presets", async () => {
     renderDamagePage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    fireEvent.click(screen.getByRole("tab", { name: /weak/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /weak/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open weak settings/i })).toBeTruthy();
@@ -144,7 +146,7 @@ describe("DamageSection settings button", () => {
       filterWeak: "True",
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: /no vds \+ id/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /no vds \+ id/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open no vds \+ id settings/i })).toBeTruthy();
@@ -159,6 +161,7 @@ describe("DamageSection settings button", () => {
 
   it("reads query-string nation state and writes selector overrides back to the URL", async () => {
     renderDamagePage("/damage?nation=query-nation&selector=*");
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
     expect(screen.getByText("query-nation", { selector: "span" })).toBeTruthy();
     expect(readLocationSearch().get("nation")).toBe("query-nation");
@@ -173,9 +176,12 @@ describe("DamageSection settings button", () => {
       target: { value: "#cities<10,#vm_turns=0" },
     });
 
+    expect(readLocationSearch().get("selector")).toBe("*");
+    fireEvent.click(screen.getByRole("button", { name: /apply filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
     expect(readLocationSearch().get("selector")).toBe("#cities<10,#vm_turns=0");
 
-    fireEvent.click(screen.getByRole("tab", { name: /no vds \+ id/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /no vds \+ id/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open no vds \+ id settings/i })).toBeTruthy();

@@ -16,12 +16,16 @@ import type { RankingHydrationLookup } from "./rankingHydration";
 export type RankingTableAdapterOptions = {
   endpointLabel?: string;
   primaryValueTitleOverride?: string;
+  identityRenderers?: ConfigColumns["customCellRenderers"];
+  historicalAffiliation?: boolean;
 };
 
 export type AdaptedRankingTable = {
   columnsInfo: ConfigColumns[];
   rows: JSONValue[][];
   rowIdIndex: number;
+  rowKeyIndex: number;
+  entityByRowKey: ReadonlyMap<number | string, number>;
   highlightedIds: ReadonlySet<number>;
   sourceSelection?: TableSourceSelectionCopy;
   sectionCount: number;
@@ -70,12 +74,12 @@ function getFallbackEntityLabel(keyType: RankingEntityType, id: number): string 
 }
 
 function parseStableEntityId(value: unknown): number | null {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const parsed = typeof value === "number" || typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     return null;
   }
 
-  return Math.trunc(parsed);
+  return parsed;
 }
 
 function dedupeIdsPreservingOrder(ids: readonly number[]): number[] {
@@ -117,7 +121,7 @@ function toRendererText(value: unknown): string {
 }
 
 function createRankingValueCell(format: RankingValueFormat, rawValue: JSONValue) {
-  const numericValue = typeof rawValue === "number" ? rawValue : Number(rawValue ?? Number.NaN);
+  const numericValue = typeof rawValue === "number" ? rawValue : typeof rawValue === "string" && rawValue.trim() ? Number(rawValue) : Number.NaN;
   if (!Number.isFinite(numericValue)) {
     return createTableCellModel({
       view: { kind: "empty" },
@@ -156,6 +160,16 @@ function createRankingValueCell(format: RankingValueFormat, rawValue: JSONValue)
     exportText: String(numericValue),
     inspectText: String(numericValue),
     copyText: String(numericValue),
+  });
+}
+
+function identityCell(value: JSONValue, rawId: JSONValue, kind: string) {
+  const id = parseStableEntityId(rawId);
+  const name = String(value ?? "—");
+  return createTableCellModel({
+    view: id == null ? { kind: "text", text: name } : { kind: "custom", rendererKey: "ranking-identity", props: { id, name, kind } },
+    sortValue: name, filterText: id == null ? name : `${name} ${id} ${kind}:${id}`,
+    exportText: name, inspectText: name, copyText: name,
   });
 }
 
@@ -316,7 +330,7 @@ export function adaptRankingToPreparedTable(
       .filter((id): id is number => id != null && knownIds.has(id)),
   );
 
-  const hasNationAllianceHydration = result.keyType === "NATION" && hydration.allianceNamesByNationId.size > 0;
+  const hasNationAllianceColumn = result.keyType === "NATION";
   const sectionLabelsByRow = buildSectionLabelsByRow(result.sectionRanges, rowCount);
   const hasSectionColumn = sectionLabelsByRow.some((label) => label != null);
 
@@ -329,17 +343,25 @@ export function adaptRankingToPreparedTable(
     index: nextColumnIndex,
     key: "ranking_key_label",
     editable: false,
+    type: "string",
+    pinIdentity: true,
+    width: 184,
+    cell: (value, {row}) => identityCell(value, row[rowIdIndex], result.keyType.toLowerCase()),
+    customCellRenderers: options?.identityRenderers,
   });
   nextColumnIndex += 1;
 
   let nationAllianceLabelIndex: number | null = null;
-  if (hasNationAllianceHydration) {
+  if (hasNationAllianceColumn) {
     nationAllianceLabelIndex = nextColumnIndex;
     columnsInfo.push({
-      title: "Alliance",
+      title: options?.historicalAffiliation ? "Current alliance" : "Alliance",
       index: nextColumnIndex,
       key: "ranking_alliance_label",
       editable: false,
+      type: "string",
+      cell: (value, {row}) => identityCell(value, row[affiliationIdIndex], "alliance"),
+      customCellRenderers: options?.identityRenderers,
     });
     nextColumnIndex += 1;
   }
@@ -365,24 +387,50 @@ export function adaptRankingToPreparedTable(
       index: nextColumnIndex,
       key: `ranking_value_${columnIndex}`,
       editable: false,
+      type: "number",
+      align: "end",
       cell: (value) => createRankingValueCell(column.format, value),
     });
     nextColumnIndex += 1;
   });
 
-  const rowIdIndex = nextColumnIndex;
+  const rankIndex = nextColumnIndex++;
+  columnsInfo.splice(1, 0, {
+    title: "Rank", headerTitle: "Position in the returned ranking (within section)",
+    index: rankIndex, key: "ranking_source_rank", editable: false, type: "number", width: 54, align: "end",
+  });
+  // Keep identity, source position and returned measures together on narrow grids.
+  if (nationAllianceLabelIndex != null) {
+    const index = columnsInfo.findIndex(column => column.index === nationAllianceLabelIndex);
+    columnsInfo.push(...columnsInfo.splice(index, 1));
+  }
+  const rowIdIndex = nextColumnIndex++;
+  const rowKeyIndex = nextColumnIndex++;
+  const affiliationIdIndex = nextColumnIndex++;
+  const entityByRowKey = new Map<number | string, number>();
+  const sections = result.sectionRanges;
+  let sectionIndex = 0;
   const rows: JSONValue[][] = [];
 
   for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
     const id = keyIds[rowIndex];
-    const row = Array.from({ length: rowIdIndex + 1 }, () => null as JSONValue);
+    const row = Array.from({ length: nextColumnIndex }, () => null as JSONValue);
 
+    while (sectionIndex + 1 < sections.length && rowIndex >= sections[sectionIndex + 1].rowOffset) sectionIndex++;
+    const section = sections[sectionIndex];
+    const key = sections.length > 1 ? `${section.kind}:${sectionIndex}:${id}` : id;
+    if (entityByRowKey.has(key)) return { ok: false, message: "Invalid ranking payload: duplicate entity within a section." };
+    entityByRowKey.set(key, id);
     row[rowIdIndex] = id;
+    row[rowKeyIndex] = key;
+    row[rankIndex] = rowIndex - (section?.rowOffset ?? 0) + 1;
 
     if (result.keyType === "NATION") {
       row[keyLabelIndex] = hydration.nationNamesById.get(id) ?? getFallbackEntityLabel(result.keyType, id);
       if (nationAllianceLabelIndex != null) {
-        row[nationAllianceLabelIndex] = hydration.allianceNamesByNationId.get(id) ?? "-";
+        const allianceId = hydration.allianceIdsByNationId.get(id);
+        row[affiliationIdIndex] = allianceId ?? null;
+        row[nationAllianceLabelIndex] = hydration.allianceNamesByNationId.get(id) ?? (allianceId ? `Alliance #${allianceId}` : "—");
       }
     } else {
       row[keyLabelIndex] = hydration.allianceNamesById.get(id) ?? getFallbackEntityLabel(result.keyType, id);
@@ -414,6 +462,8 @@ export function adaptRankingToPreparedTable(
       columnsInfo,
       rows,
       rowIdIndex,
+      rowKeyIndex,
+      entityByRowKey,
       highlightedIds,
       sourceSelection,
       sectionCount: Math.max(result.sectionRanges.length, rowCount > 0 ? 1 : 0),

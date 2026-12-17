@@ -1,42 +1,42 @@
-import { useCallback, useMemo } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 
 import CmdList from "@/components/cmd/CmdList";
-import {
-    parseCmdBrowserStateFromSearchParams,
-    type CmdBrowserState,
-} from "@/components/cmd/cmdBrowserState";
-import {
-    COMMAND_BROWSER_DISPLAY_PREFIX,
-    createCmdBrowserPageLocation,
-} from "@/components/cmd/commandBrowserNavigation";
+import type { CommandBrowseTopic } from "@/components/cmd/commandSearch";
+import { useCommandRouteDraft } from "@/components/cmd/CommandLauncherContext";
+import { parseCmdBrowserStateFromSearchParams } from "@/components/cmd/cmdBrowserState";
+import { COMMAND_BROWSER_DISPLAY_PREFIX } from "@/components/cmd/commandBrowserNavigation";
 import { CM } from "@/utils/Command";
 
 export default function CommandsPage() {
     const location = useLocation();
-    const navigate = useNavigate();
+    const routeDraft = useCommandRouteDraft(location.state);
     const commands = useMemo(() => CM.getCommands(), []);
-    // The URL is the source of truth for page state, but URL writes stay user-driven.
-    // Parsing location.search must not trigger a self-normalizing navigation loop.
-    const browserState = useMemo(() => {
-        return parseCmdBrowserStateFromSearchParams(new URLSearchParams(location.search));
-    }, [location.search]);
+    const initialState = useMemo(() => routeDraft?.kind === "browser"
+        ? routeDraft.state
+        : parseCmdBrowserStateFromSearchParams(new URLSearchParams(location.search)),
+    [location.search, routeDraft]);
+    const [browserState, setBrowserState] = useState(initialState);
+    const [browseTopic, setBrowseTopic] = useState<CommandBrowseTopic>();
 
-    const handleStateChange = useCallback((nextState: CmdBrowserState) => {
-        const nextLocation = createCmdBrowserPageLocation(nextState);
-        if (nextLocation.search === location.search) {
-            return;
-        }
-
-        navigate(nextLocation, { replace: true });
-    }, [location.search, navigate]);
+    // An explicit navigation into the page may provide a fresh search. Typing
+    // never writes query text to history/URL, so pasted literals stay local.
+    const source = useRef({ search: location.search, routeDraft });
+    useEffect(() => {
+        if (source.current.search === location.search && source.current.routeDraft === routeDraft) return;
+        source.current = { search: location.search, routeDraft };
+        setBrowserState(initialState);
+        setBrowseTopic(undefined);
+    }, [initialState, location.search, routeDraft]);
 
     return (
         <CmdList
             commands={commands}
             prefix={COMMAND_BROWSER_DISPLAY_PREFIX}
             state={browserState}
-            onStateChange={handleStateChange}
+            onStateChange={setBrowserState}
+            browseTopic={browseTopic}
+            onBrowseTopicChange={setBrowseTopic}
             autoFocusSearch={true}
         />
     );

@@ -47,6 +47,7 @@ export type RoleAliasEntry = {
   roleName: string;
   roleDescription: string;
   isKnownRole: boolean;
+  allowsAlliance: boolean;
   isInvalid: boolean;
   mappings: RoleAliasMapping[];
   mappingCount: number;
@@ -435,6 +436,7 @@ export function buildRoleAliasEntries(data?: WebRoleAliases | null): RoleAliasEn
         roleName: getLocutusRoleName(ordinal),
         roleDescription: getLocutusRoleDescription(ordinal),
         isKnownRole: ordinal >= 0 && ordinal < LOCUTUS_ROLE_OPTIONS.length,
+        allowsAlliance: data?.allows_alliance?.includes(ordinal) ?? false,
         isInvalid: invalidOrdinals.has(ordinal),
         mappings,
         mappingCount: mappings.length,
@@ -442,6 +444,46 @@ export function buildRoleAliasEntries(data?: WebRoleAliases | null): RoleAliasEn
       } satisfies RoleAliasEntry;
     });
 }
+
+/** Shared search fields for the list filter and the keyboard-selected mapping. */
+function aliasMappingSearchFields(mapping: RoleAliasMapping, allianceNames: Record<string, string>, roleNames: Record<string, string>): string[] {
+  return [
+    formatAliasScopeLabel(mapping, allianceNames), mapping.scopeLabel,
+    formatDiscordRoleName(mapping.roleId, roleNames), mapping.discordRoleName ?? "",
+    mapping.roleId,
+  ].map(value => value.toLowerCase());
+}
+
+export function matchesRoleAliasSearch(entry: RoleAliasEntry, search: string, allianceNames: Record<string, string>, roleNames: Record<string, string>): boolean {
+  return !search || entry.roleName.toLowerCase().includes(search) ||
+    entry.roleDescription.toLowerCase().includes(search) ||
+    entry.mappings.some(mapping => aliasMappingSearchFields(mapping, allianceNames, roleNames).some(value => value.includes(search)));
+}
+
+/** A unique matched mapping takes precedence over the alias's first (usually global) mapping. */
+export function getAliasKeyboardMapping(entry: RoleAliasEntry, search: string, allianceNames: Record<string, string>, roleNames: Record<string, string>, preferInvalid: boolean): RoleAliasMapping | undefined {
+  if (search) {
+    const exact = entry.mappings.filter(mapping => aliasMappingSearchFields(mapping, allianceNames, roleNames).includes(search));
+    if (exact.length === 1) return exact[0];
+    const partial = entry.mappings.filter(mapping => aliasMappingSearchFields(mapping, allianceNames, roleNames).some(value => value.includes(search)));
+    if (partial.length === 1) return partial[0];
+  }
+  return (preferInvalid ? entry.mappings.find(mapping => mapping.discordRoleName == null) : undefined) ?? entry.mappings[0];
+}
+
+/** The command allows alliance mappings only in a multi-alliance registered guild. */
+export function canReplaceAliasMapping(entry: RoleAliasEntry, scope: number | null, registered: readonly number[]): boolean {
+  return entry.isKnownRole && (scope === null || (entry.allowsAlliance && new Set(registered).size >= 2 && registered.includes(scope)));
+}
+
+export function getAvailableAliasScopes(entry: RoleAliasEntry, registered: readonly number[]): (number | null)[] {
+  if (!entry.isKnownRole) return [];
+  const occupied = new Set(entry.mappings.map(mapping => mapping.allianceId));
+  const alliances = [...new Set(registered)];
+  return [null, ...(entry.allowsAlliance && alliances.length >= 2 ? alliances : [])]
+    .filter(scope => !occupied.has(scope));
+}
+
 
 export function summarizeRoleAliases(entries: readonly RoleAliasEntry[]): RoleAliasSummary {
   const totalMappings = entries.reduce((sum, entry) => sum + entry.mappingCount, 0);

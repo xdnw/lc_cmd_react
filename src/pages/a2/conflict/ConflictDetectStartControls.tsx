@@ -7,6 +7,7 @@ import { useDialog } from "@/components/layout/DialogContext";
 import type { WebConflictStartDetection } from "@/lib/apitypes.d.ts";
 import { DETECTCONFLICTSTART } from "@/lib/endpoints";
 import { singleQueryOptions } from "@/lib/queries";
+import { assertScopeGeneration, getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
 import { cn } from "@/lib/utils";
 import type { ConflictRow } from "@/pages/a2/conflict/conflictTableSchema";
 import { formatTurnsToDate } from "@/utils/StringUtil";
@@ -29,41 +30,53 @@ function turnLabel(turn: number): string {
     return `${formatTurnsToDate(turn)} (T${turn})`;
 }
 
+type DetectStartSubject = Pick<ConflictRow, "name" | "start" | "c1Name" | "c2Name"> & { id: string | number };
+
 type ConflictDetectStartDialogProps = {
-    row: ConflictRow;
+    row: DetectStartSubject;
     initialTurnAllowance: number;
     onApplied: () => void;
+    onChooseCandidate?: (turn: number) => void;
 };
 
-function ConflictDetectStartDialog({
+export function ConflictDetectStartDialog({
     row,
     initialTurnAllowance,
     onApplied,
+    onChooseCandidate,
 }: ConflictDetectStartDialogProps) {
     const queryClient = useQueryClient();
+    const scope = useScopeGeneration();
     const [turnAllowance, setTurnAllowance] = useState(String(Math.max(0, initialTurnAllowance)));
     const [preview, setPreview] = useState<WebConflictStartDetection | null>(null);
     const [selectedTurn, setSelectedTurn] = useState<number | null>(null);
     const [appliedTurn, setAppliedTurn] = useState<number | null>(null);
 
     const detectMutation = useMutation({
-        mutationFn: (allowance: number) => {
-            return queryClient.fetchQuery(singleQueryOptions(DETECTCONFLICTSTART.endpoint, {
+        mutationFn: async ({ allowance, generation }: { allowance: number; generation: number }) => {
+            assertScopeGeneration(generation);
+            const result = await queryClient.fetchQuery(singleQueryOptions(DETECTCONFLICTSTART.endpoint, {
                 conflict: String(row.id),
                 turn_allowance: String(Math.max(0, allowance)),
-            }, undefined, 10));
+            }, 0, 10));
+            const data = result.data;
+            if (data?.conflictId !== String(row.id)) {
+                throw new Error("Start detection did not return a preview for this conflict.");
+            }
+            return data;
         },
-        onSuccess: (result) => {
-            const data = (result.data ?? null) as WebConflictStartDetection | null;
+        onSuccess: (data, variables) => {
+            if (variables.generation !== getScopeGeneration() || isScopeTransitioning()) return;
             setPreview(data);
-            setSelectedTurn(data?.candidates?.[0]?.turn ?? null);
+            setSelectedTurn(data.candidates?.[0]?.turn ?? null);
             setAppliedTurn(null);
         },
     });
 
     const applyMutation = useMutation({
-        mutationFn: (turn: number) => {
-            if (!preview?.token) {
+        mutationFn: ({ turn, generation }: { turn: number; generation: number }) => {
+            assertScopeGeneration(generation);
+            if (onChooseCandidate || !preview?.token) {
                 throw new Error("No preview token is available. Detect again.");
             }
             return queryClient.fetchQuery(singleQueryOptions(DETECTCONFLICTSTART.endpoint, {
@@ -71,9 +84,10 @@ function ConflictDetectStartDialog({
                 force: "true",
                 token: preview.token,
                 candidate_turn: String(turn),
-            }, undefined, 10));
+            }, 0, 10));
         },
-        onSuccess: async (result) => {
+        onSuccess: async (result, variables) => {
+            if (variables.generation !== getScopeGeneration() || isScopeTransitioning()) return;
             const data = (result.data ?? null) as WebConflictStartDetection | null;
             setAppliedTurn(data?.appliedStartTurn ?? selectedTurn);
             await onApplied();
@@ -81,11 +95,13 @@ function ConflictDetectStartDialog({
     });
 
     const rerunDetection = useCallback(() => {
-        detectMutation.mutate(toTurnAllowance(turnAllowance));
-    }, [detectMutation, turnAllowance]);
+        if (scope !== getScopeGeneration() || isScopeTransitioning()) return;
+        detectMutation.mutate({ allowance: toTurnAllowance(turnAllowance), generation: scope });
+    }, [detectMutation, turnAllowance, scope]);
 
     useEffect(() => {
-        detectMutation.mutate(Math.max(0, initialTurnAllowance));
+        if (scope !== getScopeGeneration() || isScopeTransitioning()) return;
+        detectMutation.mutate({ allowance: Math.max(0, initialTurnAllowance), generation: scope });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [initialTurnAllowance, row.id]);
 
@@ -214,14 +230,16 @@ function ConflictDetectStartDialog({
             <div className="flex justify-end gap-2 border-t border-border/60 pt-3">
                 <Button
                     size="sm"
-                    disabled={selectedTurn == null || applyMutation.isPending || detectMutation.isPending}
+                    disabled={selectedTurn == null || !preview?.token || scope !== getScopeGeneration() || applyMutation.isPending || detectMutation.isPending || Boolean(detectError) || appliedTurn != null}
                     onClick={() => {
                         if (selectedTurn != null) {
-                            applyMutation.mutate(selectedTurn);
+                            if (scope !== getScopeGeneration() || isScopeTransitioning()) return;
+                            if (onChooseCandidate) onChooseCandidate(selectedTurn);
+                            else applyMutation.mutate({ turn: selectedTurn, generation: scope });
                         }
                     }}
                 >
-                    {applyMutation.isPending ? "Applying..." : "Confirm start"}
+                    {onChooseCandidate ? "Use start date" : applyMutation.isPending ? "Applying..." : "Confirm start"}
                 </Button>
             </div>
         </div>

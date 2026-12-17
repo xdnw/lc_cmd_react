@@ -13,8 +13,8 @@ export function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-export function getQueryParams(): URLSearchParams {
-  const queryString = window.location.hash.split('?')[1];
+export function getQueryParams(search?: string): URLSearchParams {
+  const queryString = search === undefined ? window.location.hash.split('?')[1] : search.replace(/^\?/, "");
   if (!queryString) return new URLSearchParams();
   try {
     return new URLSearchParams(decodeURIComponent(queryString));

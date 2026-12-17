@@ -1,5 +1,5 @@
-import { BaseCommand, Command } from "@/utils/Command.ts";
 import { TableNumberFormat, TimeFormat } from "../lib/apitypes";
+import { downloadTextFile, serializeDelimited, type DelimitedCell, type Delimiter } from "./delimitedExport";
 
 export function hashString(str: string): number {
   let hash = 2166136261;
@@ -12,7 +12,7 @@ export function hashString(str: string): number {
 
 
 export interface ExportType {
-  delimiter: string,
+  delimiter: Delimiter,
   ext: string,
   mime: string
 }
@@ -25,38 +25,21 @@ export const ExportTypes = {
   },
   TSV: {
     delimiter: '\t',
-    ext: 'csv',
+    ext: 'tsv',
     mime: 'text/tab-separated-values'
   }
-}
+} satisfies Record<string, ExportType>;
 
-export function downloadCells(data: (string | number)[][], useClipboard: boolean, type: ExportType): [string, string] {
-  const csvContent = (useClipboard ? '' : 'sep=' + type.delimiter + '\n') + data.map(e => e.join(type.delimiter)).join("\n");
+export async function downloadCells(data: readonly (readonly DelimitedCell[])[], useClipboard: boolean, type: ExportType): Promise<[string, string]> {
+  const content = serializeDelimited(data, type.delimiter);
 
   if (useClipboard) {
-    navigator.clipboard.writeText(csvContent).then(() => {
-      console.log("Copied to clipboard");
-    }).catch((err) => {
-      console.error("Failed to copy to clipboard", err);
-    });
-    return ["Copied to clipboard", "The data for the currently selected columns has been copied to your clipboard."];
-  } else {
-    // Create a blob from the CSV content
-    const blob = new Blob([csvContent], { type: type.mime + ';charset=utf-8;' });
-
-    // Create a link element
-    const link = document.createElement("a");
-
-    // Browsers that support HTML5 download attribute
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", "data." + type.ext);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    return ["Download starting", "The data for the currently selected columns should begin downloading. If the download does not start, please check your browser settings, or try the clipboard button instead."];
+    await navigator.clipboard.writeText(content);
+    return ["Copied to clipboard", "Copied " + type.ext.toUpperCase() + "."];
   }
+
+  downloadTextFile(content, "data." + type.ext, type.mime + ";charset=utf-8");
+  return ["Download starting", "Check your browser downloads."];
 }
 
 export function getNumberFormatCallback(format: TableNumberFormat): (value: number) => string {
@@ -485,44 +468,4 @@ export function getCharFrequency(str: string): { [key: string]: number } {
     freq[char] = (freq[char] || 0) + 1;
     return freq;
   }, {} as { [key: string]: number });
-}
-
-export function simpleSimilarity(input: string,
-  inputFreq: { [key: string]: number },
-  inputWordFreq: Set<string>,
-  cmd: BaseCommand): number {
-  const commandLeaf = cmd.name.toLowerCase();
-  const commandPath = cmd.getPathString().toLowerCase();
-  if (commandLeaf.includes(input) || commandPath.includes(input)) {
-    if (commandLeaf.startsWith(input) || commandPath.startsWith(input)) {
-      return 5;
-    }
-    return 4;
-  }
-  let inputIndex = 0;
-  for (let i = 0; i < commandPath.length; i++) {
-    if (commandPath[i] === input[inputIndex]) {
-      inputIndex++;
-      if (inputIndex === input.length) {
-        return 2;
-      }
-    }
-  }
-  const commandFreq = cmd.getCharFrequency();
-  let freqMatchScore = 0;
-  for (const [char, freq] of Object.entries(inputFreq)) {
-    const foundAmt = commandFreq[char] || 0;
-    if (foundAmt >= freq) {
-      freqMatchScore += Math.min(freq, foundAmt);
-    } else {
-      const wordFreq = cmd.getWordFrequency();
-      for (const word of inputWordFreq) {
-        if (!wordFreq.has(word)) {
-          return 0;
-        }
-      }
-      return 3;
-    }
-  }
-  return freqMatchScore / input.length;
 }

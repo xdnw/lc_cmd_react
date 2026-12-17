@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useMemo, useReducer, typ
 import SimpleDialog from "../ui/simple-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Button } from "../ui/button";
+import { CopyToClipboardTextArea } from "../ui/copytoclipboard";
 import { normalizeShowDialogOptions, type ShowDialogArg, type ShowDialogFn, type ShowDialogOptions } from "@/lib/dialog";
 
 export type { ShowDialogArg, ShowDialogFn, ShowDialogOptions } from "@/lib/dialog";
@@ -258,20 +259,17 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
                     title={selectedDialog.title}
                     header={selectedDialog.header}
                     message={
-                        dialogs.length < 2 ? (
-                            selectedDialog.message
-                        ) : (
-                            <Tabs value={selectedDialog.id} onValueChange={onTabChange} className="w-full">
-                                <div className="mb-2 flex items-center gap-2">
+                        <Tabs value={selectedDialog.id} onValueChange={onTabChange} className="w-full">
+                                {dialogs.length > 1 && <div className="mb-2 flex items-center gap-2">
                                     <Button variant="outline" size="sm" onClick={goBack} disabled={!canGoBack}>
                                         Back
                                     </Button>
-                                    <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 p-1">
+                                    <TabsList aria-label="Open dialogs">
                                         {dialogs.map((dialog) => (
-                                            <div key={dialog.id} className="inline-flex items-center gap-1 rounded border border-border px-1">
+                                            <div key={dialog.id} className="inline-flex items-center gap-0.5">
                                                 <TabsTrigger
                                                     value={dialog.id}
-                                                    className="h-7 max-w-55 truncate px-2"
+                                                    className="max-w-55 truncate"
                                                     title={dialog.title}
                                                     onMouseDown={middleClickCloseHandlerByDialogId.get(dialog.id)}
                                                 >
@@ -279,7 +277,7 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
                                                 </TabsTrigger>
                                                 <button
                                                     type="button"
-                                                    className="h-5 w-5 rounded text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                    className="size-6 rounded text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-9"
                                                     aria-label={`Close ${dialog.title}`}
                                                     title={`Close ${dialog.title}`}
                                                     onClick={closeHandlerByDialogId.get(dialog.id)}
@@ -289,16 +287,14 @@ export const DialogProvider: React.FC<{ children: ReactNode }> = ({ children }) 
                                             </div>
                                         ))}
                                     </TabsList>
-                                </div>
+                                </div>}
                                 {dialogs.map((dialog) => (
-                                    <TabsContent key={dialog.id} value={dialog.id} className="mt-0">
-                                        {dialog.message}
+                                    <TabsContent key={dialog.id} value={dialog.id} forceMount className="mt-0">
+                                        {dialog.quote ? <CopyToClipboardTextArea text={dialog.message} /> : dialog.message}
                                     </TabsContent>
                                 ))}
                             </Tabs>
-                        )
                     }
-                    quote={selectedDialog.quote}
                     showDialog={isDialogVisible}
                     setShowDialog={setDialogVisibleAndClear}
                 />

@@ -1,22 +1,23 @@
 import { WebGraph } from "../../lib/apitypes";
 import React from "react";
-import { Link, useParams } from "react-router-dom";
-import { PickAnEndpoint } from "./edit_graph";
+import { useParams } from "react-router-dom";
+import ParamEditGraph from "./edit_graph";
 import { ChartWithButtons } from "./SimpleChart";
 import { getGraphEndpoints } from "../../utils/GraphUtil";
-import { Button } from "../../components/ui/button";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import { CommonEndpoint } from "@/lib/BulkQuery";
 import { buildArgsQueryString, readRouteArgsFromLocation } from "@/lib/routeArgs";
+import { AllianceDirectoryReturnLink, ProfileComparisonReturnLink } from "../a2/ProfileComparisonReturnLink";
+import { filterEndpointArgsForRequest } from "@/pages/rankings/rankingRouteArgs";
 
 export default function ParamViewGraph() {
     const { type } = useParams<{ type: string }>();
     const selected = type ? getGraphEndpoints()[type.toLowerCase()] : undefined;
     const args = readRouteArgsFromLocation();
     if (!selected) {
-        return <PickAnEndpoint />
+        return <ParamEditGraph />
     }
-    return <ViewGraph endpoint={selected} args={args} />;
+    return <main className="mx-auto w-full max-w-[90rem] px-3 py-3 sm:px-5"><section className="rounded-lg border bg-card p-3 sm:p-4"><ProfileComparisonReturnLink /><AllianceDirectoryReturnLink /><ViewGraph endpoint={selected} args={args} /></section></main>;
 }
 
 export type GraphEndpoint = CommonEndpoint<WebGraph, { [key: string]: string | string[] | undefined }, { [key: string]: string | string[] | undefined }>;
@@ -41,17 +42,12 @@ export function ViewGraph<U extends { [key: string]: string | string[] | undefin
         endpoint: CommonEndpoint<WebGraph, U, V>,
         args: { [key: string]: string | string[] | undefined }
     }) {
-    const filteredArgs = Object.fromEntries(Object.entries(args).filter(([key]) => key.toLowerCase() in endpoint.endpoint.argsLower));
+    const filteredArgs = filterEndpointArgsForRequest(endpoint.endpoint, args);
     const editQueryString = buildArgsQueryString(filteredArgs);
     const editUrl = `${process.env.BASE_PATH}edit_graph/${endpoint.endpoint.name}${editQueryString ? `?${editQueryString}` : ""}`;
     return <EndpointWrapper<WebGraph, U, V> endpoint={endpoint} args={filteredArgs as U}>
         {({ data }) => {
-            return <>
-                <Button variant="outline" size="sm" className="me-1 no-underline" asChild>
-                    <Link to={editUrl}>Edit</Link>
-                </Button>
-                <ChartWithButtons graph={data} endpointName={endpoint.endpoint.name} usedArgs={filteredArgs} />
-            </>
+            return <ChartWithButtons graph={data} endpointName={endpoint.endpoint.name} usedArgs={filteredArgs} editHref={editUrl} />
         }
         }
     </EndpointWrapper>;

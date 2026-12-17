@@ -62,7 +62,7 @@ export function CompactSegmentedControl<T extends string>({
             role="radiogroup"
             aria-label={ariaLabel}
             className={cn(
-                "inline-flex w-fit max-w-full items-center gap-0.5 rounded-sm border border-border/80 bg-muted/20 p-0.5",
+                "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-border/80 bg-muted/30 p-0.5",
                 className,
             )}
         >
@@ -75,15 +75,15 @@ export function CompactSegmentedControl<T extends string>({
                         type="button"
                         role="radio"
                         aria-checked={isActive}
-                        tabIndex={isActive ? 0 : -1}
+                        tabIndex={isActive || (index === 0 && !values.includes(value)) ? 0 : -1}
                         title={option.title ?? option.label}
                         onClick={optionClickHandlers[index]}
                         onKeyDown={handleOptionKeyDown}
                         className={cn(
-                            "inline-flex h-5 shrink-0 items-center justify-center rounded-sm px-1.5 text-[10px] font-medium leading-none transition-colors",
+                            "inline-flex h-6 shrink-0 items-center justify-center rounded-sm border border-transparent px-2 text-xs font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-9 pointer-coarse:min-w-9",
                             isActive
-                                ? cn("border border-border/70 bg-background text-foreground shadow-xs", option.activeClassName)
-                                : "text-foreground/70 hover:bg-background hover:text-foreground",
+                                ? cn("border-primary/50 bg-primary/10 text-foreground", option.activeClassName)
+                                : "text-muted-foreground hover:bg-background hover:text-foreground",
                             optionClassName,
                         )}
                     >

@@ -1,39 +1,81 @@
 .msgEmbed {
-    line-height: 1;
-    margin: 0px;
-    padding: 0px;
-    font-family: Whitney, "Helvetica Neue", Helvetica, Arial, sans-serif;
-    /*background-color: var(--fullEmbedBackground);*/
-    /*color: --embedTextColor;*/
     display: grid;
-
-    min-height: 2.75rem;
-    overflow-wrap: break-word;
+    min-width: 0;
+    gap: 0.5rem;
+    line-height: 1.45;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
     user-select: text;
-    -webkit-user-select: text;
-    margin: 10px 0 0 0;
-    padding: 0px;
+}
+.msgEmbed.compact-command-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    padding: 0.25rem 0;
+}
+.compact-command-actions > :not(.messageContent):has(> .embed) {
+    flex: 1 1 13rem;
+    min-width: 0;
+}
+.compact-command-actions .embed {
+    background: transparent;
+    margin: 0;
+}
+.compact-command-actions .embedGrid {
+    padding: 0;
+}
+.compact-command-actions .embedMargin {
+    margin-top: 0;
+}
+.compact-command-actions .embedTitle {
+    font-size: 0.875rem;
+}
+.compact-command-actions .embedDescription {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+}
+@media (pointer: coarse) {
+    .compact-command-actions button { min-height: 2.25rem; }
 }
 .embedGrid {
-    overflow: hidden;
-    padding: 0.25rem 0.5rem 0.5rem 0.375rem;
-    display: inline-grid;
-    grid-template-columns: auto;
-    grid-template-rows: auto;
-    grid-template-columns: auto min-content;
+    min-width: 0;
+    padding: 0.375rem 0.75rem 0.625rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min-content;
 }
 .embedDescription {
     font-size: 0.875rem;
-    line-height: 1.125rem;
+    line-height: 1.35rem;
     font-weight: 400;
     white-space: pre-line;
     grid-column: 1 / 1;
 }
 .messageContent {
+    min-width: 0;
+    white-space: pre-wrap;
     user-select: text;
-    -webkit-user-select: text;
-    margin-left: -72px;
-    padding-left: 72px;
+}
+
+.messageContent:not(:empty) {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--card);
+    font-size: 0.9375rem;
+}
+
+.messageContent.shortOutput {
+    font-size: 1.25rem;
+    line-height: 1.5;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.messageContent:empty {
+    display: none;
 }
 
 .messageContent.markup {
@@ -276,22 +318,59 @@
 .embedFields {
     display: grid;
     grid-column: 1 / 1;
-    margin-top: 8px;
-    gap: 8px;
-    min-width: 0px;
-    grid-gap: 8px;
+    margin-top: 6px;
+    gap: 6px 12px;
+    min-width: 0;
 }
 
+.embedFieldGroup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    min-width: 0;
+}
+.embedFieldGroupFull {
+    min-width: 0;
+}
+.embedFieldColumns {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+}
+.embedGrid[data-trade-price-comparison] .embedFieldColumns {
+    max-width: 26rem;
+    column-gap: 1rem;
+}
+.embedGrid[data-trade-price-comparison] .embedFieldColumns .embedField:nth-child(n+2) .embedFieldName,
+.embedGrid[data-trade-price-comparison] .embedFieldColumns .embedField:nth-child(n+2) .embedFieldValue {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.embedFieldColumns .embedField {
+    flex: 1 0 max-content;
+    min-width: 4rem;
+    max-width: none;
+}
+.embedFieldColumns .embedFieldName,
+.embedFieldColumns .embedFieldValue {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
 .embedField {
+    flex: 0 0 100%;
+    max-width: 100%;
     font-weight: 400;
     font-size: 0.875rem;
     line-height: 1.125rem;
     min-width: 0px;
 }
 
+.embedFieldInline {
+    flex: 1 1 8rem;
+}
 .embedFieldName {
     font-weight: 600;
-    margin-bottom: 2px;
+    font-size: 0.8125rem;
+    margin-bottom: 1px;
 }
 
 .embedFieldValue {
@@ -321,4 +400,29 @@
 }
 .light code {
     background-color: rgba(0, 0, 0, 0.1);
+}
+/* Keep actual code distinguishable without grey rectangles around every inline game value. */
+.embedDescription code, .embedFieldValue code { background-color: transparent; }
+/* A source code block is one region, not a background on each wrapped line. */
+.embedDescription pre, .embedFieldValue pre { border-radius: 3px; background: color-mix(in srgb, currentColor 4%, transparent); }
+
+/* Result media uses intrinsic geometry rather than an absolutely positioned, zero-height image. */
+.embedImage img {
+    position: static;
+    display: block;
+    max-width: 100%;
+    max-height: 24rem;
+    object-fit: contain;
+}
+.embedThumbnail img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.embedDescription pre, .embedFieldValue pre {
+    max-width: 100%;
+    overflow-x: auto;
+}
+.discord-timestamp {
+    max-width: 100%;
 }

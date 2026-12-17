@@ -92,7 +92,7 @@ export default function RowActionsMenu<
                                 classes="!ms-0 w-full"
                                 disabled={!canRunAction(action)}
                                 showResultDialog={true}
-                                onSuccess={onSuccessByActionId.get(action.id)}
+                                onReadback={onSuccessByActionId.get(action.id)}
                             />
                         </DropdownMenuItem>
                     );

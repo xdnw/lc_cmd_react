@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InMemoryDataTable } from "./InMemoryDataTable";
-import type { ConfigColumns, TableRowSelection } from "./DataTable";
+import type { ConfigColumns, OrderIdx, TableRowSelection } from "./DataTable";
 import { createTableCellModel } from "./grid/types";
 
 const { createInMemoryDataTableModelMock } = vi.hoisted(() => ({
@@ -51,12 +51,14 @@ vi.mock("./DataTable", () => ({
   DataTable: function MockDataTable({
     model,
     tableHeight,
+    sort,
   }: {
     model: { columnsInfo: Array<{ title: string }> };
     tableHeight?: string;
+    sort?: OrderIdx | OrderIdx[];
   }) {
     return (
-      <div data-testid="prepared-columns" data-table-height={tableHeight ?? "default"}>
+      <div data-testid="prepared-columns" data-table-height={tableHeight ?? "default"} data-sort={JSON.stringify(sort)}>
         {model.columnsInfo.map((column) => column.title).join("|")}
       </div>
     );
@@ -218,6 +220,20 @@ describe("InMemoryDataTable", () => {
     expect(screen.getByTestId("prepared-columns").textContent).toBe("First");
   });
 
+  it("commits an explicit native projection change instead of preserving an outdated local order or alias", () => {
+    const initial = createColumns("initial");
+    const { rerender } = render(<InMemoryDataTable columnsInfo={initial} data={[[1, "two"]]} showCustomize />);
+    fireEvent.click(screen.getByRole("button", { name: /apply-customization/i }));
+    expect(screen.getByTestId("prepared-columns").textContent).toBe("First");
+    const replacement = [{ ...initial[1], title: "Second updated", index: 0 }, { ...initial[0], index: 1 }];
+    const rows = [["two", 1]];
+    rerender(<InMemoryDataTable columnsInfo={replacement} data={rows} showCustomize />);
+    expect(screen.getByTestId("prepared-columns").textContent).toBe("Second updated|First");
+    expect(createInMemoryDataTableModelMock.mock.lastCall?.[0]).toMatchObject({
+      data: rows, columnsInfo: [{ key: "second", index: 0 }, { key: "first", index: 1 }],
+    });
+  });
+
   it("passes toolbar leading actions through to the shared table toolbar", () => {
     render(
       <InMemoryDataTable
@@ -271,4 +287,13 @@ describe("InMemoryDataTable", () => {
 
     expect(screen.getByTestId("prepared-columns").textContent).toBe("First|Second");
   });
+  it("applies a changed semantic default at the same projection index", () => {
+    const initial = createColumns("initial");
+    const sort: OrderIdx = {idx: 1, dir: "asc"};
+    const { rerender } = render(<InMemoryDataTable columnsInfo={initial} data={[[1, 2]]} sort={sort} />);
+    const replacement = [initial[0], {...initial[1], key: "total", title: "Total"}];
+    rerender(<InMemoryDataTable columnsInfo={replacement} data={[[1, 20]]} sort={sort} />);
+    expect(screen.getByTestId("prepared-columns").getAttribute("data-sort")).toBe(JSON.stringify(sort));
+  });
+
 });

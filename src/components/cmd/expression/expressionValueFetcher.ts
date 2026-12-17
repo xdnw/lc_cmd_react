@@ -15,6 +15,7 @@ import {
     shouldUseDeferredQueryOptionsPayload,
 } from "../queryOptionUtils";
 import { ensureQueryOptionDatasetFromPayload, searchQueryOptionDataset } from "../queryOptionWorkerClient";
+import { assertScopeGeneration, getScopeGeneration } from "@/lib/sessionScope";
 import { toPlainSelectOptions, type SelectOption } from "../selectValueUtils";
 import {
     getExpressionTypeSchema,
@@ -328,6 +329,7 @@ function useAsyncQueryOptionStates(
         }
 
         let disposed = false;
+        const generation = getScopeGeneration();
         const activeKeys = new Set<string>();
 
         latestRequests.forEach((request) => {
@@ -378,6 +380,7 @@ function useAsyncQueryOptionStates(
 
                     const payload = source.payload;
                     await ensureQueryOptionDatasetFromPayload(`query:${source.type}`, source.type, payload);
+                    assertScopeGeneration(generation);
                     const searchResult = await searchQueryOptionDataset(`query:${source.type}`, token);
 
                     return {

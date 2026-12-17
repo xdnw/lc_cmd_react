@@ -9,6 +9,7 @@ import { bulkQueryOptions } from "@/lib/queries";
 import { getViewTableUrl } from "@/pages/custom_table/table_util";
 
 import {
+    DEFENSE_CHANNEL_SETTING,
     GUILD_SETTING_COLUMNS,
     GUILD_SETTING_TABLE_TYPE,
     GUILD_SETTING_VIEW_TABLE_COLUMNS,
@@ -68,9 +69,17 @@ export function useGuildSettingsData() {
         return normalizeGuildSettingRows(listQuery.data.data);
     }, [listQuery.data]);
 
+    const refetchList = listQuery.refetch;
     const refreshSingleSetting = useCallback(async (settingKey: string) => {
         if (!session?.guild || !settingKey) {
             return null;
+        }
+
+        // Registration changes prerequisites and possibly the effective scope of other settings.
+        // Refresh the existing list rather than merging one row with stale cell errors.
+        if (settingKey === "ALLIANCE_ID" || settingKey === "DELEGATE_SERVER" || settingKey === DEFENSE_CHANNEL_SETTING || settingKey.startsWith("RECRUIT_MESSAGE_") || settingKey.startsWith("MAIL_NEW_APPLICANTS")) {
+            const result = await refetchList();
+            return result.error ? `Failed to refresh settings: ${getErrorMessage(result.error)}` : null;
         }
 
         const singleArgs = {
@@ -80,9 +89,9 @@ export function useGuildSettingsData() {
         };
 
         try {
-            const singleResult = await queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, singleArgs));
+            const singleResult = await queryClient.fetchQuery(bulkQueryOptions(TABLE.endpoint, singleArgs, undefined, 0));
             const normalizedSingle = normalizeGuildSettingRows(singleResult.data!);
-            const updatedRow = normalizedSingle.rows.find((row) => row.settingKey === settingKey) ?? normalizedSingle.rows[0];
+            const updatedRow = normalizedSingle.rows.find((row) => row.settingKey === settingKey);
 
             if (!updatedRow) {
                 queryClient.setQueryData(listQueryKey, (old) => {
@@ -105,11 +114,11 @@ export function useGuildSettingsData() {
         }
 
         return null;
-    }, [listQueryKey, queryClient, session?.guild]);
+    }, [refetchList, listQueryKey, queryClient, session?.guild]);
 
     const refetchAll = useCallback(() => {
-        void listQuery.refetch();
-    }, [listQuery]);
+        void refetchList();
+    }, [refetchList]);
 
     return {
         hasGuild: Boolean(session?.guild),

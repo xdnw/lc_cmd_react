@@ -17,6 +17,10 @@ import {
     formatUnmaskedReason,
     getAutoRoleMemberDisplayName,
     getRoleMention,
+    getAvailableAliasScopes,
+    canReplaceAliasMapping,
+    matchesRoleAliasSearch,
+    getAliasKeyboardMapping,
     summarizeAutoRoleBulkResult,
     summarizeManagedRoles,
     summarizeRoleAliases,
@@ -88,6 +92,41 @@ describe("rolesDomain", () => {
             roleDescription: "",
             isKnownRole: false,
         });
+    });
+
+    it("offers only unoccupied supported scopes for additions and replacements", () => {
+        const entry = buildRoleAliasEntries({
+            mappings: { "1": { "0": 101, "123": 102, "456": 103 } },
+            invalid_role_ordinals: [1],
+            allows_alliance: [1],
+            requiresSettings: {},
+            discord_role_names: { "101": "Member", "102": "Copper member" },
+        }).find(row => row.ordinal === 1)!;
+
+        expect(getAvailableAliasScopes(entry, [123, 456, 789])).toEqual([789]);
+        expect(getAvailableAliasScopes(entry, [123])).toEqual([]);
+        expect(canReplaceAliasMapping(entry, 123, [123, 456])).toBe(true);
+        expect(canReplaceAliasMapping(entry, 999, [123, 456])).toBe(false);
+        expect(getAvailableAliasScopes({ ...entry, allowsAlliance: false, mappings: [] }, [123, 456])).toEqual([null]);
+        expect(getAvailableAliasScopes({ ...entry, isKnownRole: false }, [123, 456])).toEqual([]);
+    });
+
+    it("opens the matched scope from search and prioritizes broken mappings in the Invalid filter", () => {
+        const roleNames = { "101": "Members", "102": "Copper members" };
+        const allianceNames = { "123": "Copper Coast", "456": "Harbor" };
+        const entry = buildRoleAliasEntries({
+            mappings: { "1": { "0": 101, "123": 102, "456": 103 } },
+            invalid_role_ordinals: [1],
+            allows_alliance: [1],
+            requiresSettings: {},
+            discord_role_names: roleNames,
+        }).find(row => row.ordinal === 1)!;
+        expect(matchesRoleAliasSearch(entry, "copper coast", allianceNames, roleNames)).toBe(true);
+        expect(matchesRoleAliasSearch(entry, "copper members", allianceNames, roleNames)).toBe(true);
+        expect(getAliasKeyboardMapping(entry, "copper coast", allianceNames, roleNames, false)?.allianceId).toBe(123);
+        expect(getAliasKeyboardMapping(entry, "members", allianceNames, roleNames, false)?.allianceId).toBeNull();
+        expect(getAliasKeyboardMapping(entry, "member", allianceNames, roleNames, true)?.allianceId).toBe(456);
+        expect(getAliasKeyboardMapping(entry, "103", allianceNames, roleNames, false)?.allianceId).toBe(456);
     });
 
     it("summarizes alias coverage and managed-role counts", () => {

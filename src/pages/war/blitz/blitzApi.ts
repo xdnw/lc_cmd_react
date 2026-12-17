@@ -38,6 +38,8 @@ export type BlitzPlanRequest = Omit<ApiTypes.BlitzPlanRequest, "currentTurnOverr
   objectiveOrdinal: number | null;
   turn1DeclarePolicyOrdinal: number | null;
   edits: BlitzDraftEdit[];
+  /** Flat directed nation-ID pairs, applied to opening optimization only. */
+  excludedOpeningPairs: number[];
 };
 
 export type BlitzWarning = ApiTypes.BlitzPlanWarning;
@@ -88,6 +90,9 @@ export interface BlitzReplayTrace {
   summaryAttackOutcomeCounts: number[];
   summaryUnitLossCounts: number[];
   summaryInfraLossCents: number[];
+  /** Ordered event stream; offsets are lane offsets, one per turn plus a terminal offset. */
+  eventTurnOffsets?: number[];
+  eventLanes?: number[];
 }
 
 export interface BlitzNationRow {
@@ -158,6 +163,7 @@ export interface BlitzNationReplayState {
   avgInfraCents: number;
   unitsByMilitaryUnitOrdinal: number[];
   beigeTurns: number;
+  vmTurns: number;
 }
 
 export interface BlitzWarReplayState {
@@ -177,6 +183,23 @@ export interface BlitzWarReplayState {
   attackerFortified: boolean;
   defenderFortified: boolean;
 }
+
+/** One committed action in its original execution order. War state is at the event. */
+export type BlitzReplayAction =
+  | { kind: "declare" | "conclude"; war: BlitzWarReplayState }
+  | {
+    kind: "attack";
+    war: BlitzWarReplayState;
+    actorNationId: number;
+    targetNationId: number;
+    attackTypeOrdinal: number;
+    /** 0 full/default, 1 equipped infantry only, 2 unequipped infantry. */
+    groundVariantOrdinal: number;
+    outcomeOrdinal: number | null;
+    actorLossesByMilitaryUnitOrdinal: number[];
+    targetLossesByMilitaryUnitOrdinal: number[];
+    infraLossCents: number;
+  };
 
 export interface BlitzReplayDeclaredWar {
   warIndex: number;
@@ -431,6 +454,8 @@ const enumNames = (key: string): readonly string[] => {
 const titleCaseEnum = (key: string): readonly string[] => enumNames(key).map(titleCaseFromIdentifier);
 
 export const WAR_TYPE_LABELS = titleCaseEnum("WarType");
+// Locutus rejects the legacy NUCLEAR bounty category as a declaration.
+export const BLITZ_DECLARATION_WAR_TYPE_ORDINALS = enumNames("WarType").flatMap((name, ordinal) => name === "NUCLEAR" ? [] : [ordinal]);
 export const ATTACK_TYPE_LABELS = titleCaseEnum("AttackType");
 export const SUCCESS_TYPE_LABELS = titleCaseEnum("SuccessType");
 export const WAR_POLICY_LABELS = titleCaseEnum("WarPolicy");

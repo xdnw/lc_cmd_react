@@ -3,18 +3,18 @@ import type { SidebarNavConfig, SidebarNavItem } from "@/components/layout/Sideb
 
 function buildPrimarySidebarItems(sections: readonly AppSidebarSection[]): SidebarNavItem[] {
   return sections.flatMap((section) => ([
-    {
+    ...((section.label === "Home" || section.items.length === 1) ? [] : [{
       id: section.key,
       label: section.label,
       level: 0,
       tone: "section",
       status: section.active ? "set" : "default",
       inActivePath: section.active,
-    } satisfies SidebarNavItem,
+    } satisfies SidebarNavItem]),
     ...section.items.map((item) => ({
       id: item.key,
       label: item.label,
-      level: 1,
+      level: section.label === "Home" || section.items.length === 1 ? 0 : 1,
       tone: "item",
       status: item.active ? "set" : "default",
       to: item.to,
@@ -42,7 +42,7 @@ export function buildPrimarySidebarConfig(
 
   return {
     ariaLabel: "Primary navigation",
-    layout: "tree",
+    layout: "primary",
     items,
     mobileTriggerLabel: "Navigate",
     mobileTriggerValue: activeItem?.label ?? activeSection?.label ?? "Browse",

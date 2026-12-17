@@ -18,7 +18,7 @@ export default function LoggedOutDropdown() {
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem>
+                <DropdownMenuItem asChild>
                     <Link to={"/login"} className="w-full">Login</Link>
                 </DropdownMenuItem>
             </DropdownMenuContent>

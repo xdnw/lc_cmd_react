@@ -1,5 +1,5 @@
 import * as path from "path";
-import { defineConfig } from 'vite';
+import { defineConfig, type PluginOption } from 'vite';
 import reactBabel from '@vitejs/plugin-react';
 import reactSwc from '@vitejs/plugin-react-swc';
 import tsconfigPaths from 'vite-tsconfig-paths';
@@ -11,9 +11,13 @@ import mainConfig from './env.main';
 import devTestConfig from './env.dev-test';
 import testConfig from './env.test';
 import { VitePWA } from 'vite-plugin-pwa';
+import labConfig from './env.lab';
+import { LAB_HOST, LAB_PORT, labPlugin } from './lab/plugin';
 
-export default defineConfig(({ mode }) => {
-  const isDevelopment = mode === 'dev' || mode === 'dev-test';
+export default defineConfig(({ mode, command, isPreview }) => {
+  const isLab = mode === 'lab';
+  if (isLab && (command !== 'serve' || isPreview)) throw new Error('Lab is development-only; no lab build or preview');
+  const isDevelopment = mode === 'dev' || mode === 'dev-test' || isLab;
   // Default: compiler on in non-dev builds only. Can be overridden via REACT_COMPILER=true/false.
   const reactCompilerEnabled = process.env.REACT_COMPILER
     ? process.env.REACT_COMPILER === 'true'
@@ -33,6 +37,9 @@ export default defineConfig(({ mode }) => {
   const tsconfigPath = isDevelopment ? './tsconfig.dev.json' : './tsconfig.prod.json';
   let envConfig;
   switch (mode) {
+    case 'lab':
+      envConfig = labConfig;
+      break;
     case 'dev':
       envConfig = devConfig;
       break;
@@ -43,9 +50,12 @@ export default defineConfig(({ mode }) => {
       envConfig = testConfig;
       break;
     case 'main':
-    default:
+    case 'production':
+    case 'development':
       envConfig = mainConfig;
       break;
+    default:
+      throw new Error(`Unknown Vite mode: ${mode}`);
   }
 
   const processedEnvConfig = Object.fromEntries(
@@ -57,7 +67,7 @@ export default defineConfig(({ mode }) => {
   processedEnvConfig['global'] = 'globalThis';
 
   // Define base plugins
-  const plugins = [
+  const plugins: PluginOption[] = [
     tailwindcss(),
     reactPlugin,
     tsconfigPaths({ projects: [tsconfigPath] }),
@@ -70,6 +80,7 @@ export default defineConfig(({ mode }) => {
       ]
     }),
     VitePWA({
+      disable: isLab,
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
@@ -104,10 +115,12 @@ export default defineConfig(({ mode }) => {
         clientsClaim: true,
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/\/reset\.html$/],
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff2,webmanifest}'],
       }
     })
   ];
+
+  if (isLab) plugins.push(labPlugin());
 
   // Conditionally add visualizer for 'main' mode
   if (mode === 'main') {
@@ -180,7 +193,12 @@ export default defineConfig(({ mode }) => {
       drop: mode === 'main' ? ['console', 'debugger'] : [],
       legalComments: 'none',
     },
-    server: {
+    server: isLab ? {
+        host: LAB_HOST,
+        port: LAB_PORT,
+        strictPort: true,
+        hmr: true,
+    } : {
         host: '0.0.0.0',
         port: 5173,
         hmr: true,

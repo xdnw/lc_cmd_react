@@ -1,19 +1,16 @@
 /* eslint-disable react/jsx-no-bind, react-perf/jsx-no-new-function-as-prop */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AbstractTableWithButtons, type TableProps } from "./AbstractTable";
 import { BackendError } from "@/lib/queries";
 
-vi.mock("@tanstack/react-query", async () => {
-  const actual = await vi.importActual<typeof import("@tanstack/react-query")>("@tanstack/react-query");
-  return {
-    ...actual,
-    useSuspenseQuery: vi.fn(),
-  };
-});
+vi.mock("@tanstack/react-query", async () => ({
+  ...await vi.importActual<typeof import("@tanstack/react-query")>("@tanstack/react-query"),
+  useQuery: () => ({ data: undefined, error: null }),
+}));
 
 vi.mock("@/components/layout/DialogContext", () => ({
   useDialog: () => ({
@@ -21,65 +18,30 @@ vi.mock("@/components/layout/DialogContext", () => ({
   }),
 }));
 
-vi.mock("./table_util", () => {
-  const toPlaceholderColumnId = (key: string) => `placeholder:${key}`;
-  return {
-    getQueryString: () => "type=Conflict",
-    createTableInfo: (_table: unknown, sort: TableProps["sort"], columns: Map<string, string | null>) => {
-      const entries = Array.from(columns.entries());
-      return {
-        data: entries.length > 0 ? [entries.map(([key]) => key)] : [],
-        visibleColumns: entries.map((_, index) => index),
-        searchSet: new Set<number>(),
-        columnsInfo: entries.map(([key, alias], index) => ({
-          title: alias ?? key,
-          index,
-          key,
-          columnId: toPlaceholderColumnId(key),
-          source: "placeholder" as const,
-        })),
-        errors: [],
-        sort,
-      };
-    },
-    toSelAndModifierString: (selection: Record<string, string>) => selection[""] ?? "*",
-    formatColName: (value: string) => value,
-    normalizePlaceholderColumnExpression: (value: string) => {
-      const trimmed = value.trim();
-      if (!trimmed) {
-        return "";
-      }
-
-      if (trimmed.includes("{") || trimmed.includes("}")) {
-        return trimmed;
-      }
-
-      return `{${trimmed}}`;
-    },
-    remapSortByColumnIds: (sort: TableProps["sort"]) => sort,
-    toPlaceholderColumnId,
-    getConfigColumnId: (column: { columnId?: string; key?: string }) => column.columnId ?? (column.key ? toPlaceholderColumnId(column.key) : undefined),
-  };
-});
+vi.mock("./PlaceholderTabs", () => ({
+  PlaceholderTabs: ({ defSelection }: { defSelection: Record<string, string> }) => <div data-testid="inline-draft">{defSelection[""]}</div>,
+}));
 
 vi.mock("./DataTable", () => ({
-  DataTable: function MockDataTable({ model }: { model: { columnsInfo: Array<{ title: string }> } }) {
-    return <div data-testid="data-table-columns">{model.columnsInfo.map((column) => column.title).join("|")}</div>;
+  DataTable: function MockDataTable({ model }: { model: { columnsInfo: Array<{ title: string }>; getRawRowById: (id: number) => unknown } }) {
+    return <><div data-testid="data-table-columns">{model.columnsInfo.map((column) => column.title).join("|")}</div><div data-testid="data-table-row">{JSON.stringify(model.getRawRowById(0))}</div></>;
   },
 }));
 
 vi.mock("./TableToolbar", () => ({
-  TableToolbar: function MockTableToolbar({ columnCustomization }: { columnCustomization?: { items: Array<unknown>; onApply: (items: unknown[]) => void } }) {
+  TableToolbar: function MockTableToolbar({ columnCustomization, leadingActions }: { columnCustomization?: { items: Array<{ removable?: boolean }>; onApply: (items: unknown[]) => void }; leadingActions?: React.ReactNode }) {
     const handleApply = () => {
       if (!columnCustomization) {
         return;
       }
 
-      columnCustomization.onApply(columnCustomization.items.slice(0, 1));
+      if (columnCustomization.items.some(item => item.removable)) columnCustomization.onApply(columnCustomization.items.slice(0, 1));
+      else columnCustomization.onApply([...columnCustomization.items, { id: "placeholder:{getscore}", source: "placeholder", value: "{getscore}", rawTitle: "Score", title: "Score" }]);
     };
 
     return (
       <div>
+        {leadingActions}
         {columnCustomization ? (
           <button
             type="button"
@@ -96,8 +58,6 @@ vi.mock("./TableToolbar", () => ({
 vi.mock("./GoogleSheetsAction", () => ({
   GoogleSheets: () => null,
 }));
-
-const mockedUseSuspenseQuery = vi.mocked(useSuspenseQuery);
 
 function createTableProps({ rowSelection }: { rowSelection?: TableProps["rowSelection"] } = {}): TableProps {
   return {
@@ -121,7 +81,7 @@ function createRowSelection(tag: string): NonNullable<TableProps["rowSelection"]
   };
 }
 
-function renderSubject(getTableProps: () => TableProps = createTableProps) {
+function renderSubject(getTableProps: () => TableProps = createTableProps, load = true, initial?: unknown) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -130,10 +90,15 @@ function renderSubject(getTableProps: () => TableProps = createTableProps) {
     },
   });
 
+  const fetch = vi.spyOn(queryClient, "fetchQuery");
+  if (load) {
+    if (initial) fetch.mockResolvedValueOnce(initial as never);
+    else fetch.mockRejectedValueOnce(new BackendError("manager is null"));
+  }
   const rendered = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <AbstractTableWithButtons load getTableProps={getTableProps} />
+        <AbstractTableWithButtons load={load} getTableProps={getTableProps} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -141,70 +106,119 @@ function renderSubject(getTableProps: () => TableProps = createTableProps) {
   return {
     ...rendered,
     queryClient,
+    fetch,
   };
 }
 
 describe("AbstractTableWithButtons", () => {
-  beforeEach(() => {
-    mockedUseSuspenseQuery.mockImplementation(() => {
-      throw new BackendError("manager is null");
-    });
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-  });
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+  afterEach(() => { vi.restoreAllMocks(); });
 
-  afterEach(() => {
-    mockedUseSuspenseQuery.mockReset();
-    vi.restoreAllMocks();
-  });
-
-  it("renders an inline retryable backend error instead of crashing the route", () => {
-    renderSubject();
-
-    expect(screen.getByRole("alert").textContent).toContain("BackendError: manager is null");
-    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
-    expect(screen.queryByText(/Reset cached app data/i)).toBeNull();
-  });
-
-  it("disables focus and remount refetching for load-mode table queries", () => {
-    mockedUseSuspenseQuery.mockReturnValue({
-      data: { data: { cells: [], errors: [] } },
+  it("retains the committed table during Generate and commits replacement, addition, reorder and aliases together", async () => {
+    let props = createTableProps();
+    const { fetch } = renderSubject(() => props, false);
+    fetch.mockResolvedValueOnce({
+      data: { cells: [["{getid}", "{getname}"], [1, "Alice"]] },
     } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Generate Table" }));
+    await waitFor(() => expect(screen.getByTestId("data-table-row").textContent).toBe('[1,"Alice"]'));
 
+    props = { ...props, columns: new Map([["{getname}", "Nation"], ["{getscore}", "Score"], ["{getid}", "Number"]]) };
+    let resolve!: (value: unknown) => void;
+    fetch.mockReturnValueOnce(new Promise(r => { resolve = r; }) as never);
+    fireEvent.click(screen.getByRole("button", { name: "Generate Table" }));
+    expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name");
+    expect(screen.getByTestId("data-table-row").textContent).toBe('[1,"Alice"]');
+    await act(async () => resolve({ data: { cells: [["{getname}", "{getscore}", "{getid}"], ["Alice", 42, 1]] } }));
+    await waitFor(() => expect(screen.getByTestId("data-table-columns").textContent).toBe("Nation|Score|Number"));
+    expect(screen.getByTestId("data-table-row").textContent).toBe('["Alice",42,1]');
+    // Pure reordering must not be swallowed by order-insensitive Map equality.
+    props = { ...props, columns: new Map([["{getscore}", "Score"], ["{getname}", "Nation"], ["{getid}", "Number"]]) };
+    fetch.mockResolvedValueOnce({ data: { cells: [["{getscore}", "{getname}", "{getid}"], [42, "Alice", 1]] } } as never);
+    fireEvent.click(screen.getByRole("button", { name: "Generate Table" }));
+    await waitFor(() => expect(screen.getByTestId("data-table-columns").textContent).toBe("Score|Nation|Number"));
+    expect(screen.getByTestId("data-table-row").textContent).toBe('[42,"Alice",1]');
+    // A response for another projection cannot overwrite the committed result.
+    props = { ...props, columns: new Map([["{getname}", "Changed"]]) };
+    fetch.mockResolvedValueOnce({ data: { cells: [["{getscore}"], [42]] } } as never);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Generate Table" })));
+    expect(screen.getByTestId("data-table-columns").textContent).toBe("Score|Nation|Number");
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("renders an inline retryable backend error instead of crashing the route", async () => {
     renderSubject();
+    expect((await screen.findByRole("alert")).textContent).toContain("manager is null");
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+  });
 
-    const queryOptions = mockedUseSuspenseQuery.mock.calls[0]?.[0];
-    expect(queryOptions?.refetchOnWindowFocus).toBe(false);
-    expect(queryOptions?.refetchOnMount).toBe(false);
+  it("keeps load-mode result during customization, including failures; commits a valid empty replacement", async () => {
+    const { fetch } = renderSubject(createTableProps, true, {
+      data: { cells: [["{getid}", "{getname}"], [1, "Alice"]] },
+    });
+    await screen.findByTestId("data-table-row");
+    let resolve!: (value: unknown) => void;
+    fetch.mockReturnValueOnce(new Promise(r => { resolve = r; }) as never);
+    fireEvent.click(screen.getByRole("button", { name: "apply-customization" }));
+    expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name");
+    expect(screen.getByTestId("data-table-row").textContent).toBe('[1,"Alice"]');
+    await act(async () => resolve({ data: { cells: [["{getid}"], [null]], errors: [{ col: 0, row: null, msg: "Invalid measure" }] } }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Invalid measure");
+    expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name");
+    fetch.mockResolvedValueOnce({ data: { cells: [["{getid}"]] } } as never);
+    fireEvent.click(screen.getByRole("button", { name: "apply-customization" }));
+    await waitFor(() => expect(screen.getByTestId("data-table-columns").textContent).toBe("ID"));
   });
 
   it("preserves customized columns when load-mode parents rerender with new chrome props", async () => {
-    mockedUseSuspenseQuery.mockReturnValue({
-      data: { data: { cells: [], errors: [] } },
-    } as never);
-
     const firstSelection = createRowSelection("first");
     const secondSelection = createRowSelection("second");
     const firstGetTableProps = () => createTableProps({ rowSelection: firstSelection });
     const secondGetTableProps = () => createTableProps({ rowSelection: secondSelection });
-    const { queryClient, rerender } = renderSubject(firstGetTableProps);
-
-    expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name");
-
-    fireEvent.click(screen.getByRole("button", { name: /apply-customization/i }));
-    await waitFor(() => {
-      expect(screen.getByTestId("data-table-columns").textContent).toBe("ID");
+    const { queryClient, rerender, fetch } = renderSubject(firstGetTableProps, true, {
+      data: { cells: [["{getid}", "{getname}"], [1, "Alice"]] },
     });
-
+    await screen.findByTestId("data-table-columns");
+    fetch.mockResolvedValueOnce({ data: { cells: [["{getid}", "{getname}", "{getscore}"], [1, "Alice", 15]] } } as never);
+    fireEvent.click(screen.getByRole("button", { name: /apply-customization/i }));
+    await waitFor(() => expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name|Score"));
     rerender(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <AbstractTableWithButtons load getTableProps={secondGetTableProps} />
-        </MemoryRouter>
+        <MemoryRouter><AbstractTableWithButtons load getTableProps={secondGetTableProps} /></MemoryRouter>
       </QueryClientProvider>,
     );
+    expect(screen.getByTestId("data-table-columns").textContent).toBe("ID|Name|Score");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("data-table-columns").textContent).toBe("ID");
+  it("keeps checked identities on a failed replacement and reconciles only missing ones on success", async () => {
+    const onSelectedIdsChange = vi.fn();
+    const rowSelection: NonNullable<TableProps["rowSelection"]> = {
+      getRowId: row => typeof row[0] === "number" ? row[0] : null,
+      selectedIds: new Set([101, 102]),
+      onSelectedIdsChange,
+    };
+    const { fetch } = renderSubject(() => createTableProps({ rowSelection }), true, {
+      data: { cells: [["{getid}", "{getname}"], [101, "Alice"], [102, "Bob"]] },
     });
+    await screen.findByTestId("data-table-columns");
+    fetch.mockRejectedValueOnce(new Error("Selection unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "apply-customization" }));
+    await screen.findByRole("alert");
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce({ data: { cells: [["{getid}", "{getname}", "{getscore}"], [102, "Bob", 10]] } } as never);
+    fireEvent.click(screen.getByRole("button", { name: "apply-customization" }));
+    await waitFor(() => expect(onSelectedIdsChange).toHaveBeenCalledWith(new Set([102])));
+  });
+
+  it("opens a standalone loaded table's applied draft without fetching or replacing its rows", async () => {
+    const { fetch } = renderSubject(createTableProps, true, {
+      data: { cells: [["{getid}", "{getname}"], [1, "Alice"]] },
+    });
+    await screen.findByTestId("data-table-row");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table" }));
+    expect((await screen.findByTestId("inline-draft")).textContent).toBe("*");
+    expect(screen.getByTestId("data-table-row").textContent).toBe('[1,"Alice"]');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

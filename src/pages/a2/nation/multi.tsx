@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { MULTI_BUSTER } from "../../../lib/endpoints";
 import { getQueryParams } from "../../../lib/utils";
 import Timestamp from "../../../components/ui/timestamp";
@@ -22,8 +22,14 @@ export function renderLink(id: number, name: string | number, type: 'nation' | '
 
 export default function MultiBuster() {
     const { nation } = useParams<{ nation: string }>();
+    const location = useLocation();
+    const navigate = useNavigate();
 
-    return <EndpointWrapper endpoint={MULTI_BUSTER} args={{ nation: nation, forceUpdate: getQueryParams().get("update") ?? 'false' }}>
+    return <>
+        <div className="flex gap-2 mb-2">
+            {location.state?.multiBack === true && location.key !== "default" ? <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>Back to multi check</Button> : <Button variant="ghost" size="sm" asChild><Link to={`/multi_v2/${encodeURIComponent(nation ?? "")}`}>Multi check</Link></Button>}
+        </div>
+        <EndpointWrapper endpoint={MULTI_BUSTER} args={{ nation: nation, forceUpdate: getQueryParams().get("update") ?? 'false' }}>
         {({ data }) => {
             const networkColumns = ["ID", "Last Access From Shared IP", "Number Of Shared IPs", "Last Active Ms", "Alliance ID", "Date Created"];
             const networkRenderers = ["normal", 'time_ms', 'comma', 'time_ms', "normal", 'time_ms'] satisfies RendererType[];
@@ -54,7 +60,7 @@ export default function MultiBuster() {
                         <br />
                         Last updated: <Timestamp millis={data.dateFetched} />
                         <hr className="my-2 border-border" />
-                        {data.dateFetched < Date.now() - 1000 * 60 * 60 * 24 && <Button variant="outline" size="sm" asChild><Link to={`?update=true`}>Update</Link></Button>}
+                        {data.dateFetched < Date.now() - 1000 * 60 * 60 * 24 && <Button variant="outline" size="sm" asChild><Link to={`?update=true`} replace state={location.state}>Update</Link></Button>}
                     </div>
                     <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-4">
                         <h2 className="text-xl font-semibold w-full border-b border-border px-4 py-2 bg-muted/50">Shared Networks (Unique IDs)</h2>
@@ -71,5 +77,6 @@ export default function MultiBuster() {
                 </>
             );
         }}
-    </EndpointWrapper>
+        </EndpointWrapper>
+    </>
 }

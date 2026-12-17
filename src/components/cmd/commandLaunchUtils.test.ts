@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { createDefaultCmdBrowserState } from "@/components/cmd/cmdBrowserState";
 import {
-    buildCommandRouteSearchParams,
     isEditableTarget,
     resolveLaunchableCommand,
 } from "@/components/cmd/commandLaunchUtils";
@@ -36,20 +35,6 @@ describe("resolveLaunchableCommand", () => {
         const result = resolveLaunchableCommand(`/${command!.getPathString()} not_a_real_arg:demo-value`);
 
         expect(result).toBeNull();
-    });
-});
-
-describe("buildCommandRouteSearchParams", () => {
-    it("serializes string and array outputs", () => {
-        const searchParams = buildCommandRouteSearchParams({
-            nation: "Borg",
-            tags: ["one", "two"],
-            empty: "",
-        });
-
-        expect(searchParams.get("nation")).toBe("Borg");
-        expect(searchParams.getAll("tags")).toEqual(["one", "two"]);
-        expect(searchParams.has("empty")).toBe(false);
     });
 });
 

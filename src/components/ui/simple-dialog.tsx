@@ -5,7 +5,6 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { CopyToClipboardTextArea } from "./copytoclipboard";
 import { cn } from "@/lib/utils";
 import {
     getHtmlEditorFullscreenEventName,
@@ -16,7 +15,6 @@ type SimpleDialogProps = {
     title: string;
     header?: React.ReactNode;
     message: React.ReactNode;
-    quote?: boolean;
     showDialog: boolean;
     setShowDialog: (show: boolean) => void;
 };
@@ -25,7 +23,7 @@ type SimpleDialogProps = {
  * Internal wrapper around shared dialog primitives.
  * Ownership: `DialogContext` controls all dialog state and calls this component.
  */
-export default function SimpleDialog({ title, header, message, quote, showDialog, setShowDialog }: SimpleDialogProps) {
+export default function SimpleDialog({ title, header, message, showDialog, setShowDialog }: SimpleDialogProps) {
     const [isHtmlEditorFullscreenActive, setIsHtmlEditorFullscreenActive] = useState<boolean>(getIsHtmlEditorFullscreenActive);
 
     useEffect(() => {
@@ -72,13 +70,7 @@ export default function SimpleDialog({ title, header, message, quote, showDialog
                         "relative min-h-0 overflow-x-hidden overflow-y-auto",
                         isHtmlEditorFullscreenActive && "flex-1 overflow-hidden",
                     )}>
-                        {quote ? (
-                            <>
-                                <CopyToClipboardTextArea text={message} />
-                            </>
-                        ) : (
-                            message
-                        )}
+                        {message}
                     </div>
                 </div>
             </DialogContent>

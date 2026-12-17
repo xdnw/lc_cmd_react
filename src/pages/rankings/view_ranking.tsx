@@ -1,11 +1,16 @@
 import { Link, useParams } from "react-router-dom";
 
+import { useSession } from "@/components/api/SessionContext";
 import EndpointWrapper from "@/components/api/bulkwrapper";
 import { Button } from "@/components/ui/button";
 import type { RankingResult } from "@/lib/apitypes";
-import { getRankingEndpoints, humanizeEndpointLabel } from "@/utils/RankingUtil";
+import { getRankingEndpoints } from "@/utils/RankingUtil";
+import { analysisLabel } from "@/pages/graphs/AnalyticsEditor";
+import { AnalysisViewLink, useAnalysisEditState } from "@/pages/graphs/AnalysisQueryActions";
 
-import { PickRankingEndpoint } from "./edit_ranking";
+import { ProfileComparisonReturnLink } from "../a2/ProfileComparisonReturnLink";
+
+import EditRankingRoute from "./edit_ranking";
 import { RankingResultTable } from "./RankingResultTable";
 import {
   buildArgsQueryString,
@@ -15,12 +20,14 @@ import {
 } from "./rankingRouteArgs";
 
 export default function ViewRankingRoute() {
+  const { session } = useSession();
   const { type } = useParams<{ type: string }>();
   const selected = type ? getRankingEndpoints()[type.toLowerCase()] : undefined;
   const args = readRouteArgsFromLocation();
+  const editState = useAnalysisEditState();
 
   if (!selected) {
-    return <PickRankingEndpoint basePath="view_ranking" title="Pick a Ranking View" />;
+    return <EditRankingRoute />;
   }
 
   const requestArgs = filterEndpointArgsForRequest(selected.endpoint, args);
@@ -28,24 +35,22 @@ export default function ViewRankingRoute() {
   const editUrl = `${process.env.BASE_PATH}edit_ranking/${selected.endpoint.name}${editQueryString ? `?${editQueryString}` : ""}`;
 
   return (
+    <main className="mx-auto w-full max-w-[90rem] space-y-2 px-3 py-3 sm:px-5">
+      <ProfileComparisonReturnLink />
     <EndpointWrapper<RankingResult, EndpointArgValues, EndpointArgValues>
       endpoint={selected}
       args={requestArgs}
     >
       {({ data }) => (
-        <>
-          <Button variant="outline" size="sm" className="me-1" asChild>
-            <Link to={editUrl}>Edit</Link>
-          </Button>
           <RankingResultTable
-            endpointLabel={humanizeEndpointLabel(selected.endpoint.url)}
-            endpointDescription={selected.endpoint.desc}
-            endpointArgs={selected.endpoint.args}
+            endpointLabel={analysisLabel(selected.endpoint)}
+            showDescription={false}
+            canInspect={!!session}
             result={data}
             args={requestArgs}
-          />
-        </>
+          ><div className="flex flex-wrap items-center gap-1.5"><Button variant="outline" size="sm" className="h-8" asChild><Link to={editUrl} state={editState}>Edit</Link></Button><AnalysisViewLink kind="ranking" endpointName={selected.endpoint.name} args={requestArgs} showOpen={false} /></div></RankingResultTable>
       )}
     </EndpointWrapper>
+    </main>
   );
 }

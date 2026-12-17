@@ -3,6 +3,20 @@ import { UNPACKR } from "@/lib/msgpack";
 import { hashString } from "@/utils/StringUtil";
 import { CacheType } from "./apitypes";
 import { Argument, IArgument } from "@/utils/Command";
+import { assertScopeGeneration, getScopeGeneration, isIndependentEndpoint, isScopeTransitioning, subscribeScopeChange } from "./sessionScope";
+
+const TRANSITION_ENDPOINTS = new Set(["session", "set_guild", "unset_guild", "set_token", "set_oauth_code", "logout", "register", "unregister"]);
+
+function scopeChangedError(): Error {
+    return new Error("The server or account changed. Open this action again in the current context.");
+}
+
+function getRequestGeneration(endpoint: string, expected?: number): number | undefined {
+    if (isIndependentEndpoint(endpoint.toLowerCase())) return undefined;
+    const generation = expected ?? getScopeGeneration();
+    assertScopeGeneration(generation);
+    return generation;
+}
 
 export type QueryParams = Record<string, string | string[]>;
 
@@ -114,6 +128,7 @@ interface PendingGroup {
     endpoint: string;
     query: QueryParams;
     useCache: boolean;
+    generation?: number;
     status: "queued" | "fetching";
     subscribers: PendingSubscriber[];
 }
@@ -167,10 +182,21 @@ export class BulkQueryClient {
         query: QueryParams;
         cache?: CacheInput;
         batch_wait_ms?: number;
+        generation?: number;
     }): Promise<QueryResult<T>> {
         const { endpoint, query } = args;
+        let generation: number | undefined;
+        try {
+            generation = getRequestGeneration(endpoint, args.generation);
+            if (TRANSITION_ENDPOINTS.has(endpoint.toLowerCase()) && endpoint.toLowerCase() !== "session") {
+                throw new Error("Session changes must use the session transition API.");
+            }
+        } catch (error) {
+            return Promise.reject(error);
+        }
 
-        const useCache = args.cache != null;
+        // Private responses stay in the scope-owned React Query cache only.
+        const useCache = generation === undefined && args.cache != null;
         const queryHash = this.hashQuery(query);
         const cacheConfig = useCache ? this.normalizeCache(endpoint, queryHash, args.cache!) : undefined;
 
@@ -191,8 +217,8 @@ export class BulkQueryClient {
             }
         }
 
-        // Dedupe in-flight requests by (endpoint+queryHash) AND whether caller opted into cache.
-        const groupKey = this.makeGroupKey(endpoint, queryHash, useCache);
+        // Exact argument identity matters: a hash collision must not join different subjects.
+        const groupKey = this.makeGroupKey(endpoint, stableSerializeQuery(query), useCache, generation);
         let group = this.pendingByKey.get(groupKey);
 
         if (!group) {
@@ -201,6 +227,7 @@ export class BulkQueryClient {
                 endpoint,
                 query: cloneQuery(query),
                 useCache,
+                generation,
                 status: "queued",
                 subscribers: [],
             };
@@ -229,7 +256,11 @@ export class BulkQueryClient {
 
     /** Direct non-batched request, included for parity with your old fetchSingle. */
     public async fetchSingle<T>(endpoint: string, query: QueryParams, cache?: CacheInput): Promise<T> {
-        const useCache = cache != null;
+        const generation = getRequestGeneration(endpoint);
+        if (TRANSITION_ENDPOINTS.has(endpoint.toLowerCase()) && endpoint.toLowerCase() !== "session") {
+            throw new Error("Session changes must use the session transition API.");
+        }
+        const useCache = generation === undefined && cache != null;
         const queryHash = this.hashQuery(query);
         const cacheConfig = useCache ? this.normalizeCache(endpoint, queryHash, cache!) : undefined;
 
@@ -240,6 +271,28 @@ export class BulkQueryClient {
             }
         }
 
+        const data = await this.requestSingle<T>(endpoint, query);
+        if (generation !== undefined) assertScopeGeneration(generation);
+        // Avoid caching explicit API errors.
+        if (cacheConfig && extractBackendError(data) == null) {
+            this.saveToCache(cacheConfig, data);
+        }
+
+        return data;
+    }
+
+    /** Explicit cookie/session operations must not wait in the normal batch queue. */
+    public async fetchSessionTransition<T>(endpoint: string, query: QueryParams): Promise<T> {
+        const name = endpoint.toLowerCase();
+        if (!TRANSITION_ENDPOINTS.has(name)) throw new Error("Not a session endpoint.");
+        if (name !== "session" && !isScopeTransitioning()) throw new Error("No session transition is active.");
+        const generation = getScopeGeneration();
+        const result = await this.requestSingle<T>(endpoint, query);
+        if (generation !== getScopeGeneration()) throw scopeChangedError();
+        return result;
+    }
+
+    private async requestSingle<T>(endpoint: string, query: QueryParams): Promise<T> {
         const url = this.buildUrl(endpoint);
         const body = encodeFormBody(query);
 
@@ -264,14 +317,26 @@ export class BulkQueryClient {
         }
 
         const buf = await res.arrayBuffer();
-        const data = this.unpackFn(new Uint8Array(buf)) as T;
+        return this.unpackFn(new Uint8Array(buf)) as T;
+    }
 
-        // Avoid caching explicit API errors.
-        if (cacheConfig && extractBackendError(data) == null) {
-            this.saveToCache(cacheConfig, data);
+    /** Drop old scoped pending work before a cookie transition; independent reads continue. */
+    public discardScopedRequests(): void {
+        for (const group of this.pendingByKey.values()) {
+            if (group.generation !== undefined) this.rejectGroup(group, scopeChangedError());
         }
+        // In-flight groups may still complete on the server. Their responses cannot reach a subscriber.
+        for (let i = this.queue.length - 1; i >= 0; i--) {
+            if (!this.pendingByKey.has(this.queue[i])) this.queue.splice(i, 1);
+        }
+    }
 
-        return data;
+    private isGroupCurrent(group: PendingGroup): boolean {
+        if (this.pendingByKey.get(group.key) !== group) return false;
+        if (group.generation === undefined) return true;
+        if (!isScopeTransitioning() && group.generation === getScopeGeneration()) return true;
+        this.rejectGroup(group, scopeChangedError());
+        return false;
     }
 
     // ----------------------------
@@ -314,7 +379,7 @@ export class BulkQueryClient {
         const groups: PendingGroup[] = [];
         for (const key of keys) {
             const group = this.pendingByKey.get(key);
-            if (!group || group.status !== "queued") continue;
+            if (!group || group.status !== "queued" || !this.isGroupCurrent(group)) continue;
             group.status = "fetching";
             groups.push(group);
         }
@@ -355,6 +420,7 @@ export class BulkQueryClient {
 
             for (let i = 0; i < toFetch.length; i++) {
                 const g = toFetch[i];
+                if (!this.isGroupCurrent(g)) continue;
                 const value = results[i];
 
                 let error: string | null = null;
@@ -441,6 +507,7 @@ export class BulkQueryClient {
     // ----------------------------
 
     private resolveGroup(group: PendingGroup, data: unknown, error: string | null): void {
+        if (!this.isGroupCurrent(group)) return;
         const now = Date.now();
 
         for (const sub of group.subscribers) {
@@ -457,13 +524,13 @@ export class BulkQueryClient {
         }
 
         group.subscribers.length = 0;
-        this.pendingByKey.delete(group.key);
+        if (this.pendingByKey.get(group.key) === group) this.pendingByKey.delete(group.key);
     }
 
     private rejectGroup(group: PendingGroup, error: Error): void {
         for (const sub of group.subscribers) sub.reject(error);
         group.subscribers.length = 0;
-        this.pendingByKey.delete(group.key);
+        if (this.pendingByKey.get(group.key) === group) this.pendingByKey.delete(group.key);
     }
 
     // ----------------------------
@@ -476,7 +543,9 @@ export class BulkQueryClient {
             cache.duration_ms ??
             (typeof cache.duration === "number" ? cache.duration * 1000 : undefined) ??
             this.defaultCacheDurationMs;
-        const key = cache.key ?? cache.cookie_id ?? `${endpoint}-${queryHash}`;
+        // Only independent responses use this cache; never reuse a legacy unscoped entry.
+        const requestedKey = cache.key ?? cache.cookie_id ?? `${endpoint}-${queryHash}`;
+        const key = requestedKey.startsWith("independent-v3:") ? requestedKey : `independent-v3:${requestedKey}`;
 
         return {
             cache_type,
@@ -486,6 +555,7 @@ export class BulkQueryClient {
     }
 
     public loadFromCache<T>(cache: CacheConfig): T | null {
+        if (!cache.key.startsWith("independent-v3:")) return null;
         const now = Date.now();
 
         switch (cache.cache_type) {
@@ -676,8 +746,8 @@ export class BulkQueryClient {
         return hashString(stableSerializeQuery(query));
     }
 
-    private makeGroupKey(endpoint: string, queryHash: number, useCache: boolean): string {
-        return `${endpoint}-${queryHash}:${useCache ? "cache" : "nocache"}`;
+    private makeGroupKey(endpoint: string, serializedQuery: string, useCache: boolean, generation: number | undefined): string {
+        return JSON.stringify([endpoint, serializedQuery, generation ?? "public", useCache]);
     }
 
     private buildUrl(path: string): string {
@@ -782,6 +852,15 @@ export const bulkQueryClient: BulkQueryClient =
         apiUrl: `${process.env.API_URL}`,
     }));
 
+subscribeScopeChange(() => {
+    if (isScopeTransitioning()) bulkQueryClient.discardScopedRequests();
+});
+
+/** Bypass batching and caches solely for explicit session/context operations. */
+export function fetchSessionTransition<T>(endpoint: string, query: QueryParams = {}): Promise<T> {
+    return bulkQueryClient.fetchSessionTransition<T>(endpoint, query);
+}
+
 export type QueryResultCache = CacheConfig & {
     /** legacy alias (seconds) */
     duration?: number;
@@ -836,17 +915,20 @@ export function fetchBulk<T>({
     query,
     cache,
     batch_wait_ms,
+    generation,
 }: {
     endpoint: string;
     query: QueryParams;
     cache?: { cache_type: CacheType; duration?: number; cookie_id: string };
     batch_wait_ms?: number;
+    generation?: number;
 }): Promise<QueryResult<T>> {
     return bulkQueryClient.fetchBulk<T>({
         endpoint,
         query,
         cache,
         batch_wait_ms,
+        generation,
     });
 }
 

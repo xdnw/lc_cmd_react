@@ -2,9 +2,6 @@ import { cleanup, render } from "@testing-library/react";
 import React from "react";
 import { afterEach, bench, describe, vi } from "vitest";
 
-vi.mock("@/components/cmd/useCommandExecution", () => ({
-    commandButtonAction: vi.fn(),
-}));
 
 import MarkupRenderer, { Embed, hasDiscernableMarkup, type DiscordEmbed } from "./MarkupRenderer";
 import { canUseFastMarkupPath, createOptions, markup, toHTML } from "@/lib/discord";
@@ -33,7 +30,6 @@ const EMBED_SAMPLE: DiscordEmbed = {
     channels: { "456": "#general" },
 };
 
-const RESPONSE_REF = { current: null };
 const NO_OP_DIALOG = (() => {}) as never;
 const EMBED_OPTIONS = createOptions({ embed: EMBED_SAMPLE });
 
@@ -121,6 +117,7 @@ function createBenchTarget(index: number): WebTarget {
         active_ms: Date.now() - (index * 60_000),
         color_id: 0,
         beige_turns: 0,
+        vm_turns: 0,
         off: 5,
         def: 3,
         score: 1_800,
@@ -479,7 +476,7 @@ describe("markup renderer", () => {
                     <Embed
                         key={index}
                         json={{ ...EMBED_SAMPLE, id: `warm-embed-${index}` }}
-                        responseRef={RESPONSE_REF}
+                        
                         showDialog={NO_OP_DIALOG}
                     />
                 ))}
@@ -510,7 +507,7 @@ describe("markup renderer", () => {
                                 })),
                             })),
                         }}
-                        responseRef={RESPONSE_REF}
+                        
                         showDialog={NO_OP_DIALOG}
                     />
                 ))}
@@ -519,7 +516,7 @@ describe("markup renderer", () => {
     });
 
     bench("mount embed component (warm)", () => {
-        render(<Embed json={EMBED_SAMPLE} responseRef={RESPONSE_REF} showDialog={NO_OP_DIALOG} />);
+        render(<Embed json={EMBED_SAMPLE}  showDialog={NO_OP_DIALOG} />);
     });
 
     bench("mount embed component (cold)", () => {
@@ -540,7 +537,7 @@ describe("markup renderer", () => {
                         })),
                     })),
                 }}
-                responseRef={RESPONSE_REF}
+                
                 showDialog={NO_OP_DIALOG}
             />,
         );

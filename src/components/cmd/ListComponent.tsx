@@ -371,27 +371,24 @@ function DropdownPanel({
         const availableBelow = window.innerHeight - desiredTop - viewportPadding;
         const availableAbove = anchorRect.top - viewportPadding - 4;
         const shouldOpenAbove = availableBelow < 180 && availableAbove > availableBelow;
-        const maxHeight = Math.max(120, Math.min(300, shouldOpenAbove ? availableAbove : availableBelow));
+        // Wrapping chips can consume the space on either side. Do not make
+        // the menu overlap the focused field to maintain a minimum height.
+        const maxHeight = Math.max(0, Math.min(300, shouldOpenAbove ? availableAbove : availableBelow));
         const measuredHeight = Math.min(panelRect.height || maxHeight, maxHeight);
         const top = shouldOpenAbove
             ? Math.max(viewportPadding, anchorRect.top - measuredHeight - 4)
             : Math.min(desiredTop, window.innerHeight - measuredHeight - viewportPadding);
-        const width = Math.max(anchorRect.width, 160);
+        const width = Math.max(0, Math.min(Math.max(anchorRect.width, 160), window.innerWidth - 2 * viewportPadding));
         const left = Math.min(
             Math.max(viewportPadding, anchorRect.left),
             Math.max(viewportPadding, window.innerWidth - width - viewportPadding),
         );
 
-        setStyle({
-            position: "fixed",
-            top,
-            left,
-            width,
-            maxHeight,
-            visibility: "visible",
-            zIndex: 90,
-            pointerEvents: "auto",
-        });
+        setStyle(previous => previous.visibility === "visible"
+            && previous.top === top && previous.left === left
+            && previous.width === width && previous.maxHeight === maxHeight
+            ? previous
+            : { ...previous, top, left, width, maxHeight, visibility: "visible" });
     }, [anchorRef, panelRef]);
 
     useLayoutEffect(() => {
@@ -401,14 +398,29 @@ function DropdownPanel({
 
         updatePosition();
 
-        const handleWindowChange = () => updatePosition();
-        window.addEventListener("resize", handleWindowChange);
-        window.addEventListener("scroll", handleWindowChange, true);
-        return () => {
-            window.removeEventListener("resize", handleWindowChange);
-            window.removeEventListener("scroll", handleWindowChange, true);
+        // The field can grow or shrink as chips wrap, and a filtered or
+        // loading list can change panel height while it is open. Neither
+        // change necessarily emits window resize/scroll.
+        let frame: number | null = null;
+        const schedulePosition = () => {
+            if (frame != null) return;
+            frame = window.requestAnimationFrame(() => {
+                frame = null;
+                updatePosition();
+            });
         };
-    }, [isOpen, updatePosition]);
+        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedulePosition);
+        if (anchorRef.current) observer?.observe(anchorRef.current);
+        if (panelRef.current) observer?.observe(panelRef.current);
+        window.addEventListener("resize", schedulePosition);
+        window.addEventListener("scroll", schedulePosition, true);
+        return () => {
+            if (frame != null) window.cancelAnimationFrame(frame);
+            observer?.disconnect();
+            window.removeEventListener("resize", schedulePosition);
+            window.removeEventListener("scroll", schedulePosition, true);
+        };
+    }, [isOpen, updatePosition, anchorRef, panelRef]);
 
     const renderedPanelMaxHeight = typeof style.maxHeight === "number" ? style.maxHeight : 300;
     const virtuosoStyle = useMemo(() => ({

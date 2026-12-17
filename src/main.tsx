@@ -7,6 +7,7 @@ import { persistQueryClient } from '@tanstack/react-query-persist-client'
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
 import { registerSW } from 'virtual:pwa-register'
 import { getRecoveryDetail, getRecoverySummary, isLikelyRecoverableAssetError } from '@/lib/deployRecovery'
+import { isIndependentEndpoint } from '@/lib/sessionScope'
 
 declare global {
     interface Window {
@@ -22,7 +23,8 @@ declare global {
     }
 }
 
-const isDevelopment = import.meta.env.MODE === 'dev' || import.meta.env.MODE === 'dev-test';
+const isLab = import.meta.env.MODE === 'lab';
+const isDevelopment = import.meta.env.MODE === 'dev' || import.meta.env.MODE === 'dev-test' || isLab;
 const enableStrictModeInDev = import.meta.env.VITE_ENABLE_STRICT_MODE === '1';
 const queryClient = new QueryClient();
 
@@ -40,22 +42,25 @@ const localStoragePersister = createSyncStoragePersister({
 });
 
 // Persist queries with a maxAge (e.g., one day)
-persistQueryClient({
+if (!isLab) persistQueryClient({
     queryClient,
     persister: localStoragePersister,
     maxAge: 1000 * 60 * 60 * 24 * 30,  // 30 days
-    buster: 'cache-policy-v2',
+    // The previous cache mixed private and public replies without a scope key.
+    buster: 'independent-cache-v3',
     dehydrateOptions: {
+        shouldDehydrateMutation: () => false,
         shouldDehydrateQuery: (query) => {
             if (!defaultShouldDehydrateQuery(query)) {
                 return false;
             }
-            return query.meta?.persist === true;
+            const endpoint = query.queryKey[0];
+            return typeof endpoint === 'string' && isIndependentEndpoint(endpoint) && query.meta?.persist === true;
         },
     },
 });
 
-if (import.meta.env.PROD) {
+if (import.meta.env.PROD && !isLab) {
     const updateServiceWorker = registerSW({
         immediate: true,
         onNeedRefresh() {

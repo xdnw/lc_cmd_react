@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+
+export async function checkReadiness({ page, reset, visible, shot }) {
+    await reset('officer');
+    const rosterReads = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname !== '/api/query') return;
+        const raw = new URLSearchParams(request.postData() ?? '').get('queries');
+        if (!raw) return;
+        for (const [endpoint, args] of JSON.parse(raw)) if (endpoint === 'table' && args.type === 'DBNation') rosterReads.push(args);
+    });
+    const roster = page.getByRole('link', { name: 'Members & applicants', exact: true }).first();
+    if (!await roster.isVisible()) await page.getByRole('button', { name: 'Internal Affairs', exact: true }).click();
+    await roster.click();
+    const nation = name => page.getByRole('link', { name: 'Open ' + name + ' in Politics & War', exact: true });
+    const checkbox = name => page.getByRole('checkbox', { name: 'Select ' + name, exact: true });
+    await visible(nation('Alder Reach'));
+    await checkbox('Alder Reach').check();
+    await shot('readiness-before');
+    await page.getByLabel('Roster measures').selectOption('MMR');
+    await visible(page.getByRole('columnheader', { name: /Building MMR/ }));
+    await visible(page.getByRole('columnheader', { name: /Unit MMR/ }));
+    assert.ok(await checkbox('Alder Reach').isChecked());
+    await visible(page.getByText('3/4/5/1', { exact: true }));
+    await visible(page.getByText('90k / 135k', { exact: true }));
+    await shot('readiness-desktop');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('readiness-phone-initial');
+    const metrics = await page.getByRole('table').first().evaluate(table => {
+        const row = table.tBodies[0].rows[0];
+        const name = row.querySelector('button[aria-label^="Inspect "] span');
+        const header = table.tHead.rows[0];
+        const host = table.parentElement;
+        return { firstRowY: row.getBoundingClientRect().top, identity: header.cells[1].getBoundingClientRect().width, nameWidth: name?.getBoundingClientRect().width, nameScrollWidth: name?.scrollWidth, container: host.clientWidth, firstMeasureVisible: header.cells[2].getBoundingClientRect().right <= host.getBoundingClientRect().right };
+    });
+    console.log('Readiness phone initial geometry:', JSON.stringify(metrics));
+    // Exercise the same checked set through a narrow population filter and the
+    // header's matching-only selection. The hidden original check must survive.
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByLabel('Activity', { exact: true }).selectOption('inactive');
+    await visible(page.getByRole('status').filter({hasText:/1 selected.*1 hidden/}));
+    await page.getByRole('button', { name: 'Select 1 matching', exact: true }).click();
+    await visible(page.getByRole('status').filter({hasText:/2 selected.*1 hidden/}));
+    assert.ok(await checkbox('Low Lantern').isChecked());
+    await page.getByRole('button', { name: 'Deselect 1 matching', exact: true }).click();
+    await visible(page.getByRole('status').filter({hasText:/1 selected.*1 hidden/}));
+    assert.equal(await checkbox('Low Lantern').isChecked(), false);
+    await page.getByLabel('Activity', { exact: true }).selectOption('all');
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await visible(page.getByRole('button', { name: 'Inspect Alder Reach', exact: true }));
+    assert.ok(await checkbox('Alder Reach').isChecked());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    const row = page.getByRole('row').filter({ has: nation('Cairn Bay') });
+    assert.ok(!(await row.innerText()).includes('922337203685477'));
+    await page.getByRole('button', { name: 'MMR audit', exact: true }).click();
+    const audit = page.getByRole('dialog', { name: /Audit 1 selected nation/ });
+    await visible(audit);
+    await audit.getByRole('heading', { name: 'Audit 1 selected nation' }).click();
+    const [request] = await Promise.all([
+        page.waitForRequest(r => new URL(r.url()).pathname === '/api/audit_report'),
+        audit.getByRole('button', { name: 'Run audit', exact: true }).click()
+    ]);
+    const args = new URLSearchParams(request.postData());
+    assert.equal(args.get('nations'), 'nation:92001');
+    assert.equal(args.get('includeAudits'), 'INCORRECT_MMR');
+    await audit.getByLabel('Audit results view',{exact:true}).selectOption('INCORRECT_MMR');
+    await visible(audit.getByText('5050', { exact: true }));
+    await audit.getByRole('button', { name: 'Show details for 92001', exact: true }).click();
+    await visible(audit.getByText(/mmr=5050/).last());
+    await shot('readiness-audit');
+    await audit.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.ok(await checkbox('Alder Reach').isChecked());
+    await page.getByRole('button', { name: 'Actions for selected nations', exact: true }).click();
+    const actions = page.getByRole('dialog', { name: '1 selected · Actions' });
+    await actions.getByRole('button', { name: 'MMR sheet', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '/sheets_milcom mmrsheet', exact: true });
+    await visible(sheet);
+    await sheet.getByRole('heading', { name: '/sheets_milcom mmrsheet', exact: true }).click();
+    assert.ok((await sheet.locator('input').all()).length > 0);
+    assert.ok((await Promise.all((await sheet.locator('input').all()).map(input => input.inputValue()))).some(value => value.includes('nation:92001')));
+    await shot('readiness-sheet');
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await sheet.waitFor({state:'hidden'});
+    if (await actions.isVisible()) await actions.getByRole('button', {name:'Close',exact:true}).click();
+    await page.getByLabel('Roster measures').selectOption('General');
+    await visible(page.getByRole('columnheader', { name: /Score/ }));
+    assert.ok(await checkbox('Alder Reach').isChecked());
+    await page.getByLabel('Roster measures').selectOption('MMR');
+    await visible(page.getByRole('columnheader', { name: /Unit MMR/ }));
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('readiness-phone');
+    const geometry = await page.getByRole('table').first().evaluate(table => {
+        const row = table.tBodies[0].rows[0];
+        const name = row.querySelector('button[aria-label^="Inspect "] span');
+        const header = table.tHead.rows[0];
+        return {firstRowY: row.getBoundingClientRect().top, identity: header.cells[1].getBoundingClientRect().width, nameWidth: name?.getBoundingClientRect().width, nameScrollWidth: name?.scrollWidth, tableWidth: table.parentElement.clientWidth, visibleNextWidth: Math.min(header.cells[2].getBoundingClientRect().right, table.parentElement.getBoundingClientRect().right) - header.cells[2].getBoundingClientRect().left};
+    });
+    console.log('Readiness phone geometry:', JSON.stringify(geometry));
+    await visible(page.getByRole('button',{name:'Inspect Alder Reach',exact:true}));
+    await page.getByRole('columnheader', { name: /Unit MMR/ }).scrollIntoViewIfNeeded();
+    await shot('readiness-phone-units');
+    assert.ok(await checkbox('Alder Reach').isChecked());
+    await page.getByRole('button', { name: 'MMR audit', exact: true }).click();
+    await visible(audit);
+    await audit.getByRole('button', { name: 'Run audit', exact: true }).click();
+    await audit.getByLabel('Audit results view',{exact:true}).selectOption('INCORRECT_MMR');
+    await visible(audit.getByText('5050', { exact: true }));
+    await audit.getByRole('button', { name: 'Show details for 92001', exact: true }).click();
+    await visible(audit.getByText(/mmr=5050/).last());
+    await shot('readiness-phone-audit');
+    await audit.getByRole('button', { name: 'Close', exact: true }).click();
+    console.log('PASS normal-entry MMR preset, actual building/unit values, cap, selected audit and sheet handoff, scope and narrow return');
+    await checkManagedComparison({page, visible, shot, cdp, checkbox, rosterReads});
+}
+
+async function checkManagedComparison({page, visible, shot, cdp, checkbox, rosterReads}) {
+    const mmrKey = '{correctalliancemmr}', cityKey = '{getdepositvaluepercity}', totalKey = '{getnetdepositsconverted}';
+    const privateRead = read => read.columns.some(key => [mmrKey, cityKey, totalKey].includes(key));
+    assert.equal(rosterReads.filter(privateRead).length, 0, 'ordinary General/MMR never fetch private review or finance data');
+    await page.setViewportSize({width:1440,height:900});
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await checkbox('Northglass').check();
+    const measures = page.getByLabel('Roster measures');
+    await measures.selectOption('MMRExceptions');
+    await visible(checkbox('Meridian Vale'));
+    await checkbox('Northglass').waitFor({state:'hidden'});
+    await checkbox('Low Lantern').waitFor({state:'hidden'});
+    await checkbox('Fern Crossing').waitFor({state:'hidden'});
+    await visible(page.getByText(/2 selected.*1 hidden/));
+    assert.equal(await measures.inputValue(),'MMRExceptions');
+    await checkbox('Meridian Vale').check();
+    await visible(page.getByText(/3 selected.*1 hidden/));
+    assert.equal(rosterReads.filter(read=>read.columns.includes(mmrKey)).length,1);
+    await shot('roster-mmr-exceptions');
+    await page.getByRole('button',{name:'MMR audit',exact:true}).click();
+    const audit = page.getByRole('dialog',{name:'Audit 3 selected nations'});
+    await visible(audit);
+    const [auditRequest] = await Promise.all([
+        page.waitForRequest(r=>new URL(r.url()).pathname==='/api/audit_report'),
+        audit.getByRole('button',{name:'Run audit',exact:true}).click(),
+    ]);
+    assert.equal(new URLSearchParams(auditRequest.postData()).get('nations'),'nation:92001,nation:92002,nation:92003');
+    await visible(audit.getByLabel('Audit results view'));
+    await audit.getByRole('button',{name:'Close',exact:true}).click();
+    await measures.selectOption('MMR');
+    await visible(checkbox('Northglass'));
+    assert.equal(await checkbox('Northglass').isChecked(),true);
+    await page.getByLabel('Roster measures').selectOption('General');
+    await visible(page.getByRole('columnheader',{name:/Score/}));
+    await page.getByRole('button',{name:'Clear',exact:true}).click();
+    await checkbox('Fern Crossing').check();
+    await checkbox('Alder Reach').check();
+    await page.getByLabel('Roster measures').selectOption('FinancePerCity');
+    await visible(page.getByRole('heading',{name:'Member finances',exact:true}));
+    await visible(page.getByRole('columnheader',{name:/Net deposits \/ city/}));
+    assert.equal(await checkbox('Alder Reach').isChecked(),true);
+    await checkbox('Fern Crossing').waitFor({state:'hidden'});
+    await visible(page.getByText(/2 selected.*1 hidden/));
+    const perCityReads = rosterReads.filter(read=>read.columns.includes(cityKey));
+    assert.equal(perCityReads.length,1);
+    assert.equal(perCityReads[0].selection_str,'AA:91001,#position>1');
+    assert.equal(perCityReads[0].columns.includes(totalKey),false);
+    assert.equal(await page.getByRole('button',{name:/^Applicants \d/}).count(),0);
+    await visible(page.getByText('$2M',{exact:true}));
+    await visible(page.getByText('-$250k',{exact:true}));
+    await visible(page.getByText('$0',{exact:true}));
+    assert.ok((await page.getByRole('table').first().locator('tbody tr').first().innerText()).includes('Northglass'), 'finance comparison sorts by signed net value');
+    await shot('roster-finance-desktop');
+    await page.getByRole('button',{name:'Review selection',exact:true}).click();
+    await visible(checkbox('Fern Crossing'));
+    assert.equal(await checkbox('Fern Crossing').isChecked(),true);
+    await page.getByRole('button',{name:'Back to roster',exact:true}).click();
+    await checkbox('Fern Crossing').waitFor({state:'hidden'});
+    // The shared customization can extend the per-city comparison with the
+    // independent staff-only value; a denied formatter leaves the old frame intact.
+    await page.getByRole('button',{name:'Columns',exact:true}).click();
+    const editor = page.getByRole('dialog',{name:'Customize columns',exact:true});
+    await visible(editor);
+    await editor.getByLabel('Search available columns').fill('Net deposits');
+    await editor.getByRole('button',{name:'+ Net deposits',exact:true}).click();
+    await editor.getByRole('button',{name:'Save',exact:true}).click();
+    const denied = process.env.LAB_ROSTER_FINANCE === 'per-city';
+    if(denied) {
+        await visible(page.getByRole('alert').filter({hasText:'Net deposits (ECON_STAFF required) unavailable.'}));
+        assert.equal(await page.getByRole('columnheader',{name:/^Net deposits(?!\s*\/)/}).count(),0);
+        await visible(page.getByRole('columnheader',{name:/Net deposits \/ city/}));
+        await page.getByRole('button',{name:'Discard changes',exact:true}).click();
+        await visible(page.getByRole('button',{name:'Actions for selected nations',exact:true}));
+    } else {
+        await visible(page.getByRole('columnheader',{name:/^Net deposits(?!\s*\/)/}));
+        assert.ok(rosterReads.some(read=>read.selection_str==='AA:91001,#position>1'&&read.columns.includes(cityKey)&&read.columns.includes(totalKey)));
+        await page.getByLabel('Roster measures').selectOption('FinanceBoth');
+        await visible(page.getByRole('columnheader',{name:/^Net deposits(?!\s*\/)/}));
+        const headers = await page.getByRole('table').first().locator('thead th').allTextContents();
+        assert.ok(headers.findIndex(x=>x.includes('Net deposits / city')) + 1 === headers.findIndex(x=>x.trim()==='Net deposits'), 'combined preset places finance amounts side by side');
+        await shot('roster-finance-both');
+        await page.getByLabel('Roster measures').selectOption('FinanceTotal');
+        await page.getByRole('columnheader',{name:/Net deposits \/ city/}).waitFor({state:'hidden'});
+        await visible(page.getByRole('columnheader',{name:/^Net deposits(?!\s*\/)/}));
+        assert.ok(rosterReads.some(read=>read.columns.includes(totalKey)&&!read.columns.includes(cityKey)));
+        assert.ok((await page.getByRole('table').first().locator('tbody tr').first().innerText()).includes('Northglass'), 'total view also sorts by its own value');
+    }
+    await page.setViewportSize({width:390,height:844});
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+    await visible(checkbox('Alder Reach'));
+    assert.equal(await checkbox('Alder Reach').isChecked(),true);
+    await page.getByRole('button',{name:'Actions for selected nations',exact:true}).click();
+    const actions = page.getByRole('dialog',{name:'2 selected · Actions'});
+    await visible(actions);
+    await actions.getByRole('button',{name:'Close',exact:true}).click();
+    await actions.waitFor({state:'hidden'});
+    await shot('roster-finance-narrow');
+    await page.getByLabel('Roster measures').selectOption('General');
+    await visible(checkbox('Fern Crossing'));
+    assert.equal(await checkbox('Fern Crossing').isChecked(),true);
+    assert.equal(await checkbox('Alder Reach').isChecked(),true);
+    console.log('PASS configured MMR false-only review, exact hidden audit, explicit member finance projection, '+(denied?'independent denied column recovery':'combined/total comparison')+', and narrow checked actions');
+    // Profile continuations keep exact public queries, but only mixed ranks need switches.
+    await page.setViewportSize({width:1440,height:900});
+    await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await page.getByRole('link',{name:'Home',exact:true}).first().click();
+    await page.getByRole('link',{name:'Your alliance: Copper Coast',exact:true}).click();
+    await page.getByRole('link',{name:'2 Applicants',exact:true}).click();
+    await visible(page.getByRole('heading',{name:'Applicants',exact:true}));
+    await visible(checkbox('Fern Crossing'));
+    assert.equal(await page.getByRole('group',{name:'Membership'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:/^Applicants \d/}).count(),0);
+    assert.equal(await page.getByRole('combobox',{name:'Roster measures',exact:true}).isVisible(),false);
+    await checkbox('Fern Crossing').check();
+    assert.equal(await page.getByRole('button',{name:'Actions for selected nations',exact:true}).isVisible(),false);
+    await visible(page.getByRole('link',{name:'Back to Copper Coast',exact:true}));
+    await shot('roster-profile-applicants');
+    await page.getByRole('link',{name:'Back to Copper Coast',exact:true}).click();
+    await visible(page.getByRole('heading',{name:'Copper Coast',exact:true}));
+    console.log('PASS normal profile entry retains exact public applicant population without dead membership switches');
+}

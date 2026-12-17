@@ -1,7 +1,7 @@
 import "./App.css";
 import { createHashRouter, isRouteErrorResponse, Outlet, RouterProvider, ScrollRestoration, useRouteError } from "react-router-dom";
 import { Suspense, ReactNode, lazy, useEffect, useState } from "react";
-import { hasToken } from "@/utils/Auth.ts";
+import { SessionProvider, useSession } from "@/components/api/SessionContext";
 import ReactGA from "react-ga4";
 import AutoRoutePrefetcher from "./components/AutoRoutePrefetcher";
 import Loading from "@/components/ui/loading";
@@ -19,14 +19,18 @@ function handleReloadAppClick() {
   window.location.reload();
 }
 
-// Initialize Google Analytics
-ReactGA.initialize(process.env.GTAG_ID as string);
+// Auth callbacks and legacy parameterized command URLs may contain secrets.
+// Do not initialize analytics on these entries before they are consumed/scrubbed.
+const entryHash = window.location.hash;
+const sensitiveEntry = Boolean(window.location.search) || entryHash.includes('?') || /^#\/login\//i.test(entryHash);
+if (import.meta.env.MODE !== 'lab' && !sensitiveEntry) ReactGA.initialize(process.env.GTAG_ID as string);
 // Lazy-loaded components
 
 const LoginPicker = lazy(() => import("@/pages/login_picker"));
 
 const LoggedInRoute = ({ children }: { children: ReactNode }) => {
-  return hasToken() ? <>{children}</> : <LoginPicker />;
+  const { session } = useSession();
+  return session ? <>{children}</> : <LoginPicker />;
 };
 
 const PageView = lazy(() => import("./components/layout/page-view"));
@@ -40,11 +44,11 @@ function RouteLoadingFallback() {
     const timeoutMs = 10000;
     const timer = window.setTimeout(() => {
       setIsLikelyHung(true);
-      const err = new Error(`Route load exceeded ${timeoutMs / 1000}s for ${window.location.hash || "/"}`);
+      const safeRoute = /^#\/login\//i.test(window.location.hash) ? "#/login/[redacted]" : window.location.hash.split("?")[0] || "/";
+      const err = new Error(`Route load exceeded ${timeoutMs / 1000}s for ${safeRoute}`);
       setHangStack(err.stack ?? null);
       console.error("Likely route-load hang detected", {
-        hash: window.location.hash,
-        href: window.location.href,
+        route: safeRoute,
         stack: err.stack,
       });
     }, timeoutMs);
@@ -173,13 +177,13 @@ const router = createHashRouter([
   {
     path: "/",
     element: (
-      <>
+      <SessionProvider>
         <AutoRoutePrefetcher routeConfigs={routeConfigs} />
         <ScrollRestoration />
         <Suspense fallback={<RouteLoadingFallback />}>
           <Outlet />
         </Suspense>
-      </>
+      </SessionProvider>
     ),
     errorElement: <RouteErrorFallback />,
     children: [

@@ -1,11 +1,12 @@
 import {
+    TABLE_SEARCH_FILTER,
     getOrderedColumns,
     getVisibleColumns,
     normalizeTableControllerState,
     toTableQueryState,
 } from "../state";
 import { resolveTableRowWindow } from "../virtualization";
-import { createTableCellModel } from "../types";
+import { createTableCellModel, getSortItems, TableSelectionUnavailableError } from "../types";
 import type {
     TableBootstrapResult,
     TableCellModel,
@@ -17,12 +18,23 @@ import type {
     TablePageRow,
     TableQueryState,
     TableRowId,
-    TableSort,
+    TableSortOrder,
     TableSummaryByColumnKey,
     TableExportCell,
 } from "../types";
 
 type InMemorySortValue = string | number | null;
+
+// Ordered sort combinations are open-ended. Keep only a few complete result
+// populations and their windows per immutable provider.
+function cacheRecent<V>(cache: Map<string, V>, key: string, value: V, limit = 8): void {
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, value);
+    if (cache.size > limit) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+    }
+}
 
 type InMemoryRowMeta<Row> = {
     id: TableRowId;
@@ -43,7 +55,7 @@ export type InMemoryTableProviderOptions<Row> = {
     columns: InMemoryTableColumn<Row>[];
     getRowId: (row: Row) => TableRowId;
     getRowClass?: (row: Row) => string | null | undefined;
-    defaultSort?: TableSort | null;
+    defaultSort?: TableSortOrder;
     defaultVisibleColumnKeys?: string[];
 };
 
@@ -142,6 +154,10 @@ function compareSortValues(
     let base = 0;
     if (typeof left === "number" && typeof right === "number") {
         base = left - right;
+    } else if (typeof left !== typeof right) {
+        // A mixed column must still define a transitive ordering. Do not coerce
+        // arbitrary text to numbers; unknown values remain last in both directions.
+        base = typeof left === "number" ? -1 : 1;
     } else {
         base = String(left).localeCompare(String(right));
     }
@@ -170,7 +186,7 @@ export function createInMemoryTableProvider<Row>(
     const filteredRowsCache = new Map<string, InMemoryRowMeta<Row>[]>();
     const filteredRowIdsCache = new Map<string, TableRowId[]>();
     const filteredRowSequenceKeyCache = new Map<string, string>();
-    const pageResultCache = new Map<string, TablePageResult>();
+    const pageResultCache = new Map<string, Map<string, TablePageResult>>();
     const summaryCache = new Map<string, TablePageResult["summaryByColumnKey"]>();
 
     const bootstrap: TableBootstrapResult = {
@@ -198,10 +214,8 @@ export function createInMemoryTableProvider<Row>(
     function buildFilterSortCacheKey(state: TableQueryState): string {
         const filters = Object.entries(state.filters)
             .sort(([left], [right]) => left.localeCompare(right))
-            .map(([key, value]) => `${key}:${lowerCase(value)}`)
-            .join("|");
-        const sort = state.sort ? `${state.sort.key}:${state.sort.dir}` : "none";
-        return `${sort}::${filters}`;
+            .map(([key, value]) => [key, lowerCase(value)]);
+        return JSON.stringify([getSortItems(state.sort), filters, state.matchingRowIds ?? null]);
     }
 
     function serializeRowId(rowId: TableRowId): string {
@@ -209,7 +223,16 @@ export function createInMemoryTableProvider<Row>(
     }
 
     function buildRowIdSequenceKey(rowIds: TableRowId[]): string {
-        return `${rowIds.length}:${rowIds.map(serializeRowId).join("|")}`;
+        return JSON.stringify(rowIds);
+    }
+
+    function getOrderedIds(state: TableQueryState, rows: InMemoryRowMeta<Row>[]): TableRowId[] {
+        const key = buildFilterSortCacheKey(state);
+        const cached = filteredRowIdsCache.get(key);
+        if (cached) return cached;
+        const ids = rows.map(row => row.id);
+        cacheRecent(filteredRowIdsCache, key, ids);
+        return ids;
     }
 
     function getFilteredRowSequenceKey(
@@ -220,10 +243,9 @@ export function createInMemoryTableProvider<Row>(
         const cached = filteredRowSequenceKeyCache.get(filterSortCacheKey);
         if (cached) return cached;
 
-        const rowIds = filteredRowIdsCache.get(filterSortCacheKey) ??
-            filteredRows.map((row) => row.id);
+        const rowIds = getOrderedIds(state, filteredRows);
         const rowSequenceKey = buildRowIdSequenceKey(rowIds);
-        filteredRowSequenceKeyCache.set(filterSortCacheKey, rowSequenceKey);
+        cacheRecent(filteredRowSequenceKeyCache, filterSortCacheKey, rowSequenceKey);
         return rowSequenceKey;
     }
 
@@ -242,14 +264,14 @@ export function createInMemoryTableProvider<Row>(
     function buildPageResultCacheKey(options: {
         visibleRows: InMemoryRowMeta<Row>[];
         state: TableQueryState;
-        filteredRowCount: number;
         allFilteredRowsSelected: boolean;
+        windowStart: number;
     }): string {
-        const visibleColumns = options.state.visibleColumnKeys.join("|");
+        const visibleColumns = getVisibleColumns(bootstrap, options.state).map(column => column.key);
         const visibleRowSequenceKey = buildRowIdSequenceKey(
             options.visibleRows.map((row) => row.id),
         );
-        return `${options.filteredRowCount}::${options.allFilteredRowsSelected ? 1 : 0}::${visibleColumns}::${visibleRowSequenceKey}`;
+        return JSON.stringify([options.allFilteredRowsSelected, options.windowStart, visibleColumns, visibleRowSequenceKey]);
     }
 
     function getCell(row: InMemoryRowMeta<Row>, columnKey: string): TableCellModel {
@@ -284,7 +306,8 @@ export function createInMemoryTableProvider<Row>(
         const column = columnByKey.get(columnKey);
         if (!column) return null;
         const cell = getCell(row, columnKey);
-        const value = defaultSortValue(cell);
+        const raw = defaultSortValue(cell);
+        const value = typeof raw === "number" && !Number.isFinite(raw) ? null : raw;
         rowValues.set(columnKey, value);
         return value;
     }
@@ -322,33 +345,42 @@ export function createInMemoryTableProvider<Row>(
         const cached = filteredRowsCache.get(cacheKey);
         if (cached) return cached;
 
-        const filtered = rowMetas.filter((row) => {
-            for (const [columnKey, rawTerm] of Object.entries(normalized.filters)) {
-                const term = lowerCase(rawTerm);
-                if (!term) continue;
-                if (!getFilterValue(row, columnKey).includes(term)) return false;
+        const clauses = Object.entries(normalized.filters).map(([key, value]) => {
+            const term = lowerCase(value);
+            return { key, term, parts: key === TABLE_SEARCH_FILTER ? term.split(/\s+/) : [],
+                comparison: key !== TABLE_SEARCH_FILTER ? /^(<=|>=|!=|=|<|>)\s*(-?\d+(?:\.\d+)?)$/.exec(term) : null };
+        });
+        const searchable = options.columns.filter(column => column.filterable);
+        const matching = normalized.matchingRowIds === undefined ? null : new Set(normalized.matchingRowIds);
+        const filtered = rowMetas.filter(row => (!matching || matching.has(row.id)) && clauses.every(({key, term, parts, comparison}) => {
+            if (!term) return true;
+            if (key === TABLE_SEARCH_FILTER) {
+                return parts.every(part => searchable.some(column => getFilterValue(row, column.key).includes(part)));
             }
-            return true;
-        });
+            if (comparison) {
+                const raw = getSortValue(row, key);
+                if (typeof raw !== "number") return false;
+                const target = Number(comparison[2]), op = comparison[1];
+                return op === "<" ? raw < target : op === ">" ? raw > target : op === "<=" ? raw <= target
+                    : op === ">=" ? raw >= target : op === "!=" ? raw !== target : raw === target;
+            }
+            return getFilterValue(row, key).includes(term);
+        }));
 
-        if (!normalized.sort) {
-            filteredRowsCache.set(cacheKey, filtered);
-            filteredRowIdsCache.set(cacheKey, filtered.map((row) => row.id));
-            return filtered;
-        }
-
-        const { key, dir } = normalized.sort;
-        const sorted = [...filtered].sort((left, right) => {
-            const result = compareSortValues(
-                getSortValue(left, key),
-                getSortValue(right, key),
-                dir,
-            );
-            return result === 0 ? left.index - right.index : result;
-        });
-        filteredRowsCache.set(cacheKey, sorted);
-        filteredRowIdsCache.set(cacheKey, sorted.map((row) => row.id));
+        const sorted = getSortItems(normalized.sort).length ? sortRows(filtered, normalized.sort) : filtered;
+        cacheRecent(filteredRowsCache, cacheKey, sorted);
         return sorted;
+    }
+
+    function sortRows(rows: InMemoryRowMeta<Row>[], order: TableSortOrder): InMemoryRowMeta<Row>[] {
+        const sorts = getSortItems(order);
+        return [...rows].sort((left, right) => {
+            for (const { key, dir } of sorts) {
+                const result = compareSortValues(getSortValue(left, key), getSortValue(right, key), dir);
+                if (result !== 0) return result;
+            }
+            return left.index - right.index;
+        });
     }
 
     function buildPageRows(
@@ -403,7 +435,7 @@ export function createInMemoryTableProvider<Row>(
                 avg: count > 0 ? sum / count : null,
             };
         }
-        summaryCache.set(cacheKey, summaryByColumnKey);
+        cacheRecent(summaryCache, cacheKey, summaryByColumnKey, 32);
         return summaryByColumnKey;
     }
 
@@ -416,19 +448,6 @@ export function createInMemoryTableProvider<Row>(
         return filteredRows.every((row) => selected.has(row.id));
     }
 
-    function sliceRows(
-        rows: InMemoryRowMeta<Row>[],
-        state: TableQueryState,
-    ): InMemoryRowMeta<Row>[] {
-        const window = resolveTableRowWindow({
-            pageIndex: state.pageIndex,
-            pageSize: state.pageSize,
-            viewport: state.viewport,
-            totalRows: rows.length,
-        });
-        return rows.slice(window.start, window.end);
-    }
-
     return {
         async bootstrap() {
             return bootstrap;
@@ -439,7 +458,11 @@ export function createInMemoryTableProvider<Row>(
                 normalizeTableControllerState(bootstrap, state),
             );
             const filteredRows = getFilteredSortedRows(normalized);
-            const visibleRows = sliceRows(filteredRows, normalized);
+            const window = resolveTableRowWindow({
+                pageIndex: normalized.pageIndex, pageSize: normalized.pageSize,
+                viewport: normalized.viewport, totalRows: filteredRows.length,
+            });
+            const visibleRows = filteredRows.slice(window.start, window.end);
             const allFilteredRowsSelected = areAllFilteredRowsSelected(
                 filteredRows,
                 normalized.selectedRowIds,
@@ -447,21 +470,30 @@ export function createInMemoryTableProvider<Row>(
             const pageResultCacheKey = buildPageResultCacheKey({
                 visibleRows,
                 state: normalized,
-                filteredRowCount: filteredRows.length,
                 allFilteredRowsSelected,
+                windowStart: window.start,
             });
-            const cached = pageResultCache.get(pageResultCacheKey);
+            // The full row order is canonicalized once; viewport cache keys do not
+            // repeatedly concatenate the entire result sequence.
+            const sequence = getFilteredRowSequenceKey(normalized, filteredRows);
+            let pages = pageResultCache.get(sequence);
+            if (!pages) {
+                pages = new Map();
+                cacheRecent(pageResultCache, sequence, pages);
+            }
+            const cached = pages.get(pageResultCacheKey);
             if (cached) return cached;
 
             const result: TablePageResult = {
                 totalRowCount: rowMetas.length,
                 filteredRowCount: filteredRows.length,
                 allFilteredRowsSelected,
-                filteredRowIds: filteredRows.map((row) => row.id),
+                filteredRowIds: getOrderedIds(normalized, filteredRows),
+                windowStart: window.start,
                 rows: buildPageRows(visibleRows, normalized),
                 summaryByColumnKey: {},
             };
-            pageResultCache.set(pageResultCacheKey, result);
+            cacheRecent(pages, pageResultCacheKey, result, 32);
 
             return result;
         },
@@ -507,15 +539,23 @@ export function createInMemoryTableProvider<Row>(
             const cached = filteredRowIdsCache.get(cacheKey);
             if (cached) return cached;
             const rows = getFilteredSortedRows(normalized);
-            return rows.map((row) => row.id);
+            return getOrderedIds(normalized, rows);
         },
 
-        async exportRows(state): Promise<TableExportResult> {
+        async exportRows(state, exactRowIds): Promise<TableExportResult> {
             const normalized = toTableQueryState(
                 normalizeTableControllerState(bootstrap, state),
             );
             const visibleColumns = getVisibleColumns(bootstrap, normalized);
-            const filteredRows = getFilteredSortedRows(normalized);
+            // Explicit checked data ignores every view restriction, but never widens
+            // beyond the committed population or silently drops an unavailable ID.
+            const filteredRows = exactRowIds === undefined
+                ? getFilteredSortedRows(normalized)
+                : sortRows([...new Set(exactRowIds)].map(id => {
+                    const row = rowMetaById.get(id);
+                    if (!row) throw new TableSelectionUnavailableError();
+                    return row;
+                }), normalized.sort);
             const exportColumns: string[] = [];
 
             for (const visibleColumn of visibleColumns) {

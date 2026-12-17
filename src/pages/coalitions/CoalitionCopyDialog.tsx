@@ -5,329 +5,99 @@ import { CompactSegmentedControl, type CompactSegmentedOption } from "@/componen
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import LazyIcon from "@/components/ui/LazyIcon";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
-import {
-    buildCoalitionCopyOutput,
-    type CoalitionCopyMode,
-    type CoalitionCopyNameMode,
-    type CoalitionViewRecord,
-} from "./coalitionsDomain";
+import { buildCoalitionCopyOutput, type CoalitionCopyMode, type CoalitionCopyNameMode, type CoalitionViewRecord } from "./coalitionsDomain";
 
-type CoalitionMemberVisibilityFilter = "active" | "all" | "deleted";
-type CoalitionCopyScope = "all" | "selected";
-type CoalitionCopyIssueTone = "warning" | "error";
+export type CoalitionCopyScope = "current" | "checked" | "shown";
+type MemberVisibility = "active" | "all" | "deleted";
 
-type CoalitionCopyIssue = {
-    tone: CoalitionCopyIssueTone;
-    message: string;
-};
-
-const COPY_SCOPE_OPTIONS: readonly CompactSegmentedOption<CoalitionCopyScope>[] = [
-    {
-        value: "selected",
-        label: "Selected",
-        title: "Copy only selected coalitions",
-        activeClassName: "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
-    },
-    {
-        value: "all",
-        label: "All",
-        title: "Copy all shown coalitions",
-        activeClassName: "border-sky-500/40 bg-sky-500/15 text-sky-800 dark:text-sky-200",
-    },
-] as const;
-
-const COPY_VALUE_OPTIONS: readonly CompactSegmentedOption<CoalitionCopyMode>[] = [
-    { value: "ids", label: "Ids", title: "Copy ids" },
+const VALUE_OPTIONS: readonly CompactSegmentedOption<CoalitionCopyMode>[] = [
+    { value: "ids", label: "IDs", title: "Copy exact IDs" },
     { value: "names", label: "Names", title: "Copy names" },
-] as const;
+];
+const PREFIX_OPTIONS: readonly CompactSegmentedOption<"qualified" | "plain">[] = [
+    { value: "qualified", label: "Prefixed", title: "Include AA: or guild: prefixes" },
+    { value: "plain", label: "Plain", title: "Omit prefixes" },
+];
+const LAYOUT_OPTIONS: readonly CompactSegmentedOption<CoalitionCopyNameMode>[] = [
+    { value: "flat", label: "One list", title: "Merge and deduplicate members" },
+    { value: "named", label: "By group", title: "Include coalition names" },
+];
 
-const COPY_QUALIFIER_OPTIONS: readonly CompactSegmentedOption<"qualified" | "plain">[] = [
-    {
-        value: "qualified",
-        label: "Prefixed",
-        title: "Include canonical prefixes",
-        activeClassName: "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200",
-    },
-    {
-        value: "plain",
-        label: "Plain",
-        title: "Omit prefixes",
-        activeClassName: "border-stone-500/30 bg-stone-500/10 text-stone-800 dark:text-stone-200",
-    },
-] as const;
-
-const COPY_LAYOUT_OPTIONS: readonly CompactSegmentedOption<CoalitionCopyNameMode>[] = [
-    {
-        value: "flat",
-        label: "Flat",
-        title: "Merge all values into one list",
-        activeClassName: "border-stone-500/30 bg-stone-500/10 text-stone-800 dark:text-stone-200",
-    },
-    {
-        value: "named",
-        label: "Named",
-        title: "Prefix each coalition with its name",
-        activeClassName: "border-indigo-500/40 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200",
-    },
-] as const;
-
-function getMemberVisibilityLabel(visibility: CoalitionMemberVisibilityFilter): string {
-    switch (visibility) {
-        case "active":
-            return "live members";
-        case "deleted":
-            return "deleted members";
-        case "all":
-        default:
-            return "all members";
-    }
-}
-
-function getCoalitionCopyEmptyMessage(mode: CoalitionCopyMode, memberVisibility: CoalitionMemberVisibilityFilter): string {
-    return mode === "ids"
-        ? `No ids for ${getMemberVisibilityLabel(memberVisibility)}`
-        : `No names for ${getMemberVisibilityLabel(memberVisibility)}`;
-}
-
-function CopyControlRow<T extends string>({
-    label,
-    value,
-    options,
-    onChange,
-}: {
-    label: string;
-    value: T;
-    options: readonly CompactSegmentedOption<T>[];
-    onChange: (value: T) => void;
-}) {
-    return (
-        <div className="flex flex-wrap items-center gap-1.5">
-            <div className="min-w-11 text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground/70">{label}</div>
-            <CompactSegmentedControl
-                ariaLabel={label}
-                value={value}
-                options={options}
-                onChange={onChange}
-            />
-        </div>
-    );
-}
-
-export default function CoalitionCopyDialog({
-    open,
-    coalition,
-    allCoalitions,
-    selectedCoalitions,
-    memberVisibility,
-    onOpenChange,
-}: {
+export default function CoalitionCopyDialog({ open, coalition, allCoalitions, selectedCoalitions, memberVisibility, initialScope, onOpenChange }: {
     open: boolean;
     coalition: CoalitionViewRecord | null;
     allCoalitions: CoalitionViewRecord[];
     selectedCoalitions: CoalitionViewRecord[];
-    memberVisibility: CoalitionMemberVisibilityFilter;
-    onOpenChange: (nextOpen: boolean) => void;
+    memberVisibility: MemberVisibility;
+    initialScope: CoalitionCopyScope;
+    onOpenChange: (open: boolean) => void;
 }) {
-    const [copyScope, setCopyScope] = useState<CoalitionCopyScope>("selected");
-    const [copyValue, setCopyValue] = useState<CoalitionCopyMode>("ids");
-    const [copyQualifier, setCopyQualifier] = useState<"qualified" | "plain">("qualified");
-    const [copyLayout, setCopyLayout] = useState<CoalitionCopyNameMode>("flat");
-    const [copyIssue, setCopyIssue] = useState<CoalitionCopyIssue | null>(null);
+    const [scope, setScope] = useState(initialScope);
+    const [value, setValue] = useState<CoalitionCopyMode>("ids");
+    const [prefix, setPrefix] = useState<"qualified" | "plain">("qualified");
+    const [layout, setLayout] = useState<CoalitionCopyNameMode>("flat");
+    const [issue, setIssue] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
 
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
+    const options = useMemo<readonly CompactSegmentedOption<CoalitionCopyScope>[]>(() => [
+        ...(coalition ? [{ value: "current" as const, label: "This group", title: `Copy ${coalition.name} matching members` }] : []),
+        ...(selectedCoalitions.length ? [{ value: "checked" as const, label: `Checked (${selectedCoalitions.length})`, title: "Copy checked groups, including groups outside the search" }] : []),
+        { value: "shown", label: `Shown (${allCoalitions.length})`, title: "Copy all groups and members matching search and member visibility" },
+    ], [coalition, selectedCoalitions.length, allCoalitions.length]);
 
-        setCopyScope("selected");
-        setCopyValue("ids");
-        setCopyQualifier("qualified");
-        setCopyLayout("flat");
-        setCopyIssue(null);
+    const targets = useMemo(() => scope === "current" ? (coalition ? [coalition] : []) : scope === "checked" ? selectedCoalitions : allCoalitions,
+        [scope, coalition, selectedCoalitions, allCoalitions]);
+    const preview = useMemo(() => buildCoalitionCopyOutput(targets, {
+        mode: value, qualified: prefix === "qualified", nameMode: layout,
+    }), [targets, value, prefix, layout]);
+
+    useEffect(() => {
+        setIssue(null);
         setCopied(false);
-    }, [coalition?.key, open]);
+    }, [preview.output]);
 
     useEffect(() => {
-        setCopyIssue(null);
-        setCopied(false);
-    }, [copyLayout, copyQualifier, copyScope, copyValue]);
-
-    useEffect(() => {
-        if (!copied) {
-            return undefined;
-        }
-
-        const timeoutId = globalThis.setTimeout(() => {
-            setCopied(false);
-        }, 1600);
-
-        return () => {
-            globalThis.clearTimeout(timeoutId);
-        };
+        if (!copied) return;
+        const timeoutId = setTimeout(() => setCopied(false), 1600);
+        return () => clearTimeout(timeoutId);
     }, [copied]);
 
-    const effectiveSelectedCoalitions = useMemo(() => {
-        if (!coalition) {
-            return [];
-        }
-
-        return selectedCoalitions.length > 0 ? selectedCoalitions : [coalition];
-    }, [coalition, selectedCoalitions]);
-
-    const selectedFallbackApplied = Boolean(coalition) && selectedCoalitions.length === 0;
-
-    const copyTargets = useMemo(() => {
-        return copyScope === "selected" ? effectiveSelectedCoalitions : allCoalitions;
-    }, [allCoalitions, copyScope, effectiveSelectedCoalitions]);
-
-    const previewOutput = useMemo(() => {
-        return buildCoalitionCopyOutput(copyTargets, {
-            mode: copyValue,
-            qualified: copyQualifier === "qualified",
-            nameMode: copyLayout,
-        });
-    }, [copyLayout, copyQualifier, copyTargets, copyValue]);
-
-    const previewPlaceholder = useMemo(() => {
-        if (copyTargets.length === 0) {
-            return copyScope === "selected" ? "No selected coalitions" : "No shown coalitions";
-        }
-
-        return getCoalitionCopyEmptyMessage(copyValue, memberVisibility);
-    }, [copyScope, copyTargets.length, copyValue, memberVisibility]);
-
-    const issueClassName = useMemo(() => cn(
-        "text-[11px] font-medium",
-        copyIssue?.tone === "warning" && "text-amber-800 dark:text-amber-200",
-        copyIssue?.tone === "error" && "text-destructive",
-    ), [copyIssue?.tone]);
-
-    const handleCopy = useCallback(async () => {
-        if (copyTargets.length === 0) {
-            setCopyIssue({
-                tone: "warning",
-                message: copyScope === "selected" ? "Nothing selected" : "Nothing shown",
-            });
-            setCopied(false);
-            return;
-        }
-
-        if (!previewOutput.output) {
-            setCopyIssue({
-                tone: "warning",
-                message: getCoalitionCopyEmptyMessage(copyValue, memberVisibility),
-            });
-            setCopied(false);
-            return;
-        }
-
-        if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
-            setCopyIssue({
-                tone: "error",
-                message: "Clipboard unavailable",
-            });
-            setCopied(false);
-            return;
-        }
-
+    const copy = useCallback(async () => {
         try {
-            await navigator.clipboard.writeText(previewOutput.output);
+            await navigator.clipboard.writeText(preview.output);
             setCopied(true);
-            setCopyIssue(previewOutput.skippedCount > 0
-                ? {
-                    tone: "warning",
-                    message: `${previewOutput.skippedCount} skipped`,
-                }
-                : null);
+            setIssue(null);
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            setCopyIssue({
-                tone: "error",
-                message,
-            });
-            setCopied(false);
+            setIssue(error instanceof Error ? error.message : String(error));
         }
-    }, [copyScope, copyTargets.length, copyValue, memberVisibility, previewOutput.output, previewOutput.skippedCount]);
+    }, [preview.output]);
 
-    const handleOpenChange = useCallback((nextOpen: boolean) => {
-        if (!nextOpen) {
-            setCopyIssue(null);
-            setCopied(false);
-        }
-
-        onOpenChange(nextOpen);
-    }, [onOpenChange]);
-
-    if (!coalition) {
-        return null;
-    }
-
+    const visibilityLabel = memberVisibility === "deleted" ? "deleted members" : memberVisibility === "active" ? "current members" : "members";
     return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="max-w-2xl gap-2 p-2.5 sm:max-h-[85vh]">
-                <DialogHeader className="space-y-1 pr-10 text-left">
-                    <DialogTitle className="text-left text-base font-semibold tracking-tight">Copy {coalition.name}</DialogTitle>
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-w-xl gap-3 p-3 sm:max-h-[85vh]">
+                <DialogHeader className="pr-8 text-left">
+                    <DialogTitle className="break-words text-left text-base">Copy {scope === "current" && coalition && coalition.visibleTotalMembers !== coalition.totalMembers ? "matching " : ""}{visibilityLabel}{scope === "current" && coalition ? ` · ${coalition.name}` : scope === "checked" ? " · Checked groups" : " · Shown groups"}</DialogTitle>
                 </DialogHeader>
-
-                <div className="space-y-2 overflow-y-auto pr-0.5">
-                    <div className="space-y-1.5 rounded-sm border border-border/70 bg-background/70 px-2 py-2">
-                        <CopyControlRow
-                            label="Scope"
-                            value={copyScope}
-                            options={COPY_SCOPE_OPTIONS}
-                            onChange={setCopyScope}
-                        />
-                        {copyScope === "selected" && selectedFallbackApplied ? (
-                            <div className="text-[11px] text-muted-foreground">Using the clicked coalition.</div>
-                        ) : null}
-                        <CopyControlRow
-                            label="Value"
-                            value={copyValue}
-                            options={COPY_VALUE_OPTIONS}
-                            onChange={setCopyValue}
-                        />
-                        <CopyControlRow
-                            label="Prefix"
-                            value={copyQualifier}
-                            options={COPY_QUALIFIER_OPTIONS}
-                            onChange={setCopyQualifier}
-                        />
-                        <CopyControlRow
-                            label="Layout"
-                            value={copyLayout}
-                            options={COPY_LAYOUT_OPTIONS}
-                            onChange={setCopyLayout}
-                        />
+                <div className="min-w-0 space-y-2 overflow-y-auto">
+                    <CompactSegmentedControl ariaLabel="Copy scope" value={scope} options={options} onChange={setScope} optionClassName="[@media(pointer:coarse)]:h-7" className="flex-wrap" />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <CompactSegmentedControl ariaLabel="Value" value={value} options={VALUE_OPTIONS} onChange={setValue} optionClassName="[@media(pointer:coarse)]:h-7" className="flex-wrap" />
+                        <CompactSegmentedControl ariaLabel="Prefix" value={prefix} options={PREFIX_OPTIONS} onChange={setPrefix} optionClassName="[@media(pointer:coarse)]:h-7" className="flex-wrap" />
+                        <CompactSegmentedControl ariaLabel="Layout" value={layout} options={LAYOUT_OPTIONS} onChange={setLayout} optionClassName="[@media(pointer:coarse)]:h-7" className="flex-wrap" />
                     </div>
-
-                    <div className="space-y-1.5 rounded-sm border border-border/70 bg-muted/10 px-2 py-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0 text-[11px] text-muted-foreground">
-                                {copyIssue ? <span className={issueClassName}>{copyIssue.message}</span> : previewPlaceholder}
-                            </div>
-                            <Button
-                                type="button"
-                                variant="default"
-                                size="sm"
-                                className="h-7 shrink-0 px-3 text-[11px]"
-                                onClick={handleCopy}
-                                disabled={!previewOutput.output}
-                            >
-                                <LazyIcon name={copied ? "CheckIcon" : "Copy"} size={13} className="shrink-0" />
-                                {copied ? "Copied" : "Copy"}
-                            </Button>
+                    <Textarea value={preview.output} readOnly placeholder="No matching values" className="min-h-28 resize-y font-mono text-xs" aria-label="Coalition copy preview" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs text-muted-foreground" role="status">
+                            {preview.tokenCount} {value === "ids" ? (preview.tokenCount === 1 ? "ID" : "IDs") : (preview.tokenCount === 1 ? "name" : "names")}
+                            {preview.skippedCount > 0 ? <span className="ml-2 text-amber-700 dark:text-amber-300">{preview.skippedCount} without exact {value === "ids" ? "ID" : "name"}</span> : null}
+                            {issue ? <span className="ml-2 text-destructive">{issue}</span> : null}
                         </div>
-
-                        <Textarea
-                            value={previewOutput.output}
-                            placeholder={previewPlaceholder}
-                            readOnly
-                            className="min-h-32 resize-y rounded-sm px-2 py-1.5 font-mono text-[11px] leading-4"
-                            aria-label="Coalition copy preview"
-                        />
+                        <Button size="sm" onClick={copy} disabled={!preview.output}>
+                            <LazyIcon name={copied ? "CheckIcon" : "Copy"} size={13} />
+                            {copied ? "Copied" : "Copy"}
+                        </Button>
                     </div>
                 </div>
             </DialogContent>

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { JSONValue } from "@/lib/internaltypes";
 
 import { DataTable, type ConfigColumns, type DataTableDensity, type DataTableHandle, type DataTableRowDetailsMode, type DataTableRowDetailsRenderContext, type DataTableStateSnapshot, type DataTableVirtualizationTuning, type OrderIdx, type TableRowSelection } from "./DataTable";
-import { areConfigColumnsEquivalent, mergeConfigColumnsState } from "./configColumnsState";
+import { areConfigColumnsEquivalent, sameSourceConfiguration, useConfigColumnsState } from "./configColumnsState";
 import type { TableRowId } from "./grid/types";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
 import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
@@ -21,22 +21,23 @@ function areRowsEquivalent(left: JSONValue[][], right: JSONValue[][]): boolean {
   return left.every((row, index) => row === right[index]);
 }
 
-function areSortsEquivalent(left: OrderIdx | OrderIdx[] | undefined, right: OrderIdx | OrderIdx[] | undefined): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (!left || !right) {
-    return left === right;
-  }
+function areSortsEquivalent(left: OrderIdx | OrderIdx[] | undefined, right: OrderIdx | OrderIdx[] | undefined,
+  leftColumns: readonly ConfigColumns[], rightColumns: readonly ConfigColumns[]): boolean {
+  if (left === right && leftColumns === rightColumns) return true;
+  if (!left || !right) return left === right;
 
   const leftItems = Array.isArray(left) ? left : [left];
   const rightItems = Array.isArray(right) ? right : [right];
-  if (leftItems.length !== rightItems.length) {
-    return false;
-  }
+  if (leftItems.length !== rightItems.length) return false;
 
-  return leftItems.every((item, index) => item.idx === rightItems[index]?.idx && item.dir === rightItems[index]?.dir);
+  // The response index is a transport position, not a column identity.
+  // Changing the projected measure at that position changes its default sort.
+  const key = (columns: readonly ConfigColumns[], idx: number) => {
+    const column = columns.find(candidate => candidate.index === idx);
+    return column ? getStableConfigColumnId(column) : `column:${idx}`;
+  };
+  return leftItems.every((item, index) => item.dir === rightItems[index].dir
+    && key(leftColumns, item.idx) === key(rightColumns, rightItems[index].idx));
 }
 
 export function InMemoryDataTable({
@@ -59,6 +60,14 @@ export function InMemoryDataTable({
   columnCustomization,
   showCustomize = showExports,
   toolbarLeadingActions,
+  toolbarFilterActions,
+  toolbarSearch,
+  additionalFilterCount,
+  showFilters = false,
+  matchingRowIds,
+  selectionReview,
+  selectionActions,
+  searchLabel,
   fillAvailableHeight = false,
   density,
   preferVirtualized = false,
@@ -89,6 +98,14 @@ export function InMemoryDataTable({
   columnCustomization?: TableColumnCustomization;
   showCustomize?: boolean;
   toolbarLeadingActions?: ReactNode;
+  toolbarFilterActions?: ReactNode;
+  toolbarSearch?: { value: string; onChange: (value: string) => void };
+  additionalFilterCount?: number;
+  showFilters?: boolean;
+  matchingRowIds?: readonly TableRowId[];
+  selectionReview?: { active: boolean; toggle: () => void; returnLabel?: string };
+  selectionActions?: ReactNode;
+  searchLabel?: string;
   fillAvailableHeight?: boolean;
   density?: DataTableDensity;
   preferVirtualized?: boolean;
@@ -103,25 +120,30 @@ export function InMemoryDataTable({
   const table = useRef<DataTableHandle>(null);
   const [dataState, setDataState] = useState(data);
   const sourceColumnsInfo = useMemo(() => ensureConfigColumnIds(columnsInfo), [columnsInfo]);
-  const [columnsState, setColumnsState] = useState(sourceColumnsInfo);
+  const [columnsState, setColumnsState] = useConfigColumnsState(sourceColumnsInfo);
   const [sortState, setSortState] = useState<OrderIdx | OrderIdx[] | undefined>(sort);
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const [snapshot, setSnapshot] = useState<DataTableStateSnapshot | undefined>(undefined);
-  const sourceColumnIdsRef = useRef(sourceColumnsInfo.map((column) => getStableConfigColumnId(column)));
-
-  useEffect(() => {
-    setDataState((current) => areRowsEquivalent(current, data) ? current : data);
-  }, [data]);
-
-  useEffect(() => {
-    const nextSourceColumnIds = sourceColumnsInfo.map((column) => getStableConfigColumnId(column));
-    const previousSourceColumnIds = sourceColumnIdsRef.current;
-    sourceColumnIdsRef.current = nextSourceColumnIds;
-    setColumnsState((current) => mergeConfigColumnsState(current, sourceColumnsInfo, previousSourceColumnIds, nextSourceColumnIds));
-  }, [sourceColumnsInfo]);
-
-  useEffect(() => {
-    setSortState((current) => areSortsEquivalent(current, sort) ? current : sort);
-  }, [sort]);
+  const [previousConfig, setPreviousConfig] = useState({ columns: sourceColumnsInfo, sort });
+  if (!areRowsEquivalent(dataState, data)) setDataState(data);
+  const defaultSortChanged = !areSortsEquivalent(previousConfig.sort, sort, previousConfig.columns, sourceColumnsInfo);
+  if (previousConfig.columns !== sourceColumnsInfo || defaultSortChanged) {
+    const sourceChanged = !sameSourceConfiguration(previousConfig.columns, sourceColumnsInfo);
+    setPreviousConfig({ columns: sourceColumnsInfo, sort });
+    if (defaultSortChanged) setSortState(sort);
+    else if (sourceChanged) {
+      const mapped = (Array.isArray(sortState) ? sortState : sortState ? [sortState] : []).flatMap(item => {
+        const key = previousConfig.columns.find(column => column.index === item.idx)?.columnId;
+        const next = sourceColumnsInfo.find(column => column.columnId === key);
+        return next ? [{idx: next.index, dir: item.dir}] : [];
+      });
+      setSortState(mapped);
+    }
+    if (sourceChanged) {
+      const known = new Set(sourceColumnsInfo.map(column => column.columnId));
+      setFilters(current => Object.fromEntries(Object.entries(current).filter(([key]) => key === "$search" || known.has(key))));
+    }
+  }
 
   const searchSet = useMemo(
     () => new Set<number>(highlightedRowIndexes ? Array.from(highlightedRowIndexes) : []),
@@ -130,7 +152,7 @@ export function InMemoryDataTable({
   const applyBasicCustomization = useCallback((items: TableColumnCustomizationItem[]) => {
     const nextColumns = applyGenericColumnCustomization(columnsState, items, sourceColumnsInfo);
     setColumnsState((current) => areConfigColumnsEquivalent(current, nextColumns) ? current : nextColumns);
-  }, [columnsState, sourceColumnsInfo]);
+  }, [columnsState, sourceColumnsInfo, setColumnsState]);
 
   const basicColumnCustomization = useMemo<TableColumnCustomization>(() => ({
     items: createGenericColumnCustomizationItems(columnsState),
@@ -160,22 +182,40 @@ export function InMemoryDataTable({
   }, [effectiveColumnCustomization, getCustomizationItemsForColumns]);
   const columnsReorderHandler = effectiveColumnCustomization ? handleColumnsReorderCommitted : undefined;
 
-  const toolbarNode = (
-    <TableToolbar
-      exportState={snapshot}
-      showCopy={showExports}
-      sourceSelection={sourceSelection}
-      rowSelection={rowSelection}
-      columnCustomization={effectiveColumnCustomization}
-      leadingActions={toolbarLeadingActions}
-    />
-  );
-
   const model = useMemo(() => createInMemoryDataTableModel({
     data: dataState,
     columnsInfo: columnsState,
     getRowId: getRowId ?? rowSelection?.getRowId,
   }), [columnsState, dataState, getRowId, rowSelection?.getRowId]);
+
+  const filterColumns = useMemo(() => columnsState.map(column => ({ key: getStableConfigColumnId(column), title: column.title })), [columnsState]);
+  const effectiveFilters = useMemo(() => selectionReview?.active ? {} : Object.fromEntries(Object.entries(filters)
+    .filter(([key, value]) => value.trim() && (key === "$search" || filterColumns.some(column => column.key === key)))
+    .map(([key, value]) => [key, value.trim()])), [filterColumns, filters, selectionReview?.active]);
+  const readySnapshot = snapshot && snapshot.provider === model.provider
+    && snapshot.queryState.matchingRowIds === matchingRowIds
+    && (!showFilters || JSON.stringify(snapshot.queryState.filters) === JSON.stringify(effectiveFilters)) ? snapshot : undefined;
+  const toolbarNode = (
+    <TableToolbar
+      exportState={readySnapshot}
+      showCopy={showExports}
+      sourceSelection={sourceSelection}
+      rowSelection={rowSelection}
+      columnCustomization={effectiveColumnCustomization}
+      leadingActions={toolbarLeadingActions}
+      filterActions={toolbarFilterActions}
+      domainSearch={toolbarSearch}
+      additionalFilterCount={additionalFilterCount}
+      filters={showFilters ? filters : undefined}
+      filterColumns={filterColumns}
+      onFiltersChange={showFilters ? setFilters : undefined}
+      selectionReview={selectionReview}
+      selectionActions={selectionActions}
+      matchingSelectionInHeader={rowSelection?.showRowNumber === false && !indexCellRenderer && showIndexColumn}
+      searchLabel={searchLabel}
+    />
+  );
+
 
   const tableNode = (
     <DataTable
@@ -206,6 +246,9 @@ export function InMemoryDataTable({
       setSort={setSortState}
       onColumnsReorderCommitted={effectiveColumnCustomization ? columnsReorderHandler : undefined}
       onSnapshotChange={setSnapshot}
+      filters={showFilters ? effectiveFilters : undefined}
+      matchingRowIds={matchingRowIds}
+      matchingSelectionIds={selectionReview && !selectionReview.active && rowSelection?.showRowNumber === false && !indexCellRenderer ? readySnapshot?.filteredRowIds ?? [] : undefined}
     />
   );
 

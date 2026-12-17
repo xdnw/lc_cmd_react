@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+
+export async function checkGrantRequests({ page, reset, visible, shot, touch }) {
+    const calls = [];
+    page.on("request", request => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith("/sse/")) calls.push({ command: decodeURIComponent(url.pathname.slice(5)).replaceAll("/", " "), args: Object.fromEntries(url.searchParams) });
+    });
+    const runs = command => calls.filter(entry => entry.command === command);
+    const click = locator => touch ? locator.tap() : locator.click();
+    const button = name => page.getByRole("button",{name,exact:true});
+    const dialog = () => page.getByRole("dialog").last();
+    const details = id => page.getByRole("region",{name:"Grant request #"+id,exact:true});
+    const inspect = async id => {
+        await click(button("Show details for "+id));
+        await visible(details(id));
+        return details(id);
+    };
+    const openQueue = async () => {
+        const browse = button("Browse tools");
+        if (await browse.isVisible()) await click(browse);
+        const nav = page.getByRole("link",{name:"Grant requests",exact:true}).first();
+        if (!await nav.isVisible()) await click(button("Economy"));
+        await click(nav);
+        await visible(page.getByRole("heading",{name:"Grant requests",exact:true}));
+        await visible(button("Show details for 63"));
+    };
+    const settledDialog = async () => dialog().evaluate(async element => {
+        await Promise.all(element.getAnimations({subtree:true}).filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined)));
+    });
+    const closeDialog = async () => {
+        await click(dialog().getByRole("button",{name:"Close",exact:true}));
+    };
+
+    await page.setViewportSize(touch ? { width:390,height:844 } : { width:1440,height:900 });
+    await reset("member");
+    await openQueue();
+    assert.equal(await button("Show details for 62").count(),0);
+    await click(button("New request"));
+    await visible(dialog().getByRole("button",{name:"Submit request",exact:true}));
+    await closeDialog();
+    await click(button("Refresh grant requests"));
+    await visible(button("Show details for 63"));
+    const mine = await inspect(63);
+    assert.equal(await mine.getByRole("button",{name:"Review and send",exact:true}).count(),0);
+    await visible(mine.getByRole("button",{name:"Cancel request",exact:true}));
+    await visible(mine.getByText("City target: 6",{exact:true}));
+    await visible(mine.getByText("City 5 → 6",{exact:true}));
+    await visible(button("New request"));
+    await visible(button("Refresh grant requests"));
+    await shot("grant-requests-member" + (touch?"-touch":""));
+    await click(mine.getByRole("button",{name:"Cancel request",exact:true}));
+    await mine.getByLabel("Reason (optional)").fill("No longer needed");
+    await click(mine.getByRole("button",{name:"Confirm cancellation",exact:true}));
+    await visible(dialog().getByText(/Grant request #63 rejected/));
+    assert.equal(runs("grant request reject_self").slice(-1)[0]?.args.request,"63");
+    assert.equal(runs("grant request reject_self").slice(-1)[0]?.args.reason,"No longer needed");
+    await closeDialog();
+    await button("Show details for 63").waitFor({state:"hidden"});
+    await click(button("Resolved"));
+    const cancelled = await inspect(63);
+    await visible(cancelled.getByText("No longer needed",{exact:true}));
+
+    await reset("officer");
+    await openQueue();
+    const uncertain = await inspect(62);
+    await visible(uncertain.getByText("Check transfer",{exact:true}));
+    await visible(uncertain.getByText("Stockpile target",{exact:true}));
+    assert.equal(await uncertain.getByRole("button",{name:"Review and send",exact:true}).count(),0);
+    await shot("grant-requests-officer" + (touch?"-touch":""));
+    const request = await inspect(63);
+    await click(request.getByRole("link",{name:"Transactions",exact:true}));
+    await visible(page.getByRole("heading",{name:"Transactions",exact:true}));
+    const direction = page.locator('select[aria-label="Direction"]');
+    const noteTag = page.locator('select[aria-label="Note tag"]');
+    assert.equal(await direction.inputValue(),"incoming");
+    if (!await noteTag.isVisible()) await click(page.getByRole("button",{name:/^Filters/}));
+    await noteTag.selectOption("grant");
+    await shot("grant-requests-recipient-transactions" + (touch?"-touch":""));
+    await page.goBack();
+    await visible(details(63));
+
+    await click(details(63).getByRole("button",{name:"Review and send",exact:true}));
+    await visible(dialog().getByRole("button",{name:"Send",exact:true}));
+    assert.equal(runs("grant request approve").slice(-1)[0]?.args.request,"63");
+    assert.equal(runs("transfer resources").length,0);
+    const review = dialog().getByRole("region",{name:"Transfer review",exact:true});
+    await visible(review.getByText("$58,100,000",{exact:true}));
+    await visible(review.getByText("#grant",{exact:true}));
+    await visible(review.getByText("Sender Guild",{exact:true}));
+    await visible(review.getByText("Copper Coast | Alliance",{exact:true}));
+    await settledDialog();
+    await shot("grant-requests-review" + (touch?"-touch":""));
+    await click(dialog().getByRole("button",{name:"Send",exact:true}));
+    await visible(dialog().getByText(/Successfully transferred funds/));
+    assert.equal(runs("transfer resources").slice(-1)[0]?.args.force,"true");
+    assert.equal(JSON.parse(runs("transfer resources").slice(-1)[0]?.args.calling_command)._grant_request,63);
+    await closeDialog();
+    await button("Show details for 63").waitFor({state:"hidden"});
+
+    const failed = await inspect(61);
+    await visible(failed.getByText("Requester estimate",{exact:true}));
+    await visible(failed.getByText("Project: SPACE_PROGRAM",{exact:true}));
+    await visible(failed.getByText("Space Program",{exact:true}));
+    await visible(failed.getByText("$18,000,000",{exact:true}));
+    await click(failed.getByRole("button",{name:"Review and send",exact:true}));
+    await visible(dialog().getByRole("button",{name:"Send",exact:true}));
+    const revisedReview = dialog().getByRole("region",{name:"Transfer review",exact:true});
+    await visible(revisedReview.getByText("$16,750,000",{exact:true}));
+    await visible(revisedReview.getByText("2,750",{exact:true}));
+    await visible(revisedReview.getByText("Funds will be escrowed if blockaded",{exact:true}));
+    await visible(revisedReview.getByText("Tax Account",{exact:true}));
+    await visible(revisedReview.getByText("1234",{exact:true}));
+    assert.equal(await revisedReview.getByText("$18,000,000",{exact:true}).count(),0);
+    await settledDialog();
+    await shot("grant-requests-revised-review" + (touch?"-touch":""));
+    await click(dialog().getByRole("button",{name:"Send",exact:true}));
+    assert.equal(runs("transfer resources").slice(-1)[0]?.args.transfer,"{money=16750000,steel=2750}");
+    await visible(dialog().getByText(/Insufficient funds\./));
+    await closeDialog();
+    await visible(details(61).getByRole("button",{name:"Review and send",exact:true}));
+    await click(details(61).getByRole("button",{name:"Reject",exact:true}));
+    await details(61).getByLabel("Reason (optional)").fill("Cannot fund right now");
+    await click(details(61).getByRole("button",{name:"Confirm rejection",exact:true}));
+    await visible(dialog().getByText(/Grant request #61 rejected/));
+    await closeDialog();
+    await click(button("Resolved"));
+    await visible(button("Show details for 63"));
+    await visible(button("Show details for 61"));
+    await inspect(60);
+    await visible(details(60).getByText("Approved",{exact:true}));
+    await visible(details(60).getByText("Already satisfied — no funds required",{exact:true}));
+    await inspect(61);
+    await visible(details(61).getByText("Cannot fund right now",{exact:true}));
+    await shot("grant-requests-resolved" + (touch?"-touch":""));
+    console.log("PASS Grant request member queue, own cancellation, officer queue, recipient transactions/note filter and return, actual confirmation, failed transfer remains pending, rejection/resolution");
+}

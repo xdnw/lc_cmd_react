@@ -32,6 +32,14 @@ function createState(overrides?: Partial<TableQueryState>): TableQueryState {
 }
 
 describe("grid query state", () => {
+    it("round-trips ordered criteria and explicit clearing; precedence affects the data key", () => {
+        const sort = [{ key: "wars", dir: "asc" as const }, { key: "end", dir: "desc" as const }];
+        const state = createState({ sort });
+        expect(parseTableQueryState(serializeTableQueryState(state, DEFAULTS))?.sort).toEqual(sort);
+        expect(serializeTableDataQueryState(state)).not.toBe(serializeTableDataQueryState({ ...state, sort: [...sort].reverse() }));
+        expect(parseTableQueryState(serializeTableQueryState({ sort: null }, DEFAULTS))).toEqual({ sort: null });
+    });
+
     it("drops default and transient controller fields", () => {
         const state = createState({
             pageIndex: 4,

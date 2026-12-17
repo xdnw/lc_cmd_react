@@ -175,13 +175,14 @@ function serializeStaticMapEntries(
 }
 
 const StaticMapRow = memo(function StaticMapRow(
-    { mapKey, value, valueBreakdown, displayMode, compact, onValueChange, rowRef }:
+    { mapKey, value, valueBreakdown, displayMode, compact, resourceLayout, onValueChange, rowRef }:
         {
             mapKey: string,
             value: string,
             valueBreakdown: TypeBreakdown,
             displayMode?: CommandInputDisplayMode,
             compact: boolean,
+            resourceLayout?: boolean,
             onValueChange: (key: string, value: string) => void,
             rowRef?: (node: HTMLDivElement | null) => void,
         }
@@ -194,9 +195,9 @@ const StaticMapRow = memo(function StaticMapRow(
         <div
             ref={rowRef}
             data-map-key={mapKey}
-            className={cn("grid min-w-0 gap-2", compact ? "grid-cols-[minmax(0,7rem)_1fr] items-center" : "grid-cols-[minmax(0,9rem)_1fr] items-center")}
+            className={cn("grid min-w-0 items-center gap-2", resourceLayout ? "grid-cols-[minmax(0,4.55rem)_minmax(0,1fr)] [&_input]:text-right [&_input::placeholder]:text-transparent" : compact ? "grid-cols-[minmax(0,7rem)_1fr]" : "grid-cols-[minmax(0,9rem)_1fr]")}
         >
-            <div className={cn("truncate text-[11px] font-medium text-muted-foreground", compact ? "pr-1" : "pr-2")}>{mapKey}</div>
+            <div className={cn("truncate text-[11px] font-medium text-muted-foreground", compact ? "pr-1" : "pr-2")}>{resourceLayout ? mapKey.charAt(0) + mapKey.slice(1).toLowerCase() : mapKey}</div>
             <div className="min-w-0">
                 <ArgInput
                     argName={`value-${mapKey}`}
@@ -368,6 +369,7 @@ function StaticKeyMapInput(
         focusStaticKeyRow(matchedKey);
     }, [clearTypeaheadBuffer, findStaticKeyMatch, focusStaticKeyRow, supportsStaticKeyTypeahead]);
 
+    const resourceLayout = children[0].element === "ResourceType";
     const { warningText, noteText } = useMemo(() => summarizeCollectionNotices(state.notices), [state.notices]);
     const extraItems = useMemo(() => toEntryItems(state.extraEntries), [state.extraEntries]);
     const staticRowRefs = useMemo(
@@ -377,7 +379,7 @@ function StaticKeyMapInput(
 
     return (
         <div className="min-w-0 space-y-2" onPasteCapture={handlePasteCapture} onKeyDownCapture={handleTypeaheadKeyDownCapture}>
-            <div className="space-y-1.5">
+            <div className={resourceLayout ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-x-3 gap-y-1" : "space-y-1.5"}>
                 {staticKeys.map((key) => (
                     <StaticMapRow
                         key={key}
@@ -386,6 +388,7 @@ function StaticKeyMapInput(
                         valueBreakdown={children[1]}
                         displayMode={displayMode}
                         compact={compact}
+                        resourceLayout={resourceLayout}
                         onValueChange={handleValueChange}
                         rowRef={staticRowRefs[key]}
                     />

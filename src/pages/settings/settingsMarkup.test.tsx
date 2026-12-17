@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,8 +6,13 @@ import type { SettingRow } from "./settingsDomain";
 import SettingsPage from "./index";
 import SettingRowComponent from "./components/SettingRow";
 
+// These explicit setting rows and columns do not consume the game-table default presets.
+vi.mock("@/lib/layouts", () => ({ DEFAULT_TABS: {} }));
+
 const useGuildSettingsDataMock = vi.hoisted(() => vi.fn());
 const useGuildSettingDialogsMock = vi.hoisted(() => vi.fn());
+
+vi.mock("./defenseChannelChoices", () => ({ useDefenseChannelChoices: () => ({ channels: [] }), channelMention: (value: string) => value }));
 
 vi.mock("./useGuildSettingsData", () => ({
     useGuildSettingsData: useGuildSettingsDataMock,
@@ -70,20 +75,22 @@ describe("settings markup rendering", () => {
         });
     });
 
-    it("renders setting descriptions and inline error notes through MarkupRenderer", () => {
+    it("keeps full descriptions reachable and renders inline blocker markup", () => {
         const row = createSettingRow();
 
+        const showHelp = vi.fn();
         render(
             <SettingRowComponent
                 row={row}
                 subgroupPosition="only"
                 onEdit={vi.fn()}
-                onShowHelp={vi.fn()}
+                onShowHelp={showHelp}
                 onRefreshSetting={vi.fn()}
             />,
         );
 
-        expect(screen.getByText("Alert Docs").tagName).toBe("STRONG");
+        fireEvent.click(screen.getByRole("button", { name: "Help for Alerts.channel" }));
+        expect(showHelp).toHaveBeenCalledWith(row);
 
         const detailsLink = screen.getByRole("link", { name: "https://example.com/errors" });
         expect(detailsLink.getAttribute("href")).toBe("https://example.com/errors");

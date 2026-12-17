@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SettingRow } from "../settingsDomain";
 import SettingsValidationDialog from "./SettingsValidationDialog";
 
+// These explicit setting rows and columns do not consume the game-table default presets.
+vi.mock("@/lib/layouts", () => ({ DEFAULT_TABS: {} }));
+
 const cheapnessCallMock = vi.hoisted(() => vi.fn());
 const errorsCallMock = vi.hoisted(() => vi.fn());
 
@@ -25,6 +28,7 @@ vi.mock("@/pages/custom_table/InMemoryDataTable", () => ({
     InMemoryDataTable: ({
         columnsInfo,
         data,
+        getRowId,
         rowSelection,
         sourceSelection,
         columnCustomization,
@@ -38,8 +42,9 @@ vi.mock("@/pages/custom_table/InMemoryDataTable", () => ({
             customCellRenderers?: Record<string, (props: Record<string, unknown>) => React.ReactNode>;
         }>;
         data: unknown[][];
+        getRowId?: (row: unknown[], rowIdx: number) => string | number | null | undefined;
         rowSelection?: {
-            getRowId: (row: unknown[], rowIdx: number) => string | number | null | undefined;
+            getRowId?: (row: unknown[], rowIdx: number) => string | number | null | undefined;
             selectedIds: ReadonlySet<string | number>;
             onSelectedIdsChange: (selectedIds: Set<string | number>) => void;
             copySelection?: {
@@ -75,7 +80,7 @@ vi.mock("@/pages/custom_table/InMemoryDataTable", () => ({
                 <table>
                     <tbody>
                         {data.map((row, rowIdx) => {
-                            const rowId = rowSelection?.getRowId(row, rowIdx);
+                            const rowId = (getRowId ?? rowSelection?.getRowId)?.(row, rowIdx);
                             const checked = rowId != null && rowSelection ? rowSelection.selectedIds.has(rowId) : false;
 
                             return (
@@ -196,6 +201,7 @@ describe("SettingsValidationDialog", () => {
             <SettingsValidationDialog
                 open
                 onOpenChange={vi.fn()}
+                onInspectSetting={vi.fn()}
                 rows={[
                     createSettingRow("ALLIANCE_ID", "Rose"),
                     createSettingRow("API_KEY", "token"),
@@ -212,11 +218,21 @@ describe("SettingsValidationDialog", () => {
         expect(screen.getByTestId("selected-copy-selection").textContent).toContain("Copy selected settings:ALLIANCE_ID,API_KEY");
     });
 
+    it("focuses the original setting using its key, not its displayed title", () => {
+        const inspect = vi.fn();
+        render(<SettingsValidationDialog open onOpenChange={vi.fn()} onInspectSetting={inspect}
+            rows={[createSettingRow("ALLIANCE_ID", "Rose")]} />);
+        fireEvent.click(screen.getByRole("button", { name: "View Registered alliances" }));
+        expect(inspect).toHaveBeenCalledWith("ALLIANCE_ID");
+        expect(cheapnessCallMock).not.toHaveBeenCalled();
+    });
+
     it("passes shared copy and customization inputs to the table layer", () => {
         render(
             <SettingsValidationDialog
                 open
                 onOpenChange={vi.fn()}
+                onInspectSetting={vi.fn()}
                 rows={[
                     createSettingRow("ALLIANCE_ID", "Rose"),
                     createSettingRow("API_KEY", "token"),
@@ -253,6 +269,7 @@ describe("SettingsValidationDialog", () => {
             <SettingsValidationDialog
                 open
                 onOpenChange={vi.fn()}
+                onInspectSetting={vi.fn()}
                 rows={[
                     createSettingRow("ALLIANCE_ID", "Rose"),
                     createSettingRow("API_KEY", "token"),
@@ -260,7 +277,7 @@ describe("SettingsValidationDialog", () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: /run validation/i }));
+        fireEvent.click(screen.getByRole("button", { name: /check selected/i }));
 
         await waitFor(() => {
             expect(cheapnessCallMock).toHaveBeenCalledWith({
@@ -278,7 +295,7 @@ describe("SettingsValidationDialog", () => {
         });
 
         await waitFor(() => {
-            expect(screen.getByText("Success")).toBeTruthy();
+            expect(screen.getByText("No issues found")).toBeTruthy();
             expect(screen.getByText(/Failed: Remote validation failed/i)).toBeTruthy();
         });
     });
@@ -290,16 +307,17 @@ describe("SettingsValidationDialog", () => {
             <SettingsValidationDialog
                 open
                 onOpenChange={vi.fn()}
+                onInspectSetting={vi.fn()}
                 rows={[
                     createSettingRow("ALLIANCE_ID", "Rose"),
                 ]}
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: /run validation/i }));
+        fireEvent.click(screen.getByRole("button", { name: /check selected/i }));
 
         await waitFor(() => {
-            expect(screen.getByRole("alert").textContent).toContain("Failed to determine validation cheapness");
+            expect(screen.getByRole("alert").textContent).toContain("Could not start settings check");
         });
 
         fireEvent.click(screen.getByRole("button", { name: /^Dismiss$/i }));
@@ -327,6 +345,7 @@ describe("SettingsValidationDialog", () => {
             <SettingsValidationDialog
                 open
                 onOpenChange={vi.fn()}
+                onInspectSetting={vi.fn()}
                 rows={[
                     createSettingRow("ALLIANCE_ID", "Rose"),
                     createSettingRow("API_KEY", "token"),
@@ -334,7 +353,7 @@ describe("SettingsValidationDialog", () => {
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: /run validation/i }));
+        fireEvent.click(screen.getByRole("button", { name: /check selected/i }));
 
         await waitFor(() => {
             expect(screen.getByRole("button", { name: /cancel/i })).toBeTruthy();
@@ -348,7 +367,7 @@ describe("SettingsValidationDialog", () => {
         });
 
         expect(errorsCallMock).toHaveBeenCalledTimes(1);
-        expect(screen.getByText("Success")).toBeTruthy();
-        expect(screen.getAllByText("Not run").length).toBeGreaterThan(0);
+        expect(screen.getByText("No issues found")).toBeTruthy();
+        expect(screen.getAllByText("Not checked").length).toBeGreaterThan(0);
     });
 });

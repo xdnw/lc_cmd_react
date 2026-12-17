@@ -6,44 +6,42 @@ import Color from "../renderer/Color.js";
 import { ObjectColumnRender } from "@/pages/custom_table/DataTable.js";
 import { JSONValue } from "@/lib/internaltypes.js";
 import { Link } from "react-router-dom";
-import { LAYOUT_RENDERER_DISPLAYS } from "@/lib/layoutRenderers";
+import { LAYOUT_RENDERER_CONFIGS } from "@/lib/layoutRenderers";
 import { formatResourceMapText } from "./resourceMap";
 
 const LazySimpleChart = lazy(() => import("../../pages/graphs/SimpleChart.js"));
 const LazySanitizedHtml = lazy(() => import("./SanitizedHtml"));
 
 type CommandOptionName = keyof typeof COMMANDS.options & string;
-type LayoutRendererType = keyof typeof LAYOUT_RENDERER_DISPLAYS & string;
+type LayoutRendererType = keyof typeof LAYOUT_RENDERER_CONFIGS & string;
 
 const CORE_RENDERERS = {
-    money: { display: money },
-    comma: { display: formatSi },
+    money: { display: money, cellKind: "money" },
+    comma: { display: formatSi, cellKind: "number" },
     color: { display: color },
-    time: { display: time },
-    time_ms: { display: time_ms },
-    diff_ms: { display: diff_ms },
-    duration_min: { display: duration_min },
-    normal: { display: autoMarkdown },
+    time: { display: time, cellKind: "date-sec" },
+    time_ms: { display: time_ms, cellKind: "date-ms" },
+    diff_ms: { display: diff_ms, cellKind: "date-ms" },
+    duration_min: { display: duration_min, cellKind: "number" },
+    normal: { display: autoMarkdown, cellKind: "markdown" },
     text: undefined,
     json: { display: json },
     graph: { display: graph as unknown as (value: JSONValue) => ReactNode, isHtml: true },
     html: { display: html },
-    duration_day: { display: duration_day },
-    percent_100: { display: percent_100 },
-    percent: { display: percent },
-    duration_ms: { display: duration_ms },
+    duration_day: { display: duration_day, cellKind: "number" },
+    percent_100: { display: percent_100, cellKind: "number" },
+    percent: { display: percent, cellKind: "number" },
+    duration_ms: { display: duration_ms, cellKind: "number" },
     numeric_map: { display: numericMap },
     resource_map: { display: resourceMap },
-    turn_to_date: { display: formatTurnsToDate },
+    turn_to_date: { display: formatTurnsToDate, cellKind: "number" },
 } as const satisfies Record<string, ObjectColumnRender | undefined>;
 
 export type NamedRendererType = keyof typeof CORE_RENDERERS | LayoutRendererType;
 export type EnumRendererType = `enum:${CommandOptionName}`;
 export type RendererType = NamedRendererType | EnumRendererType;
 
-const layoutRenderers = Object.fromEntries(
-    Object.entries(LAYOUT_RENDERER_DISPLAYS).map(([id, display]) => [id, { display }]),
-) as Record<LayoutRendererType, ObjectColumnRender | undefined>;
+const layoutRenderers = LAYOUT_RENDERER_CONFIGS;
 
 export const RENDERERS = {
     ...CORE_RENDERERS,
@@ -227,6 +225,7 @@ export function getRenderer(type: string): ObjectColumnRender | undefined {
             return {
                 display: (value: string | number | boolean | number[]) => options[value as number],
                 isEnum: true,
+                cellKind: "badge",
                 options: options,
             };
         } catch (e) {

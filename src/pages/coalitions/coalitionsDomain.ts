@@ -7,6 +7,10 @@ export type CoalitionRenameCommandPath = ["coalitions", "rename"];
 type CoalitionKnownCommandPath = AnyCommandPath | CoalitionRenameCommandPath;
 
 export const COALITION_GUILD_ID_THRESHOLD = 2_147_483_647;
+export type CoalitionSubject = { id: number; name: string };
+export function alliancePolicyToken(id: number): string | undefined {
+    return Number.isInteger(id) && id > 0 && id <= COALITION_GUILD_ID_THRESHOLD ? `AA:${id}` : undefined;
+}
 export const COALITION_LIST_QUERY_ARGS = Object.freeze({}) satisfies Record<string, never>;
 
 export const COALITION_COMMANDS = {
@@ -67,6 +71,7 @@ export type CoalitionRecord = {
     key: string;
     name: string;
     description?: string;
+    listed: boolean;
     members: CoalitionMemberRecord[];
     allianceMembers: CoalitionMemberRecord[];
     guildMembers: CoalitionMemberRecord[];
@@ -203,6 +208,36 @@ export function formatCoalitionMemberToken(
     return qualifyCoalitionMemberValue(member.kind, rawValue);
 }
 
+/** A mutation must identify the member, not merely find a similarly named guild. */
+export function getExactCoalitionMemberToken(member: CoalitionMemberRecord): string {
+    if (member.idText) return formatCoalitionMemberToken(member, { value: "id" });
+    // The endpoint itself uses this exact token as the name of a deleted entry.
+    if (member.deleted && /^(?:guild|aa):[1-9]\d*$/i.test(member.name)) return member.name;
+    return "";
+}
+
+export type CoalitionMemberGroups = ReadonlyMap<string, readonly CoalitionRecord[]>;
+
+export function coalitionMemberIdentityKey(member: CoalitionMemberRecord): string {
+    return getExactCoalitionMemberToken(member).toLowerCase();
+}
+
+export function indexCoalitionMemberGroups(coalitions: readonly CoalitionRecord[]): CoalitionMemberGroups {
+    const groups = new Map<string, CoalitionRecord[]>();
+    for (const coalition of coalitions) {
+        const seen = new Set<string>();
+        for (const member of coalition.members) {
+            const key = coalitionMemberIdentityKey(member);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            const entries = groups.get(key);
+            if (entries) entries.push(coalition);
+            else groups.set(key, [coalition]);
+        }
+    }
+    return groups;
+}
+
 export function getCoalitionMemberKind(id: number): CoalitionMemberKind {
     return Number.isFinite(id) && id > COALITION_GUILD_ID_THRESHOLD ? "guild" : "alliance";
 }
@@ -210,8 +245,12 @@ export function getCoalitionMemberKind(id: number): CoalitionMemberKind {
 export function toCoalitionMemberRecord(member: WebCoalitionMember, index = 0): CoalitionMemberRecord {
     const id = Number(member.id);
     const isSafeId = Number.isSafeInteger(id);
-    const idText = formatSafeId(id, isSafeId);
+    // MessagePack may retain a long as bigint; do not round it through Number.
+    const rawId: unknown = member.id;
+    const exactRawId = typeof rawId === "bigint" || typeof rawId === "string" ? String(rawId) : undefined;
     const name = normalizeCoalitionName(member.name);
+    const deletedId = member.deleted ? /^(?:guild|aa):([1-9]\d*)$/i.exec(name)?.[1] : undefined;
+    const idText = exactRawId && /^[1-9]\d*$/.test(exactRawId) ? exactRawId : formatSafeId(id, isSafeId) ?? deletedId;
     const kind = getCoalitionMemberKind(id);
     const displayToken = formatCoalitionMemberToken({ kind, idText, name });
 
@@ -235,7 +274,7 @@ export function normalizeCoalitions(data: WebCoalitions | undefined): CoalitionR
     }
 
     const normalizedCoalitions = coalitions
-        .map((coalition, coalitionIndex) => {
+        .map((coalition) => {
             const name = normalizeCoalitionName(coalition.name);
             const description = resolveCoalitionDescription(coalition, name);
             const members = Array.isArray(coalition.members)
@@ -246,7 +285,8 @@ export function normalizeCoalitions(data: WebCoalitions | undefined): CoalitionR
             const deletedMembers = members.filter((member) => member.deleted).length;
 
             return {
-                key: `coalition:${coalitionIndex}`,
+                key: `coalition:${name.toLowerCase()}`,
+                listed: true,
                 name,
                 description,
                 members,
@@ -265,7 +305,8 @@ export function normalizeCoalitions(data: WebCoalitions | undefined): CoalitionR
         }
 
         return [{
-            key: `coalition:known:${coalition.name.toLowerCase()}`,
+            key: `coalition:${coalition.name.toLowerCase()}`,
+            listed: false,
             name: coalition.name,
             description: coalition.description,
             members: [],

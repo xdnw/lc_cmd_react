@@ -1,4 +1,5 @@
 import ArgInput from "./ArgInput";
+import { bankDepositArgumentPresentation, bankResourceMapBreakdown } from "./bankResourceArguments";
 import { Argument, BaseCommand } from "../../utils/Command";
 import {
     forwardRef,
@@ -6,12 +7,14 @@ import {
     useCallback,
     useEffect,
     useImperativeHandle,
+    useId,
     useLayoutEffect,
     useMemo,
     useRef,
     useState,
     type CSSProperties,
     type FocusEvent,
+    type ReactNode,
 } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 
@@ -34,13 +37,20 @@ import {
 import { serializeBooleanValue } from "./booleanValueUtils";
 import { isEditableTarget } from "./commandLaunchUtils";
 import { getPastedText } from "./pasteUtils";
+import { Button } from "@/components/ui/button";
+import LazyIcon from "@/components/ui/LazyIcon";
+
+export type CommandArgumentInputRenderer = (arg: Argument, value: string, setValue: (value: string) => void) => ReactNode | undefined;
 
 interface CommandProps {
     command: BaseCommand;
     overrideName?: string;
     showTitle?: boolean;
+    compactExecution?: boolean;
+    visibleOptionalArguments?: readonly string[];
     autoFocusFirstField?: boolean;
     filterArguments: (arg: Argument) => boolean;
+    renderArgumentInput?: CommandArgumentInputRenderer;
     initialValues: { [key: string]: string };
     displayMode?: CommandInputDisplayMode;
     forceMountAll?: boolean;
@@ -63,6 +73,7 @@ export type CommandComponentHandle = {
 
 type CommandArgEntry = {
     arg: Argument;
+    label: string;
     breakdown: TypeBreakdown;
     typeDesc: string;
     examples: readonly string[];
@@ -121,17 +132,20 @@ function getCachedArgBreakdown(arg: Argument): TypeBreakdown {
 }
 
 function buildCommandArgEntry(command: BaseCommand, arg: Argument): CommandArgEntry {
-    const groupId = arg.arg.group ?? null;
+    const bankDeposit = command.getPathString() === "bank deposit";
+    const presentation = bankDeposit ? bankDepositArgumentPresentation(arg.name) : undefined;
+    const groupId = presentation?.delivery ? 4 : arg.arg.group ?? null;
 
     return {
         arg,
-        breakdown: getCachedArgBreakdown(arg),
+        label: presentation?.label ?? formatArgumentLabel(arg.name),
+        breakdown: bankDeposit ? bankResourceMapBreakdown(getCachedArgBreakdown(arg)) : getCachedArgBreakdown(arg),
         typeDesc: arg.getTypeDesc(),
         examples: arg.getExamples(),
         description: arg.arg.desc ?? "",
         groupId,
-        groupTitle: groupId == null ? "" : command.command.groups?.[groupId] ?? "",
-        groupDescription: groupId == null ? "" : command.command.group_descs?.[groupId] ?? "",
+        groupTitle: presentation?.delivery ? "Delivery" : groupId == null ? "" : command.command.groups?.[groupId] ?? "",
+        groupDescription: presentation?.delivery || groupId == null ? "" : command.command.group_descs?.[groupId] ?? "",
     };
 }
 
@@ -262,7 +276,7 @@ function buildGroupedArgs(argsArr: CommandArgEntry[]): CommandArgGroup[] {
         const entry = argsArr[i];
         if (entry.groupId == null) {
             groupedArgs.push({
-                key: `${entry.arg.name}-${i}`,
+                key: entry.arg.name,
                 groupId: null,
                 groupTitle: "",
                 groupDescription: "",
@@ -273,7 +287,7 @@ function buildGroupedArgs(argsArr: CommandArgEntry[]): CommandArgGroup[] {
 
         if (entry.groupId !== lastGroupId || !lastGroup) {
             lastGroup = {
-                key: `group-${entry.groupId}-${i}`,
+                key: `group-${entry.groupId}-${entry.arg.name}`,
                 groupId: entry.groupId,
                 groupTitle: entry.groupTitle,
                 groupDescription: entry.groupDescription,
@@ -343,7 +357,8 @@ function findArgContainer(root: ParentNode | null, argName: string): HTMLElement
     }
 
     const matches = Array.from(root.querySelectorAll<HTMLElement>("[data-arg-name]"));
-    return matches.find((element) => element.dataset.argName === argName) ?? null;
+    const card = matches.find((element) => element.dataset.argName === argName);
+    return card?.querySelector<HTMLElement>("[data-command-argument-input]") ?? card ?? null;
 }
 
 function collectPrewarmNames(items: readonly CommandRowItem[], startIndex: number, endIndex: number): Set<string> {
@@ -386,16 +401,23 @@ const CommandGroupHeader = memo(function CommandGroupHeader({
     );
 });
 
+function formatArgumentLabel(name: string): string {
+    const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 const CommandArgCard = memo(function CommandArgCard({
     entry,
     displayMode,
     compact,
+    compactExecution,
     trackFocusedArg,
     handleFocusCapture,
     fieldState,
     setFieldState,
     setOutput,
     commitOutput,
+    renderArgumentInput,
     forceMountAll,
     prewarm,
     autoFocusOnMount,
@@ -406,12 +428,14 @@ const CommandArgCard = memo(function CommandArgCard({
     entry: CommandArgEntry;
     displayMode: CommandInputDisplayMode;
     compact: boolean;
+    compactExecution: boolean;
     trackFocusedArg: boolean;
     handleFocusCapture: (event: FocusEvent<HTMLDivElement>) => void;
     fieldState: CommandFieldState;
     setFieldState: (updater: CommandFieldStateUpdater) => void;
     setOutput: (key: string, value: string) => void;
     commitOutput: (key: string, value: string) => void;
+    renderArgumentInput?: CommandArgumentInputRenderer;
     forceMountAll?: boolean;
     prewarm?: boolean;
     autoFocusOnMount?: boolean;
@@ -421,13 +445,22 @@ const CommandArgCard = memo(function CommandArgCard({
 }) {
     const { arg } = entry;
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const inputRef = useRef<HTMLDivElement | null>(null);
+    const labelId = useId();
+    const helpId = useId();
+    const [helpOpen, setHelpOpen] = useState(false);
+    const toggleHelp = useCallback(() => setHelpOpen(open => !open), []);
+    // Layout only: simple numeric and boolean bindings fit in one aligned row.
+    // Selectors, collections, and free text keep the full field width.
+    const scalar = compactExecution && entry.breakdown.child == null && /^(?:int|integer|long|double|number|boolean)$/i.test(entry.breakdown.element);
+    const hasHelp = Boolean(entry.description || entry.typeDesc || entry.examples.length);
 
     useLayoutEffect(() => {
         if (!autoFocusOnMount) {
             return;
         }
 
-        if (!focusPrimaryCommandTarget(containerRef.current)) {
+        if (!focusPrimaryCommandTarget(inputRef.current ?? containerRef.current)) {
             return;
         }
 
@@ -438,16 +471,27 @@ const CommandArgCard = memo(function CommandArgCard({
         <div
             ref={containerRef}
             className={cn(
-                "w-full rounded-md border border-border/60 bg-background/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors",
-                compact ? "p-px" : "p-0.5",
+                "w-full transition-colors",
+                compactExecution ? cn("py-0.5 [@media(pointer:coarse)]:[&_input[type=text]]:min-h-9 [@media(pointer:coarse)]:[&_input[type=number]]:min-h-9 [@media(pointer:coarse)]:[&_[role=radio]]:min-h-9 [@media(pointer:coarse)]:[&_[role=radio]]:min-w-11", scalar ? "grid grid-cols-[minmax(0,1fr)_minmax(9rem,1.1fr)] items-start gap-x-3 gap-y-1 sm:max-w-lg" : "space-y-1") : cn("rounded-md border border-border/60 bg-background/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]", compact ? "p-px" : "p-0.5"),
                 jumpMatched && "border-primary/40 bg-primary/5",
                 jumpActive && "ring-2 ring-primary/60 ring-offset-1 ring-offset-background",
             )}
             data-arg-name={arg.name}
+            role={compactExecution ? "group" : undefined}
+            aria-labelledby={compactExecution ? labelId : undefined}
             onFocusCapture={trackFocusedArg ? handleFocusCapture : undefined}
             style={ARG_CARD_VISIBILITY_STYLE}
         >
-            {displayMode !== "focus-pane" && (
+            {compactExecution ? (
+                <div className="flex min-w-0 items-center gap-1 self-start">
+                    <span id={labelId} className="min-w-0 text-sm font-medium leading-snug" title={arg.name}>{entry.label}</span>
+                    {hasHelp && <Button type="button" variant="ghost" size="iconSm" className="shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-9"
+                        aria-label={`Help for ${entry.label}`} title={`Help for ${entry.label}`}
+                        aria-controls={helpId} aria-expanded={helpOpen} onClick={toggleHelp}>
+                        <LazyIcon name="CircleHelp" className="size-3.5" />
+                    </Button>}
+                </div>
+            ) : displayMode !== "focus-pane" && (
                 <ArgDescComponent
                     entry={entry}
                     includeType={!compact}
@@ -456,12 +500,12 @@ const CommandArgCard = memo(function CommandArgCard({
                     compact={compact}
                 />
             )}
-            <ArgFieldShell displayMode={displayMode} className={displayMode !== "focus-pane" ? "rounded-t-none" : ""} isOptional={arg.arg.optional}>
+            <ArgFieldShell displayMode={displayMode} className={compactExecution ? "border-0 border-l-0 bg-transparent p-0 shadow-none focus-within:ring-0" : displayMode !== "focus-pane" ? "rounded-t-none" : ""} isOptional={arg.arg.optional}>
                 {displayMode === "focus-pane" && (
                     <span className="w-24 shrink-0 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{arg.name}</span>
                 )}
-                <div className="min-w-0 flex-1">
-                    <ArgInput
+                <div ref={inputRef} data-command-argument-input="true" className="min-w-0 flex-1">
+                    {renderArgumentInput?.(arg, fieldState.displayValue, value => setOutput(arg.name, value)) ?? <ArgInput
                         argName={arg.name}
                         breakdown={entry.breakdown}
                         min={arg.arg.min}
@@ -475,9 +519,15 @@ const CommandArgCard = memo(function CommandArgCard({
                         isOptional={arg.arg.optional}
                         setOutputValue={setOutput}
                         setCommittedValue={commitOutput}
-                    />
+                    />}
                 </div>
             </ArgFieldShell>
+            {compactExecution && helpOpen && <div id={helpId} className="col-span-full border-l-2 border-border pl-2 py-1 text-xs text-muted-foreground space-y-1">
+                {entry.description && <MarkupRenderer content={entry.description} />}
+                {entry.typeDesc && entry.typeDesc !== entry.description && <MarkupRenderer content={entry.typeDesc} />}
+                {entry.examples.length > 0 && <p>{entry.examples.join(" · ")}</p>}
+                <p><code>{arg.name}</code>{arg.arg.optional ? " · Optional" : ""}</p>
+            </div>}
         </div>
     );
 });
@@ -506,8 +556,11 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
     command,
     overrideName,
     showTitle = true,
+    compactExecution = false,
     autoFocusFirstField = false,
     filterArguments,
+    renderArgumentInput,
+    visibleOptionalArguments,
     initialValues,
     setOutput,
     displayMode = "card",
@@ -521,6 +574,9 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
     const [commandPasteError, setCommandPasteError] = useState<string>("");
     const [focusedArgName, setFocusedArgName] = useState<string | null>(null);
     const [fieldStates, setFieldStates] = useState<CommandFieldStateMap>({});
+    const [showAllOptions, setShowAllOptions] = useState(false);
+    const [usedOptionalNames, setUsedOptionalNames] = useState<Set<string>>(() => new Set());
+    const firstFocusCommandRef = useRef<BaseCommand | null>(null);
     const [prewarmedArgNames, setPrewarmedArgNames] = useState<Set<string>>(() => new Set());
     const [pendingFocusArgName, setPendingFocusArgName] = useState<string | null>(null);
     const previousInitialValuesSignatureRef = useRef<string | null>(null);
@@ -528,17 +584,33 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
     const pendingFocusedArgNameRef = useRef<string | null>(null);
     const pendingFocusedArgTimeoutRef = useRef<number | null>(null);
 
-    const argEntries = useMemo(() => command.getArguments().filter(filterArguments).map((arg) => buildCommandArgEntry(command, arg)), [command, filterArguments]);
-    const normalizedInitialValues = useMemo(() => normalizeCommandInitialValues(argEntries, initialValues), [argEntries, initialValues]);
+    // Disclosure never controls normalization, paste handling or draft synchronization.
+    const allEntries = useMemo(() => command.getArguments().map((arg) => buildCommandArgEntry(command, arg)), [command]);
+    const availableEntries = useMemo(() => allEntries.filter((entry) => filterArguments(entry.arg)), [allEntries, filterArguments]);
+    const normalizedInitialValues = useMemo(() => normalizeCommandInitialValues(allEntries, initialValues), [allEntries, initialValues]);
+    const hasDraftValue = useCallback((name: string) => {
+        const state = fieldStates[name];
+        return state ? Boolean(state.displayValue || state.committedValue) : Boolean(normalizedInitialValues[name]);
+    }, [fieldStates, normalizedInitialValues]);
+    const argEntries = useMemo(() => !compactExecution || showAllOptions || forceMountAll
+        ? availableEntries
+        : availableEntries.filter(({ arg }) => !arg.arg.optional || visibleOptionalArguments?.includes(arg.name) || hasDraftValue(arg.name) || usedOptionalNames.has(arg.name)),
+    [availableEntries, compactExecution, forceMountAll, hasDraftValue, showAllOptions, usedOptionalNames, visibleOptionalArguments]);
+    const hiddenEntries = useMemo(() => {
+        const visibleNames = new Set(argEntries.map(entry => entry.arg.name));
+        return availableEntries.filter(entry => !visibleNames.has(entry.arg.name));
+    }, [availableEntries, argEntries]);
+    const canHideUnset = compactExecution && argEntries.some(entry => entry.arg.arg.optional && !visibleOptionalArguments?.includes(entry.arg.name) && !hasDraftValue(entry.arg.name));
     const groupedArgs = useMemo(() => buildGroupedArgs(argEntries), [argEntries]);
     const virtualRows = useMemo(() => buildVirtualRows(groupedArgs), [groupedArgs]);
     const initialValuesSignature = useMemo(() => serializeInitialValues(normalizedInitialValues), [normalizedInitialValues]);
-    const compact = isCompactMode(displayMode);
-    const trackFocusedArg = displayMode === "focus-pane";
+    const effectiveDisplayMode = compactExecution ? "card" : displayMode;
+    const compact = compactExecution || isCompactMode(displayMode);
+    const trackFocusedArg = effectiveDisplayMode === "focus-pane";
     const shouldVirtualize = virtualizationMode !== "off" && !forceMountAll && argEntries.length >= COMMAND_VIRTUALIZE_THRESHOLD;
 
     const argOrder = useMemo(() => argEntries.map((entry) => entry.arg.name), [argEntries]);
-    const argEntryByName = useMemo(() => new Map(argEntries.map((entry) => [entry.arg.name, entry])), [argEntries]);
+    const argEntryByName = useMemo(() => new Map(allEntries.map((entry) => [entry.arg.name, entry])), [allEntries]);
     const argRowIndexByName = useMemo(() => {
         const nextMap = new Map<string, number>();
         virtualRows.forEach((item, index) => {
@@ -555,11 +627,11 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
 
         setFieldStates((currentStates) => synchronizeFieldStates(
             currentStates,
-            argEntries,
+            allEntries,
             normalizedInitialValues,
             shouldReseedFromInitialValues,
         ));
-    }, [argEntries, initialValuesSignature, normalizedInitialValues]);
+    }, [allEntries, initialValuesSignature, normalizedInitialValues]);
 
     useEffect(() => {
         const keys = new Set([...Object.keys(initialValues), ...Object.keys(normalizedInitialValues)]);
@@ -666,11 +738,12 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
     }, [cancelPendingFocusedArg]);
 
     useLayoutEffect(() => {
-        if (!autoFocusFirstField || argOrder.length === 0) {
+        if (!autoFocusFirstField || argOrder.length === 0 || (compactExecution && firstFocusCommandRef.current === command)) {
             return;
         }
 
         const frame = window.requestAnimationFrame(() => {
+            firstFocusCommandRef.current = command;
             const firstArgName = argOrder[0];
             const focused = focusPrimaryCommandTarget(findArgContainer(rootRef.current, firstArgName));
             if (focused && trackFocusedArg) {
@@ -681,7 +754,7 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
         return () => {
             window.cancelAnimationFrame(frame);
         };
-    }, [argOrder, autoFocusFirstField, trackFocusedArg]);
+    }, [argOrder, autoFocusFirstField, command, compactExecution, trackFocusedArg]);
 
     const focusedArg = useMemo(() => {
         if (!trackFocusedArg || !focusedArgName) return null;
@@ -710,7 +783,13 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
         }, {});
     }, [argEntries, updateFieldState]);
 
+    const markOptionalUsed = useCallback((argName: string) => {
+        if (!compactExecution || !argEntryByName.get(argName)?.arg.arg.optional) return;
+        setUsedOptionalNames((names) => names.has(argName) ? names : new Set([...names, argName]));
+    }, [argEntryByName, compactExecution]);
+
     const handleFieldOutput = useCallback((argName: string, value: string) => {
+        if (value) markOptionalUsed(argName);
         setCommandPasteError("");
         updateFieldState(argName, (previousState) => {
             if (previousState.displayValue === value && previousState.committedValue === value) {
@@ -724,9 +803,10 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
             };
         });
         setOutput(argName, value);
-    }, [setOutput, updateFieldState]);
+    }, [markOptionalUsed, setOutput, updateFieldState]);
 
     const handleFieldCommit = useCallback((argName: string, value: string) => {
+        if (value) markOptionalUsed(argName);
         setCommandPasteError("");
         updateFieldState(argName, (previousState) => (
             previousState.committedValue === value
@@ -734,7 +814,7 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
                 : { ...previousState, committedValue: value }
         ));
         setOutput(argName, value);
-    }, [setOutput, updateFieldState]);
+    }, [markOptionalUsed, setOutput, updateFieldState]);
 
     const handleFocusCapture = useCallback((event: FocusEvent<HTMLDivElement>) => {
         if (!trackFocusedArg) {
@@ -781,21 +861,32 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
             event.preventDefault();
             event.stopPropagation();
             setCommandPasteError("");
+            // A complete slash command replaces the editable draft. Argument
+            // disclosure is not a filter; intentionally non-editable bindings
+            // (filterArguments) are left alone.
+            const editableNames = new Set(availableEntries.map(entry => entry.arg.name));
+            const fixedArgument = Object.keys(parsedValues).find(key => !editableNames.has(key)
+                && normalizeParsedCommandArgOutput(argEntryByName.get(key), parsedValues[key]) !== (fieldStates[key]?.committedValue ?? normalizedInitialValues[key] ?? ""));
+            if (fixedArgument) {
+                setCommandPasteError(`The pasted command changes ${formatArgumentLabel(fixedArgument)}. Open the full command to edit it.`);
+                return;
+            }
+            const nextValues = availableEntries.map(entry => {
+                const key = entry.arg.name;
+                const supplied = Object.prototype.hasOwnProperty.call(parsedValues, key);
+                const value = supplied ? parsedValues[key] : "";
+                return { key, supplied, value, normalized: normalizeParsedCommandArgOutput(entry, value) };
+            });
             setFieldStates((currentStates) => {
                 const nextStates = { ...currentStates };
-                Object.entries(parsedValues).forEach(([key, value]) => {
-                    const previousState = nextStates[key] ?? createCommandFieldState(normalizedInitialValues[key] ?? "");
-                    const normalizedValue = normalizeParsedCommandArgOutput(argEntryByName.get(key), value);
-                    nextStates[key] = {
-                        ...previousState,
-                        displayValue: value,
-                        committedValue: normalizedValue,
-                    };
-                });
+                for (const { key, value, normalized } of nextValues) {
+                    nextStates[key] = { ...createCommandFieldState(value), committedValue: normalized };
+                }
                 return nextStates;
             });
-            for (const [key, value] of Object.entries(parsedValues)) {
-                setOutput(key, normalizeParsedCommandArgOutput(argEntryByName.get(key), value));
+            setUsedOptionalNames(new Set(nextValues.filter(({ normalized }) => Boolean(normalized)).map(({ key }) => key)));
+            for (const { key, supplied, normalized } of nextValues) {
+                if (supplied || fieldStates[key]?.committedValue || normalizedInitialValues[key]) setOutput(key, normalized);
             }
             return;
         }
@@ -805,7 +896,7 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
             event.stopPropagation();
             setCommandPasteError(formatCommandPasteError(command, parsed));
         }
-    }, [argEntryByName, command, normalizedInitialValues, setOutput]);
+    }, [argEntryByName, availableEntries, command, fieldStates, normalizedInitialValues, setOutput]);
 
     const handleDismissCommandPasteError = useCallback(() => {
         setCommandPasteError("");
@@ -823,18 +914,39 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
 
         const nextRowIndex = argRowIndexByName.get(argName);
         if (nextRowIndex == null) {
-            return false;
+            if (!compactExecution || !availableEntries.some((entry) => entry.arg.name === argName)) return false;
+            setUsedOptionalNames(names => new Set([...names, argName]));
+            setPendingFocusArgName(argName);
+            return true;
         }
 
         setPendingFocusArgName(argName);
         virtuosoRef.current?.scrollToIndex({ index: nextRowIndex, align: "center", behavior: "auto" });
         return true;
-    }, [argRowIndexByName, tryFocusArg]);
+    }, [argRowIndexByName, availableEntries, compactExecution, tryFocusArg]);
+
+    const addSingleOption = useCallback(() => {
+        if (hiddenEntries.length === 1) requestFocusArg(hiddenEntries[0].arg.name);
+    }, [hiddenEntries, requestFocusArg]);
+    const chooseOption = useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
+        const value = event.currentTarget.value;
+        if (value === "all") setShowAllOptions(true);
+        else if (value === "hide") {
+            setShowAllOptions(false);
+            setUsedOptionalNames(new Set());
+        } else if (value.startsWith("arg:")) requestFocusArg(value.slice(4));
+    }, [requestFocusArg]);
+
+    useLayoutEffect(() => {
+        if (!pendingFocusArgName || !shouldVirtualize) return;
+        const index = argRowIndexByName.get(pendingFocusArgName);
+        if (index != null) virtuosoRef.current?.scrollToIndex({ index, align: "center", behavior: "auto" });
+    }, [argRowIndexByName, pendingFocusArgName, shouldVirtualize]);
 
     useImperativeHandle(ref, () => ({
         focusArg: (argName: string) => requestFocusArg(argName),
-        searchArgs: (query: string) => searchCommandArgs(argEntries, query),
-    }), [argEntries, requestFocusArg]);
+        searchArgs: (query: string) => searchCommandArgs(availableEntries, query),
+    }), [availableEntries, requestFocusArg]);
 
     const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
         const target = event.target as HTMLElement;
@@ -897,14 +1009,16 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
             <CommandArgCard
                 key={entry.arg.name}
                 entry={entry}
-                displayMode={displayMode}
+                displayMode={effectiveDisplayMode}
                 compact={compact}
+                compactExecution={compactExecution}
                 trackFocusedArg={trackFocusedArg}
                 handleFocusCapture={handleFocusCapture}
                 fieldState={fieldState}
                 setFieldState={setFieldState}
                 setOutput={handleFieldOutput}
                 commitOutput={handleFieldCommit}
+                renderArgumentInput={renderArgumentInput}
                 forceMountAll={forceMountAll}
                 prewarm={prewarm}
                 autoFocusOnMount={autoFocusOnMount}
@@ -913,7 +1027,7 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
                 jumpActive={jumpSearchActiveArg === entry.arg.name}
             />
         );
-    }, [compact, displayMode, fieldStateUpdaters, fieldStates, forceMountAll, handleFieldCommit, handleFieldOutput, handleFocusCapture, handlePendingFocusComplete, jumpSearchActiveArg, jumpSearchMatches, normalizedInitialValues, pendingFocusArgName, prewarmedArgNames, trackFocusedArg]);
+    }, [compact, compactExecution, effectiveDisplayMode, fieldStateUpdaters, fieldStates, forceMountAll, handleFieldCommit, handleFieldOutput, handleFocusCapture, handlePendingFocusComplete, jumpSearchActiveArg, jumpSearchMatches, normalizedInitialValues, pendingFocusArgName, prewarmedArgNames, renderArgumentInput, trackFocusedArg]);
 
     const computeVirtualItemKey = useCallback((_: number, item: CommandRowItem) => item.key, []);
 
@@ -945,7 +1059,7 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
             onPointerDownCapture={trackFocusedArg ? handlePointerDownCapture : undefined}
         >
             {showTitle && <h2 className={cn("text-sm font-semibold tracking-tight", compact && "text-xs")}>{overrideName ?? command.name}</h2>}
-            {displayMode === "focus-pane" && <FocusInfoBar arg={focusedArg} />}
+            {effectiveDisplayMode === "focus-pane" && <FocusInfoBar arg={focusedArg} />}
             {commandPasteError && (
                 <div
                     role="alert"
@@ -994,6 +1108,22 @@ const CommandComponent = memo(forwardRef<CommandComponentHandle, CommandProps>(f
                     );
                 })
             )}
+            {compactExecution && !forceMountAll && (hiddenEntries.length > 0 || canHideUnset) && (
+                <div className="flex items-center gap-1 pt-1">
+                    {hiddenEntries.length === 1 && !canHideUnset ? (
+                        <Button type="button" variant="ghost" size="sm" className="text-muted-foreground [@media(pointer:coarse)]:h-10"
+                            onClick={addSingleOption}><LazyIcon name="Plus" />{hiddenEntries[0].label}</Button>
+                    ) : (
+                        <select aria-label="Optional arguments" value="" onChange={chooseOption}
+                            className="max-w-full rounded border border-border bg-background px-2 py-1 text-xs [@media(pointer:coarse)]:h-10">
+                            <option value="" disabled>{hiddenEntries.length > 0 ? "Add option…" : "Options…"}</option>
+                            {hiddenEntries.map(entry => <option key={entry.arg.name} value={`arg:${entry.arg.name}`}>{entry.label}</option>)}
+                            {hiddenEntries.length > 1 && <option value="all">Show all options</option>}
+                            {canHideUnset && <option value="hide">Hide unset options</option>}
+                        </select>
+                    )}
+                </div>
+            )}
         </div>
     );
 }));
@@ -1010,6 +1140,7 @@ export function ArgDescComponent(
         }) {
     const resolvedEntry = entry ?? (legacyArg ? {
         arg: legacyArg,
+        label: formatArgumentLabel(legacyArg.name),
         breakdown: getCachedArgBreakdown(legacyArg),
         typeDesc: legacyArg.getTypeDesc(),
         examples: legacyArg.getExamples(),

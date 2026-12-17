@@ -18,14 +18,16 @@ import {
 } from "./blitzNationMath";
 import {
   formatNationLabel,
+  indexDraftSlots,
   type BlitzNationLabel,
   type DirectedWarFact,
+  type LegalOpponentCounts,
 } from "./blitzLegality";
 import type { BlitzNationEditDraft, BlitzPlannerState } from "./blitzState";
 import { NATION_COLUMNS } from "./BlitzNationColumns";
 import { NationReadOnlyDetails } from "./BlitzNationRowDetails";
+import type { BlitzReplayFocus } from "./BlitzReplayActions";
 import { BlitzRulesContext, useBlitzRulesOrNull } from "./BlitzRulesContext";
-import { buildMilitarizationProgressStyle } from "./blitzNationStyles";
 import { BLITZ_COMPACT_TABLE_UNITS, blitzUnitByName } from "./blitzMilitaryUnits";
 
 // Re-exports kept so existing import paths from `index.tsx` and tests do not
@@ -37,7 +39,7 @@ export {
   buildTraceDirectedWarFacts,
 } from "./blitzWarFacts";
 
-const BLITZ_FULL_TABLE_ROW_THRESHOLD = 240;
+const BLITZ_FULL_TABLE_ROW_THRESHOLD = 24;
 const BLITZ_TABLE_VIRTUALIZATION = {
   overscan: 48,
   increaseViewportBy: { top: 120, bottom: 240 },
@@ -137,9 +139,12 @@ type NationRowCacheEntry = {
   effective: BlitzEffectiveNationMathView;
   trace: BlitzNationReplayState | undefined;
   fightingIds: readonly number[] | undefined;
-  legalIds: readonly number[] | undefined;
+  legalOutgoing: number;
+  legalIncoming: number;
   visibleOffensive: number;
   visibleDefensive: number;
+  draftOffensive: number;
+  draftDefensive: number;
   rules: BlitzMilitaryRules;
   labelMap: Map<number, BlitzNationLabel>;
   tuple: NationRowTuple;
@@ -164,7 +169,7 @@ export function buildNationTableData(options: {
   lookupByNationId: Map<number, BlitzNationLabel>;
   fightingOpponentIdsByNationId: Map<number, number[]>;
   warFacts: readonly DirectedWarFact[];
-  legalOpponentIdsByNationId: Map<number, number[]>;
+  legalOpponentCounts: ReadonlyMap<number, LegalOpponentCounts>;
   traceByNationId: Map<number, BlitzNationReplayState>;
   rules: BlitzMilitaryRules;
   cache: NationRowCache;
@@ -182,6 +187,7 @@ export function buildNationTableData(options: {
     visibleSlotUseByNationId.set(fact.targetNationId, targetBucket);
   });
 
+  const draftSlotsByNationId = indexDraftSlots(options.warFacts);
   const seen = new Set<number>();
   const result: NationRowTuple[] = options.rows.map((nation) => {
     seen.add(nation.nationId);
@@ -190,9 +196,12 @@ export function buildNationTableData(options: {
       ?? applyBlitzNationEdit(nation, edit, options.rules);
     const trace = options.traceByNationId.get(nation.nationId);
     const fightingIds = options.fightingOpponentIdsByNationId.get(nation.nationId);
-    const legalIds = options.legalOpponentIdsByNationId.get(nation.nationId);
+    const legal = options.legalOpponentCounts.get(nation.nationId);
+    const legalOutgoing = legal?.outgoing ?? 0;
+    const legalIncoming = legal?.incoming ?? 0;
     const visibleSlotUse = visibleSlotUseByNationId.get(nation.nationId) ?? { offensive: 0, defensive: 0 };
 
+    const draftSlots = draftSlotsByNationId.get(nation.nationId) ?? { offensive: 0, defensive: 0 };
     const cached = options.cache.get(nation.nationId);
     if (
       cached
@@ -201,9 +210,12 @@ export function buildNationTableData(options: {
       && cached.effective === effectiveNation
       && cached.trace === trace
       && cached.fightingIds === fightingIds
-      && cached.legalIds === legalIds
+      && cached.legalOutgoing === legalOutgoing
+      && cached.legalIncoming === legalIncoming
       && cached.visibleOffensive === visibleSlotUse.offensive
       && cached.visibleDefensive === visibleSlotUse.defensive
+      && cached.draftOffensive === draftSlots.offensive
+      && cached.draftDefensive === draftSlots.defensive
       && cached.rules === options.rules
       && cached.labelMap === options.lookupByNationId
     ) {
@@ -214,16 +226,19 @@ export function buildNationTableData(options: {
     const infra = (trace?.avgInfraCents ?? effectiveNation.avgInfraCents) / 100;
     const missiles = unitCountByName(units, "MISSILE");
     const nukes = unitCountByName(units, "NUKE");
-    const usedOffensiveSlots = Math.max(0, Math.min(nation.maxOffensiveSlots, visibleSlotUse.offensive));
-    const usedDefensiveSlots = Math.max(0, Math.min(defensiveSlotCap, visibleSlotUse.defensive));
+    // Opening lanes already account for included existing and outside wars.
+    // Replay has represented war facts, but not exact per-nation free-slot lanes.
+    const existingOffensive = trace ? visibleSlotUse.offensive : Math.max(0, nation.maxOffensiveSlots - nation.freeOffensiveSlots);
+    const existingDefensive = trace ? visibleSlotUse.defensive : Math.max(0, defensiveSlotCap - nation.freeDefensiveSlots);
+    const usedOffensiveSlots = existingOffensive + draftSlots.offensive;
+    const usedDefensiveSlots = existingDefensive + draftSlots.defensive;
     const effectiveBeigeTurns = Math.max(0, trace?.beigeTurns ?? effectiveNation.beigeTurns ?? 0);
-    const effectiveVmTurns = Math.max(0, effectiveNation.vmTurns ?? 0);
-    const offDefLabel = effectiveVmTurns > 0
-      ? `VM:${effectiveVmTurns}`
-      : `${usedOffensiveSlots}/${nation.maxOffensiveSlots}|${usedDefensiveSlots}/${defensiveSlotCap}`;
+    const effectiveVmTurns = Math.max(0, trace?.vmTurns ?? effectiveNation.vmTurns ?? 0);
+
     const opponentLabel = [
       fightingIds && fightingIds.length > 0 ? `Fighting: ${toNationIdListLabel(fightingIds, options.lookupByNationId)}` : "",
-      legalIds && legalIds.length > 0 ? `In range: ${toNationIdListLabel(legalIds, options.lookupByNationId)}` : "",
+      legalOutgoing > 0 ? `Can declare on ${legalOutgoing}` : "",
+      legalIncoming > 0 ? `Can be declared on by ${legalIncoming}` : "",
     ].filter(Boolean).join("\n");
 
     const tuple: NationRowTuple = [
@@ -232,7 +247,7 @@ export function buildNationTableData(options: {
       formatDecimal(infra),
       ...compactUnitPercents(units, effectiveNation.unitCapsByMilitaryUnitOrdinal),
       `${missiles}|${nukes}`,
-      offDefLabel,
+      usedOffensiveSlots,
       nation.nationId,
       nation.activityBp,
       militaryStrength(units, options.rules),
@@ -243,6 +258,15 @@ export function buildNationTableData(options: {
       opponentLabel,
       effectiveColorOrdinal(nation, effectiveBeigeTurns),
       effectiveBeigeTurns,
+      existingOffensive,
+      draftSlots.offensive,
+      nation.maxOffensiveSlots,
+      existingDefensive,
+      draftSlots.defensive,
+      defensiveSlotCap,
+      effectiveVmTurns,
+      Boolean(trace),
+      usedDefensiveSlots,
     ];
 
     options.cache.set(nation.nationId, {
@@ -251,9 +275,12 @@ export function buildNationTableData(options: {
       effective: effectiveNation,
       trace,
       fightingIds,
-      legalIds,
+      legalOutgoing,
+      legalIncoming,
       visibleOffensive: visibleSlotUse.offensive,
       visibleDefensive: visibleSlotUse.defensive,
+      draftOffensive: draftSlots.offensive,
+      draftDefensive: draftSlots.defensive,
       rules: options.rules,
       labelMap: options.lookupByNationId,
       tuple,
@@ -281,7 +308,7 @@ export const NationTableSection = React.memo(function NationTableSection({
   fightingOpponentIdsByNationId,
   warFactsByNationId,
   warFacts,
-  legalOpponentIdsByNationId,
+  legalOpponentCounts,
   traceByNationId,
   selectedNationIds,
   onSelectedNationIdsChange,
@@ -289,9 +316,14 @@ export const NationTableSection = React.memo(function NationTableSection({
   onRemoveManualWar,
   onRemoveExistingWar,
   onRemoveAssignment,
+  onSetAssignmentPin,
   canRemoveWarFacts,
+  focusedNationIds,
+  onReplayFocus,
   expandedRowIds,
   onExpandedRowIdsChange,
+  headerControl,
+  visibleCount,
 }: {
   title: string;
   rows: readonly BlitzNationRow[];
@@ -304,7 +336,7 @@ export const NationTableSection = React.memo(function NationTableSection({
   fightingOpponentIdsByNationId: Map<number, number[]>;
   warFactsByNationId: Map<number, DirectedWarFact[]>;
   warFacts: readonly DirectedWarFact[];
-  legalOpponentIdsByNationId: Map<number, number[]>;
+  legalOpponentCounts: ReadonlyMap<number, LegalOpponentCounts>;
   traceByNationId: Map<number, BlitzNationReplayState>;
   selectedNationIds: ReadonlySet<number>;
   onSelectedNationIdsChange: (ids: Set<TableRowId>) => void;
@@ -315,9 +347,14 @@ export const NationTableSection = React.memo(function NationTableSection({
   onRemoveManualWar: (id: string) => void;
   onRemoveExistingWar: (warId: number) => void;
   onRemoveAssignment: (declarerNationId: number, targetNationId: number) => void;
+  onSetAssignmentPin: (declarerNationId: number, targetNationId: number, warTypeOrdinal: number, pinned: boolean) => void;
   canRemoveWarFacts: boolean;
+  focusedNationIds: ReadonlySet<number>;
+  onReplayFocus: (focus: BlitzReplayFocus) => void;
   expandedRowIds: readonly TableRowId[];
   onExpandedRowIdsChange: (ids: TableRowId[]) => void;
+  headerControl?: React.ReactNode;
+  visibleCount?: number;
 }) {
   const rules = useBlitzRulesOrNull();
   // Per-section row tuple cache — see buildNationTableData.
@@ -329,11 +366,11 @@ export const NationTableSection = React.memo(function NationTableSection({
     lookupByNationId,
     fightingOpponentIdsByNationId,
     warFacts,
-    legalOpponentIdsByNationId,
+    legalOpponentCounts,
     traceByNationId,
     rules,
     cache: rowCache,
-  }) : [], [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentIdsByNationId, lookupByNationId, nationEditsById, rowCache, rows, rules, traceByNationId, warFacts]);
+  }) : [], [effectiveNationById, fightingOpponentIdsByNationId, legalOpponentCounts, lookupByNationId, nationEditsById, rowCache, rows, rules, traceByNationId, warFacts]);
   const rowByNationId = useMemo(() => new Map(rows.map((row) => [row.nationId, row])), [rows]);
   const rowSelection = useMemo<TableRowSelection>(() => ({
     selectedIds: selectedNationIds,
@@ -349,12 +386,11 @@ export const NationTableSection = React.memo(function NationTableSection({
   const resolveRowContainerClassName = useCallback((row: JSONValue[]) => {
     const nationId = Number(row[9]);
     return cn(
-      "border-l-4 border-l-transparent",
+      "border-l-4", focusedNationIds.has(nationId) ? "border-l-primary bg-primary/5" : "border-l-transparent",
       selectedNationIds.has(nationId) ? "outline outline-1 outline-orange-400/70 outline-offset-[-1px]" : undefined,
       hasNationEdit(nationEditsById, nationId) ? "shadow-[inset_0_0_0_1px_rgba(251,191,36,0.55)]" : undefined,
     );
-  }, [nationEditsById, selectedNationIds]);
-  const resolveRowContainerStyle = useCallback((row: JSONValue[]) => buildMilitarizationProgressStyle(row), []);
+  }, [focusedNationIds, nationEditsById, selectedNationIds]);
   const resolveRowContainerProps = useCallback((row: JSONValue[]) => {
     const nationId = Number(row[9]);
     return {
@@ -373,22 +409,28 @@ export const NationTableSection = React.memo(function NationTableSection({
       <NationReadOnlyDetails
         nation={nation}
         effectiveNation={effectiveNationById.get(nationId) ?? (rules ? applyBlitzNationEdit(nation, nationEditsById[nationId], rules) : passthroughEffectiveNation(nation))}
+        trace={traceByNationId.get(nationId)}
         edit={nationEditsById[nationId]}
         warFactsByNationId={warFactsByNationId}
         lookupByNationId={lookupByNationId}
         onRemoveManualWar={onRemoveManualWar}
         onRemoveExistingWar={onRemoveExistingWar}
         onRemoveAssignment={onRemoveAssignment}
+        onSetAssignmentPin={onSetAssignmentPin}
         canRemoveWarFacts={canRemoveWarFacts}
+        onReplayFocus={onReplayFocus}
       />
     );
-  }, [canRemoveWarFacts, effectiveNationById, lookupByNationId, nationEditsById, onRemoveAssignment, onRemoveExistingWar, onRemoveManualWar, rowByNationId, rules, warFactsByNationId]);
+  }, [canRemoveWarFacts, effectiveNationById, lookupByNationId, nationEditsById, onRemoveAssignment, onRemoveExistingWar, onRemoveManualWar, onSetAssignmentPin, onReplayFocus, rowByNationId, rules, traceByNationId, warFactsByNationId]);
 
   return (
-    <section ref={containerRef as React.RefObject<HTMLElement>} className="min-w-0 space-y-2">
-      <h2 className="text-base font-semibold">{title}</h2>
+    <section ref={containerRef as React.RefObject<HTMLElement>} className="min-w-0 space-y-1.5">
+      <div className="flex min-h-7 items-center gap-x-2 gap-y-1 flex-wrap">
+        <h2 className="text-sm font-semibold">{title} <span className="font-normal text-muted-foreground tabular-nums">{rows.length}{visibleCount !== undefined && rows.length !== visibleCount ? `/${visibleCount}` : ""}</span></h2>
+        {headerControl}
+      </div>
       {rows.length === 0 ? (
-        <div className="border border-dashed border-border/70 px-3 py-4 text-sm text-muted-foreground">No rows.</div>
+        <div className="border border-dashed border-border/70 px-3 py-4 text-sm text-muted-foreground">No matching nations.</div>
       ) : (
         <InMemoryDataTable
           columnsInfo={NATION_COLUMNS}
@@ -396,9 +438,10 @@ export const NationTableSection = React.memo(function NationTableSection({
           getRowId={getRowId}
           rowSelection={rowSelection}
           density="compact"
-          preferVirtualized
           shortTableRowThreshold={BLITZ_FULL_TABLE_ROW_THRESHOLD}
           showExports
+          showFilters
+          searchLabel={`Find ${title.toLowerCase()}`}
           expandedRowIds={expandedRowIds}
           onExpandedRowIdsChange={onExpandedRowIdsChange}
           rowDetailsMode="client"
@@ -406,7 +449,6 @@ export const NationTableSection = React.memo(function NationTableSection({
           preserveRowsDuringModelUpdates
           rowClassName={resolveRowClassName}
           rowContainerClassName={resolveRowContainerClassName}
-          rowContainerStyle={resolveRowContainerStyle}
           rowContainerProps={resolveRowContainerProps}
           renderRowDetails={renderNationRowDetails}
         />

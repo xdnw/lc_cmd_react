@@ -6,6 +6,7 @@ import { extractBackendError } from "@/lib/BulkQuery";
 import { WebError, WebOptions } from "../../lib/apitypes";
 import { useQueries } from "@tanstack/react-query";
 import { bulkQueryOptions } from "@/lib/queries";
+import { assertScopeGeneration, getScopeGeneration } from "@/lib/sessionScope";
 import Loading from "../ui/loading";
 import {
     ASYNC_QUERY_OPTION_THRESHOLD,
@@ -49,8 +50,12 @@ function useIdleDatasetWarmup(enabled: boolean, warmup: () => Promise<unknown>) 
             return;
         }
 
+        const generation = getScopeGeneration();
         return scheduleWhenIdle(() => {
-            void warmup().catch(() => undefined);
+            void Promise.resolve().then(() => {
+                assertScopeGeneration(generation);
+                return warmup();
+            }).catch(() => undefined);
         });
     }, [enabled, warmup]);
 }
@@ -115,7 +120,7 @@ async function warmCompositeDatasets(sources: CompositePayloadSource[]): Promise
     }));
 }
 
-async function searchCompositeDatasets(sources: CompositePayloadSource[], searchValue: string): Promise<CompositeSearchResult[]> {
+async function searchCompositeDatasets(sources: CompositePayloadSource[], searchValue: string, generation: number): Promise<CompositeSearchResult[]> {
     const results = await Promise.allSettled(sources.map(async (source) => {
         if (source.error) {
             return {
@@ -126,6 +131,7 @@ async function searchCompositeDatasets(sources: CompositePayloadSource[], search
         }
 
         await ensureQueryOptionDatasetFromPayload(`query:${source.type}`, source.type, source.payload);
+        assertScopeGeneration(generation);
         const result = await searchQueryOptionDataset(`query:${source.type}`, searchValue);
         return toCompositeWarmSearchResult(source, result);
     }));
@@ -435,7 +441,8 @@ function DeferredCompositeQueryOptionsList({
         setLoading(true);
         setError(null);
 
-        void searchCompositeDatasets(sources, searchValue)
+        const generation = getScopeGeneration();
+        void searchCompositeDatasets(sources, searchValue, generation)
             .then((results) => {
                 if (requestVersionRef.current !== currentVersion) {
                     return;
@@ -691,8 +698,12 @@ function DeferredQueryOptionsList({
         setLoading(true);
         setError(null);
 
+        const generation = getScopeGeneration();
         warmDataset()
-            .then(() => searchQueryOptionDataset(datasetId, searchValue))
+            .then(() => {
+                assertScopeGeneration(generation);
+                return searchQueryOptionDataset(datasetId, searchValue);
+            })
             .then((result) => {
                 if (requestVersionRef.current !== currentVersion) {
                     return;

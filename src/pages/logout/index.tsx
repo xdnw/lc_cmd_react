@@ -1,49 +1,23 @@
-
-
-import { useCallback } from "react";
-import { Button } from "@/components/ui/button.tsx";
-import { Link } from "react-router-dom";
-import { LOGOUT } from "@/lib/endpoints";
-import { CopyToClipboardTextArea } from "../../components/ui/copytoclipboard";
-import { useDialog } from "../../components/layout/DialogContext";
-import EndpointWrapper from "@/components/api/bulkwrapper";
+import { Link, useLocation } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useSession } from "@/components/api/SessionContext";
+import { useAuthTransition } from "../authTransition";
 
 export function LogoutComponent() {
-    const { showDialog } = useDialog();
+    const { session } = useSession();
+    const notice = useLocation().state?.authNotice;
+    const signOut = useAuthTransition("logout", {}, false);
 
-    const logoutCallback = useCallback(() => {
-        console.log("Logging out");
-        window.localStorage.clear();
-        document.cookie.split(";").forEach((cookieEntry) => {
-            document.cookie = cookieEntry
-                .replace(/^ +/, "")
-                .replace(/=.*/, `=;expires=${new Date(0).toUTCString()};path=/`);
-        });
-    }, []);
-
-    const handleError = useCallback((error: Error) => {
-        console.log("Logout failed");
-        logoutCallback();
-        showDialog("Logout Failed", <>
-            Failed to logout. Please try again, try a different login method, or contact support.
-            <div className="relative overflow-auto">
-                <CopyToClipboardTextArea text={error.message} />
-            </div>
-        </>, false);
-    }, [logoutCallback, showDialog]);
-
-    return <EndpointWrapper endpoint={LOGOUT} args={{}} handle_error={handleError} handle_success={logoutCallback}>
-        {() => <>
-            Logged out Successfully!<br />
-            <Button variant="outline" size="sm" className='border-slate-600' asChild>
-                <Link to={`${process.env.BASE_PATH}home`}>Return Home</Link>
-            </Button>
-        </>}
-    </EndpointWrapper>
-}
-
-export default function LogoutPage() {
     return (
-        <LogoutComponent />
+        <div className="mx-auto max-w-sm rounded-lg border border-border bg-card p-4 space-y-3">
+            <h1 className="text-lg font-semibold">{session ? "Sign out of Locutus?" : "You are already signed out."}</h1>
+            {notice === "logout-failed" && session && <p role="alert" className="text-sm text-destructive">Sign-out could not be confirmed. Check the current account and try again.</p>}
+            <div className="flex flex-wrap gap-2">
+                {session && <Button onClick={signOut}>Sign out</Button>}
+                <Button variant="outline" asChild><Link to="/home">{session ? "Cancel" : "Return home"}</Link></Button>
+            </div>
+        </div>
     );
 }
+
+export default LogoutComponent;

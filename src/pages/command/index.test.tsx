@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getMock = vi.fn();
 const getTypeBreakdownMock = vi.fn(() => ({ element: "String" }));
 const useParamsMock = vi.fn(() => ({ command: "settings info" }));
-const useLocationMock = vi.fn(() => ({ key: "page-test" }));
+const useLocationMock = vi.fn(() => ({ key: "page-test", state: undefined as unknown, search: "" }));
 const getQueryParamsMock = vi.fn(() => new URLSearchParams());
 const queryParamsToObjectMock = vi.fn(() => ({}));
 
@@ -55,10 +55,12 @@ vi.mock("../../components/cmd/CommandComponent", () => ({
     setOutput,
     jumpSearchMatches,
     jumpSearchActiveArg,
+    initialValues,
   }: {
     setOutput: (key: string, value: string) => void;
     jumpSearchMatches?: string[];
     jumpSearchActiveArg?: string | null;
+    initialValues?: Record<string, string>;
   }, ref: React.ForwardedRef<{ focusArg: (argName: string) => boolean; searchArgs: (query: string) => unknown }>) => {
     const handleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
       setOutput("value", event.currentTarget.value);
@@ -77,6 +79,7 @@ vi.mock("../../components/cmd/CommandComponent", () => ({
       <div>
         <input aria-label="page command input" onChange={handleChange} />
         <input aria-label="page user field" data-arg-name="user" />
+        <div data-testid="page-initial-values">{JSON.stringify(initialValues)}</div>
         <div data-testid="page-jump-state">{JSON.stringify({ jumpSearchMatches, jumpSearchActiveArg })}</div>
       </div>
     );
@@ -97,10 +100,12 @@ describe("CommandPage keyboard shell", () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
+    useLocationMock.mockReturnValue({ key: "page-test", state: undefined, search: "" });
     getMock.mockReturnValue({
       name: "Settings Info",
       path: ["settings", "info"],
       getArguments: () => [],
+      getDescShort: () => "Settings command",
     });
     getTypeBreakdownMock.mockReset();
 
@@ -129,7 +134,9 @@ describe("CommandPage keyboard shell", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByRole("button", { name: /Run \(/i }).textContent).toMatch(/Run \((Ctrl|Cmd)\+Enter\)/);
+    const run = screen.getByRole("button", { name: /Run \(/i });
+    expect(run.textContent).toBe("Run");
+    expect(run.getAttribute("title")).toMatch(/Run \((Ctrl|Cmd)\+Enter\)/);
   });
 
   it("uses neutral-shell typing to focus a matching argument", () => {
@@ -149,7 +156,7 @@ describe("CommandPage keyboard shell", () => {
   it("starts argument jump directly from non-text shell chrome without requiring Escape", () => {
     render(<CommandPage />);
 
-    const cardButton = screen.getByRole("button", { name: "Card" });
+    const cardButton = screen.getByRole("heading", { name: "/settings info" }).closest("[tabindex]") as HTMLElement;
     cardButton.focus();
 
     fireEvent.keyDown(cardButton, { key: "u" });
@@ -159,6 +166,14 @@ describe("CommandPage keyboard shell", () => {
 
     fireEvent.keyDown(cardButton, { key: "Enter" });
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "page user field" }));
+  });
+
+  it("does not re-seed arbitrary arguments from legacy command links", () => {
+    useLocationMock.mockReturnValue({ key: "page-test", state: undefined, search: "?user=old-scope-fixture" });
+    render(<CommandPage />);
+    expect(screen.getByTestId("page-initial-values").textContent).toBe("{}");
+    expect(screen.getByText(/Previous command arguments were not loaded/).closest('[role="status"]')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
 });

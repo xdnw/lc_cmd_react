@@ -2,6 +2,7 @@ import type { DiscordEmbed } from "@/components/ui/markupRenderPlan";
 import { ReactNode } from "react";
 import { getEmoji } from './emoji';
 import type { ShowDialogFn } from "@/lib/dialog";
+import { formatDiscordTimestamp, isDiscordTimestampStyle } from "./discordTimestamp";
 
 export interface HtmlOptions {
     escapeHTML: boolean;
@@ -21,6 +22,7 @@ type DiscordCallback = Partial<HtmlOptions["discordCallback"]>;
 const HTML_ESCAPE_TEST_RE = /[&<>"]/;
 const URL_RE = /\bhttps?:\/\/[^\s<>'"]+/gi;
 const HTTP_LINK_SCHEME_RE = /^https?:\/\//i;
+const MASKED_HTTP_LINK_RE = /\[([^\]\r\n]{1,512})\]\((?:<(https?:\/\/[^\s<>\x27"]+)>|(https?:\/\/[^\s<>()\x27"]+))\)/iy;
 const MARKUP_EMOJI_REPLACE_RE = /(?<!code(?: \w+=".+")?>[^>]+)(?<!\/[^\s"]+?):((?!\/)\w+):/g;
 const FULL_MARKUP_TOKEN_RE = /```|`|<[@#/:]|<https?:|<t:|\[[^\]]+\]\([^)]+\)|(^|\n)\s*(?:>{1,3}|~#)\s|(?<!\w)@(?:everyone|here)\b|\*\*?|__?|~~|\|\|/m;
 const FULL_MARKUP_OR_EMOJI_TOKEN_RE = /```|`|<[@#/:]|<https?:|<t:|\[[^\]]+\]\([^)]+\)|(^|\n)\s*(?:>{1,3}|~#)\s|(?<!\w)@(?:everyone|here)\b|\*\*?|__?|~~|\|\||:\w+:/m;
@@ -126,72 +128,13 @@ function renderSlashCommandReference(name: string, id: string): string {
 }
 
 function renderTimestampReference(timestampSeconds: number, style: string): string {
-    const timestamp = formatTimestamp(timestampSeconds, style);
-    let updateScript = '';
-    const now = Date.now();
-    if (style === 'R') {
-        const diff = Math.abs(now - timestampSeconds * 1000) / 1000;
-        let frequency;
-        if (diff < 60) {
-            frequency = 1000;
-        } else if (diff < 3600) {
-            frequency = 60000;
-        } else if (diff < 86400) {
-            frequency = 3600000;
-        } else if (diff < 31536000) {
-            frequency = 86400000;
-        } else {
-            frequency = 31536000000;
-        }
-        if (frequency !== 31536000000) {
-            (global as unknown as { formatTimestamp: (timestamp: number, style: string) => string }).formatTimestamp = formatTimestamp;
-            updateScript = `<iframe src="about:blank"  class='hidden' onload="(function() {
-                    const element = document.querySelector('.timestamp[data-timestamp=\\'${timestampSeconds}\\']');
-                    if (element) {
-                        setInterval(() => {
-                            const newTimestamp = formatTimestamp(${timestampSeconds}, '${style}');
-                            element.innerHTML = newTimestamp;
-                        }, ${frequency});
-                    }
-                })()"></iframe>`;
-        }
+    const millis = timestampSeconds * 1000;
+    if (!Number.isFinite(new Date(millis).getTime()) || !isDiscordTimestampStyle(style)) {
+        return safeLtGt(`<t:${timestampSeconds}${style ? ':' + style : ''}>`);
     }
-    const url = `https://www.epochconverter.com/${timestampSeconds > now ? "countdown" : ""}?q=${timestampSeconds}`;
-    return `<a class="timestamp bg-background p-0.5 rounded-sm" data-timestamp="${timestampSeconds}" data-style="${style}" href="${url}">${timestamp}</a>${updateScript}`;
-}
-
-function formatTimestamp(timestamp: number, style: string): string {
-    const date = new Date(timestamp * 1000); // Convert from seconds to milliseconds
-    switch (style) {
-        case 't': // Short Time
-            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        case 'T': // Long Time
-            return date.toLocaleTimeString();
-        case 'd': // Short Date
-            return date.toLocaleDateString();
-        case 'D': // Long Date
-            return date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-        case 'f': // Short Date/Time
-            return date.toLocaleString(undefined, { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        case 'F': // Long Date/Time
-            return date.toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        case 'R': { // Relative Time
-            const now = new Date();
-            const diff = now.getTime() - date.getTime();
-            const seconds = Math.floor(diff / 1000);
-            const minutes = Math.floor(seconds / 60);
-            const hours = Math.floor(minutes / 60);
-            const days = Math.floor(hours / 24);
-            const years = Math.floor(days / 365);
-            if (years > 0) return `${years} year${years > 1 ? 's' : ''} ago`;
-            if (days > 0) return `${days} day${days > 1 ? 's' : ''} ago`;
-            if (hours > 0) return `${hours} hour${hours > 1 ? 's' : ''} ago`;
-            if (minutes > 0) return `${minutes} minute${minutes > 1 ? 's' : ''} ago`;
-            return `${seconds} second${seconds > 1 ? 's' : ''} ago`;
-        }
-        default:
-            return date.toLocaleString();
-    }
+    // A passive placeholder in the cached markup. MarkupRenderer mounts the
+    // shared timestamp inspection here; no script, DOM ID, or clock lives in HTML.
+    return `<span class="discord-timestamp" data-discord-timestamp="${timestampSeconds}" data-style="${style}"><time data-discord-fallback datetime="${new Date(millis).toISOString()}">${escapeHtml(formatDiscordTimestamp(millis, style))}</time></span>`;
 }
 
 export function markupWithPreparedOptions({
@@ -575,6 +518,19 @@ function parseInline(input: string, cb: DiscordCallback, esc: boolean): string {
             }
         }
 
+        // Discord masked links, including angle-wrapped URLs used in /who.
+        if (ch === "[") {
+            MASKED_HTTP_LINK_RE.lastIndex = i;
+            const link = MASKED_HTTP_LINK_RE.exec(input);
+            if (link) {
+                flushText();
+                const href = escapeHtml(link[2] ?? link[3]);
+                out.push(`<a href="${href}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(link[1])}</a>`);
+                i = MASKED_HTTP_LINK_RE.lastIndex;
+                continue;
+            }
+        }
+
         // Angle-bracket things: mentions, channels, roles, timestamps, slash references
         if (ch === '<') {
             const close = input.indexOf('>', i + 1);
@@ -730,6 +686,9 @@ function renderDiscordAngles(payload: string, cb: DiscordCallback): string | nul
     if (m) {
         const timestamp = Number(m[1]);
         const style = m[2] || '';
+        if (!Number.isFinite(new Date(timestamp * 1000).getTime()) || !isDiscordTimestampStyle(style)) {
+            return safeLtGt(`<${payload}>`);
+        }
         if (cb.timestamp) return cb.timestamp({ timestamp, style });
         return safeLtGt(`<t:${timestamp}${style ? ':' + style : ''}>`);
     }

@@ -11,6 +11,7 @@ import {
     normalizeTableControllerState,
     normalizeVisibleColumnKeys,
 } from "./state";
+import { getSortItems } from "./types";
 import type {
     TableBootstrapResult,
     TableControllerState,
@@ -48,11 +49,12 @@ export function toggleTableSort(
     const column = getColumnByKey(bootstrap, columnKey);
     if (!column || column.sortable === false) return state;
 
+    const primary = getSortItems(state.sort)[0];
     const nextSort: { key: string; dir: "asc" | "desc" } =
-        state.sort?.key === columnKey
+        primary?.key === columnKey
             ? {
                   key: columnKey,
-                  dir: state.sort.dir === "asc" ? "desc" : "asc",
+                  dir: primary.dir === "asc" ? "desc" : "asc",
               }
             : {
                   key: columnKey,

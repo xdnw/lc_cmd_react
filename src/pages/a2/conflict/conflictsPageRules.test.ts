@@ -1,7 +1,7 @@
 import type { JSONValue } from "@/lib/internaltypes";
 import { describe, expect, it } from "vitest";
 
-import { compareConflictsByEndDateDesc, isConflictActionFrontendUngated } from "./conflictsPageRules";
+import { compareConflictsByEndDateDesc, isOpenEndedTurn } from "./conflictsPageRules";
 
 function createConflictRow({
     id,
@@ -12,7 +12,7 @@ function createConflictRow({
     start: number;
     end: number;
 }): JSONValue[] {
-    return [id, `Conflict ${id}`, "", start, end, "", "", "", "", ""];
+    return [id, `Conflict ${id}`, "", "", start, end, "", "", "", ""];
 }
 
 describe("compareConflictsByEndDateDesc", () => {
@@ -20,12 +20,13 @@ describe("compareConflictsByEndDateDesc", () => {
         const rows = [
             createConflictRow({ id: 2, start: 80, end: 120 }),
             createConflictRow({ id: 1, start: 100, end: -1 }),
+            createConflictRow({ id: 4, start: 110, end: Number("9223372036854775807") }),
             createConflictRow({ id: 3, start: 90, end: 60 }),
         ];
 
         const sortedIds = rows.slice().sort(compareConflictsByEndDateDesc).map((row) => row[0]);
 
-        expect(sortedIds).toEqual([1, 2, 3]);
+        expect(sortedIds).toEqual([4, 1, 2, 3]);
     });
 
     it("sorts ended conflicts by descending end date", () => {
@@ -53,12 +54,10 @@ describe("compareConflictsByEndDateDesc", () => {
     });
 });
 
-describe("isConflictActionFrontendUngated", () => {
-    it("allows the requested ungated actions only", () => {
-        expect(isConflictActionFrontendUngated("sync-selected")).toBe(true);
-        expect(isConflictActionFrontendUngated("sync-single")).toBe(true);
-        expect(isConflictActionFrontendUngated("alliance-add")).toBe(true);
-        expect(isConflictActionFrontendUngated("alliance-remove")).toBe(false);
-        expect(isConflictActionFrontendUngated("edit-status")).toBe(false);
+describe("isOpenEndedTurn", () => {
+    it("recognizes both the legacy sentinel and Java Long.MAX_VALUE", () => {
+        expect(isOpenEndedTurn(-1)).toBe(true);
+        expect(isOpenEndedTurn(Number("9223372036854775807"))).toBe(true);
+        expect(isOpenEndedTurn(250000)).toBe(false);
     });
 });

@@ -27,12 +27,12 @@ const DAMAGE_OPTIONS = {
     no_navy: {
         endpoint: DAMAGE,
         commandPath: DAMAGE_FINDER_COMMAND.commandPath,
-        label: "No Navy",
+        label: "≤2 ships",
         defaultValues: {
             nations: "~enemies",
             noNavy: "true",
         },
-        description: "Enemy targets with no navy.",
+        description: "Enemy targets with at most two ships.",
     },
     no_vds: {
         endpoint: DAMAGE,
@@ -64,7 +64,7 @@ const DAMAGE_OPTIONS = {
 } satisfies Record<string, WarFinderOption>;
 
 const DAMAGE_PAGE_CONFIG = {
-    title: "War / Damage",
+    title: "Damage targets",
     basePath: "/damage",
     selectorDefault: "~enemies",
     emptyStateMessage: "Select a nation first to enable damage searches.",

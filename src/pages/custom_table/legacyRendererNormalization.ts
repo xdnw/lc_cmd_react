@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 import { getRenderer, type RendererType } from "@/components/ui/renderers";
+import { resolveColumnRendererInput } from "./columnRendererBindings";
 import type { JSONValue } from "@/lib/internaltypes";
+import { formatResourceQuantity } from "@/components/ui/resourceQuantity";
+import { inspectNumberWithDeltaFromBaseline, LAYOUT_RENDERER_CONFIGS, LAYOUT_RENDERERS } from "@/lib/layoutRenderers";
+import { safeCellHref } from "./GridCell";
 
 import { createTableCellModel, type TableCellModel, type TableCellScalar, type TableCellView } from "./grid/types";
 import type {
@@ -25,7 +29,8 @@ type ColumnSnapshot = {
   editable: boolean | null;
   draggable: boolean | null;
   width: number | null;
-  hideOnMobile: boolean | null;
+  align: NonNullable<TableCellModel["align"]> | null;
+  pinIdentity: boolean | null;
   cellClassName: string | null;
   headerCellClassName: string | null;
   type: string | null;
@@ -66,7 +71,7 @@ function toPrimitiveSortValue(value: JSONValue): TableCellScalar | undefined {
   return undefined;
 }
 
-function toDefaultCellView(value: JSONValue): TableCellView {
+function toDefaultCellView(value: JSONValue, rawNumeric = false): TableCellView {
   if (value === null) {
     return { kind: "empty" };
   }
@@ -76,7 +81,7 @@ function toDefaultCellView(value: JSONValue): TableCellView {
   }
 
   if (typeof value === "number") {
-    return { kind: "number", text: String(value), value };
+    return Number.isFinite(value) ? { kind: "number", text: rawNumeric ? String(value) : formatResourceQuantity("quantity", value), value } : { kind: "empty" };
   }
 
   if (typeof value === "boolean") {
@@ -110,7 +115,8 @@ function createColumnSnapshot(column: ConfigColumns): ColumnSnapshot {
     editable: column.editable ?? null,
     draggable: column.draggable ?? null,
     width: column.width ?? null,
-    hideOnMobile: column.hideOnMobile ?? null,
+    align: column.align ?? null,
+    pinIdentity: column.pinIdentity ?? null,
     cellClassName: column.cellClassName ?? null,
     headerCellClassName: column.headerCellClassName ?? null,
     type: column.type ?? null,
@@ -133,7 +139,8 @@ function restoreColumnSnapshot(value: JSONValue | undefined): ConfigColumns {
     editable: typeof snapshot.editable === "boolean" ? snapshot.editable : undefined,
     draggable: typeof snapshot.draggable === "boolean" ? snapshot.draggable : undefined,
     width: typeof snapshot.width === "number" ? snapshot.width : undefined,
-    hideOnMobile: typeof snapshot.hideOnMobile === "boolean" ? snapshot.hideOnMobile : undefined,
+    align: snapshot.align ?? undefined,
+    pinIdentity: snapshot.pinIdentity ?? undefined,
     cellClassName: typeof snapshot.cellClassName === "string" ? snapshot.cellClassName : undefined,
     headerCellClassName: typeof snapshot.headerCellClassName === "string" ? snapshot.headerCellClassName : undefined,
     type: snapshot.type === "string" || snapshot.type === "number" || snapshot.type === "boolean" || snapshot.type === "mixed"
@@ -148,7 +155,16 @@ function createRendererBackedCellModel(
   renderer: ObjectColumnRender,
   rendererKey: string,
 ): TableCellModel {
-  const sortValue = toPrimitiveSortValue(value);
+  if (renderer.normalizeValue) value = renderer.normalizeValue(value);
+  const numeric = renderer.cellKind === "number" || renderer.cellKind === "money";
+  if ((value === null && (renderer.normalizeValue || numeric)) ||
+      (numeric && typeof value === "number" && !Number.isFinite(value))) {
+    return createTableCellModel({
+      view: { kind: "text", text: "—" },
+      sortValue: null, filterText: "", exportText: "", inspectText: "", copyText: "",
+    });
+  }
+  const sortValue = renderer.sortValue ? renderer.sortValue(value) : toPrimitiveSortValue(value);
   const fallbackText = formatTableCellText(value);
 
   if (renderer.isHtml && typeof value === "string") {
@@ -162,6 +178,29 @@ function createRendererBackedCellModel(
     });
   }
 
+  // Backend 'normal' renderer carries literal Markdown links. Preserve the
+  // raw cell for sort/filter/export, but navigate only via validated URLs.
+  if (renderer.cellKind === "markdown" && typeof value === "string") {
+    const markdown = /^\[([^\]\n]+)\]\((.*)\)$/.exec(value);
+    const sheetLink = /^=HYPERLINK\("([^"]+)","([^"]*)"\)$/i.exec(value);
+    if (markdown || sheetLink) {
+      const label = markdown ? markdown[1] : sheetLink![2];
+      const rawHref = markdown ? markdown[2] : sheetLink![1];
+      const href = safeCellHref(rawHref.startsWith("<") && rawHref.endsWith(">") ? rawHref.slice(1,-1) : rawHref);
+      return createTableCellModel({
+        view: href ? {kind: "link", text: label, href, external: /^https?:/i.test(href)} : {kind: "text", text: label},
+        sortValue, filterText: fallbackText, exportText: fallbackText, inspectText: fallbackText, copyText: fallbackText,
+      });
+    }
+  }
+  // These are vetted preset renderer IDs, never inferred from a heading.
+  // Keep the existing shared numeric/inspection cell so the exact raw value
+  // still drives sort, filtering, copy and export.
+  const signed = renderer === LAYOUT_RENDERER_CONFIGS[LAYOUT_RENDERERS.signedQuantity]
+    || renderer === LAYOUT_RENDERER_CONFIGS[LAYOUT_RENDERERS.signedMoney];
+  const inspection = renderer === LAYOUT_RENDERER_CONFIGS[LAYOUT_RENDERERS.numberWithDeltaFromBaseline]
+    ? inspectNumberWithDeltaFromBaseline(value) ?? fallbackText
+    : fallbackText;
   const rendered = renderer.display(value, {
     row: context.row,
     rowIdx: context.rowIdx,
@@ -170,11 +209,18 @@ function createRendererBackedCellModel(
 
   if (typeof rendered === "string" || typeof rendered === "number" || typeof rendered === "boolean") {
     return createTableCellModel({
-      view: toRenderedPrimitiveView(rendered),
+      view: typeof value === "number" && Number.isFinite(value) && typeof rendered === "string"
+        ? renderer.cellKind === "date-ms" || renderer.cellKind === "date-sec"
+          ? {kind: "date", text: rendered, value: renderer.cellKind === "date-sec" ? value * 1000 : value}
+          : renderer.cellKind === "badge" ? {kind: "badge", text: rendered}
+          : renderer.cellKind === "money" || renderer.cellKind === "number" ? {kind: renderer.cellKind, text: rendered, value,
+              ...(signed ? { tone: value < 0 ? "danger" : value === 0 ? "muted" : "default" } as const : {}) }
+          : toRenderedPrimitiveView(rendered)
+        : toRenderedPrimitiveView(rendered),
       sortValue,
       filterText: fallbackText,
       exportText: fallbackText,
-      inspectText: fallbackText,
+      inspectText: inspection,
       copyText: fallbackText,
     });
   }
@@ -235,40 +281,12 @@ export function resolveObjectColumnRenderer(renderer: ColumnRendererInput | unde
   return typeof renderer === "string" ? getRenderer(renderer) : renderer;
 }
 
-export function normalizeRendererLookupKey(value: string): string {
-  const normalized = value.toLowerCase().trim();
-  if (normalized.startsWith("{") && normalized.endsWith("}")) {
-    const mention = normalized.slice(1, -1);
-    return mention.replace(/\(.+\)$/, "");
-  }
-  return normalized;
-}
-
 export function resolveColumnRendererOverride(
   columnRenderers: Record<string, ColumnRendererInput> | undefined,
   columnKey: string | undefined,
   columnTitle: string | undefined,
 ): ObjectColumnRender | undefined {
-  if (!columnRenderers) {
-    return undefined;
-  }
-
-  const candidateKeys = [columnKey, columnTitle]
-    .filter((value): value is string => Boolean(value))
-    .map((value) => normalizeRendererLookupKey(value));
-  if (candidateKeys.length === 0) {
-    return undefined;
-  }
-
-  const match = Object.entries(columnRenderers).find(([rendererKey]) => {
-    const normalizedRendererKey = normalizeRendererLookupKey(rendererKey);
-    return candidateKeys.includes(normalizedRendererKey);
-  });
-  if (!match) {
-    return undefined;
-  }
-
-  return resolveObjectColumnRenderer(match[1]);
+  return resolveObjectColumnRenderer(resolveColumnRendererInput(columnRenderers, columnKey, columnTitle));
 }
 
 export function createLegacyRendererColumnBridge(options: {
@@ -308,8 +326,10 @@ export function createConfigColumnCellModel(value: JSONValue, context: TableCell
   }
 
   const fallbackText = formatTableCellText(value);
+  const key = context.column.key?.trim().toLowerCase().replace(/^\{|\}$/g, "") ?? "";
+  const rawNumeric = /^(?:get)?(?:nation|alliance|city|war|guild|user)?_?id$/.test(key);
   return createTableCellModel({
-    view: toDefaultCellView(value),
+    view: toDefaultCellView(value, rawNumeric),
     sortValue: toPrimitiveSortValue(value),
     exportText: fallbackText,
     inspectText: fallbackText,

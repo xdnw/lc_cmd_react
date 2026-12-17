@@ -6,6 +6,8 @@ import type { ConfigColumns, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import { JSONValue } from "@/lib/internaltypes";
 import { toSelAndModifierString } from "@/lib/selection";
+import { getQueryString, getTableSelectionFromParams, getTableColumnsFromParams, getTableSortFromParams } from "./tableCore";
+import type { ColumnRendererInput } from "./legacyRendererNormalization";
 
 export type PlaceholderType = Parameters<typeof CM.placeholders>[0];
 export type TableUrlColumnInput = string | readonly [string, string];
@@ -21,6 +23,7 @@ type TablePageUrlOptions = {
     sort?: OrderIdx | OrderIdx[];
     sel?: string;
     selAndModifiers?: { [key: string]: string };
+    columnRenderers?: Record<string, ColumnRendererInput>;
 };
 
 function parseUrlColumn(column: TableUrlColumnInput): [string, string | null] {
@@ -46,13 +49,14 @@ export function toColumnMap(columns: TableUrlColumnsInput): Map<string, string |
     return new Map(columns.map((column) => parseUrlColumn(column)));
 }
 
-function getTablePageUrl(page: "custom_table" | "view_table", { type, sel, selAndModifiers, columns, sort }: TablePageUrlOptions): string {
+function getTablePageUrl(page: "custom_table" | "view_table", { type, sel, selAndModifiers, columns, sort, columnRenderers }: TablePageUrlOptions): string {
     return `${process.env.BASE_PATH}${page}?${getQueryString({
         type,
         sel,
         selAndModifiers,
         columns: toColumnMap(columns),
         sort,
+        columnRenderers,
     })}`;
 }
 
@@ -345,7 +349,7 @@ export function formatColName(str: string): string {
     }
 }
 
-export function downloadTableData(data: JSONValue[][], columns: ConfigColumns[], useClipboard: boolean, type: ExportType): [string, string] {
+export function downloadTableData(data: JSONValue[][], columns: ConfigColumns[], useClipboard: boolean, type: ExportType): Promise<[string, string]> {
     const exportableColumns = columns.filter((col) => col.exportable !== false);
     const columnsToExport = exportableColumns.length > 0 ? exportableColumns : columns;
     const header = columnsToExport.map((col) => col.title);
@@ -364,35 +368,18 @@ export function getTypeFromUrl(params: URLSearchParams): PlaceholderType | undef
 }
 
 export function getSelectionFromUrl(params: URLSearchParams, current: PlaceholderType | undefined): { [key: string]: string } {
-    const result: { [key: string]: string } = {};
     const defaultSelections = current ? DEFAULT_TABS[current]?.selections : undefined;
     const fallbackSelection = defaultSelections?.All ?? Object.values(defaultSelections ?? {})[0];
-    result[""] = params.get('sel') ?? fallbackSelection ?? "*";
-    const ignore: Set<string> = new Set(["type", "sel", "col", "sort"]);
-    for (const [key, value] of params.entries()) {
-        if (!ignore.has(key) && key) {
-            result[key] = value;
-        }
-    }
-    return result;
+    return getTableSelectionFromParams(params, fallbackSelection ?? "*");
 }
 
 export function getColumnsFromUrl(params: URLSearchParams): Map<string, string | null> | undefined {
-    const urlCols: { [key: string]: string | null } = Object.fromEntries(
-        params.getAll('col').map(colParam => {
-            const [key, value] = colParam.split(';');
-            return [key, value || null];
-        })
-    );
-    return Object.keys(urlCols).length > 0 ? new Map(Object.entries(urlCols)) : undefined;
+    return getTableColumnsFromParams(params);
 }
 
 export function getSortFromUrl(params: URLSearchParams): OrderIdx | OrderIdx[] | undefined {
-    const urlSort = params.getAll('sort').map(sortParam => {
-        const [idx, dir] = sortParam.split(';');
-        return { idx: parseInt(idx, 10), dir: dir as 'asc' | 'desc' };
-    });
-    return urlSort.length > 0 ? urlSort : undefined;
+    // Explicit column lists do not inherit default preset sorting.
+    return getTableSortFromParams(params) ?? (params.has("col") ? [] : undefined);
 }
 
 export function getUrl(type: string, selection: string, columns: string[], sort?: OrderIdx | OrderIdx[]): string {
@@ -404,13 +391,14 @@ export function getUrl(type: string, selection: string, columns: string[], sort?
     });
 }
 
-export function getViewTableUrl({ type, sel, selAndModifiers, columns, sort }: TablePageUrlOptions): string {
+export function getViewTableUrl({ type, sel, selAndModifiers, columns, sort, columnRenderers }: TablePageUrlOptions): string {
     return getTablePageUrl("view_table", {
         type,
         sel,
         selAndModifiers,
         columns,
         sort,
+        columnRenderers,
     });
 }
 
@@ -426,40 +414,4 @@ export function toLegacySelection(type: string, selection: { [key: string]: stri
 
 export { toSelAndModifierString };
 
-export function getQueryString(
-    { type, sel, selAndModifiers, columns, sort }: {
-        type: string,
-        sel?: string,
-        selAndModifiers?: { [key: string]: string },
-        columns: Map<string, string | null>,
-        sort: OrderIdx | OrderIdx[] | undefined
-    }
-) {
-    const params = new URLSearchParams();
-    params.set('type', type);
-    if (sel) params.set('sel', sel);
-    else if (selAndModifiers) {
-        for (const [key, value] of Object.entries(selAndModifiers)) {
-            if (value) {
-                params.append(key === "" ? "sel" : key, value);
-            } else {
-                // sel = value
-                params.set('sel', value);
-            }
-        }
-    }
-    columns.forEach((value, key) => {
-        params.append('col', value ? `${key};${value}` : key);
-    });
-    if (sort) {
-        if (Array.isArray(sort)) {
-            for (const sortItem of sort) {
-                params.append('sort', `${sortItem.idx};${sortItem.dir}`);
-            }
-        } else {
-            params.append('sort', `${sort.idx};${sort.dir}`);
-        }
-    }
-    return params.toString();
-}
-
+export { getQueryString };

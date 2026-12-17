@@ -169,6 +169,8 @@ export function useCommandShellKeyboard({
     }, [handleBlurCapture]);
 
     const handleMouseDownCapture = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+        const owner = event.target instanceof Element ? event.target.closest("[data-command-form-shell='true']") : null;
+        if (owner && owner !== event.currentTarget && event.currentTarget.contains(owner)) return;
         if (event.defaultPrevented) {
             return;
         }
@@ -189,6 +191,8 @@ export function useCommandShellKeyboard({
     }, []);
 
     const handleKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+        const owner = event.target instanceof Element ? event.target.closest("[data-command-form-shell='true']") : null;
+        if (owner && owner !== event.currentTarget && event.currentTarget.contains(owner)) return;
         if (shouldSubmitCommandForm(event.nativeEvent)) {
             event.preventDefault();
             clearEscapeState();

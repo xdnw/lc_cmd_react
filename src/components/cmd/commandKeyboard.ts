@@ -59,7 +59,8 @@ function findEditableElement(target: EventTarget | null): HTMLElement | null {
 }
 
 function findInteractiveElement(target: EventTarget | null): HTMLElement | null {
-    const element = asElement(target);
+    // SVG icons inside buttons/links own the same interaction as their parent.
+    const element = target instanceof Element ? target : null;
     if (!element) {
         return null;
     }

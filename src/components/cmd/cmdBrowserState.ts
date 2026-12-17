@@ -27,10 +27,10 @@ export const CMD_TRI_FILTER_DEFS: Array<{ key: CmdTriFilterKey; label: string }>
     { key: "viewable", label: "Viewable" },
     { key: "whitelist", label: "Whitelisted" },
     { key: "coalition", label: "Coalition" },
-    { key: "isalliance", label: "Alliance" },
+    { key: "isalliance", label: "Registered alliance" },
     { key: "hasapi", label: "API" },
     { key: "hasoffshore", label: "Offshore" },
-    { key: "isguild", label: "Guild" },
+    { key: "isguild", label: "Discord server" },
     { key: "role", label: "Role annotation" },
 ];
 

@@ -3,6 +3,8 @@ import { toSelAndModifierString } from "@/lib/selection";
 
 import type { ConfigColumns, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
+import type { ColumnRendererInput } from "./legacyRendererNormalization";
+import { namedRendererBindings, restoreNamedRendererBindings } from "./columnRendererBindings";
 
 const PLACEHOLDER_COLUMN_ID_PREFIX = "placeholder:";
 const CLIENT_COLUMN_ID_PREFIX = "client:";
@@ -165,18 +167,15 @@ export function getQueryString(options: {
   selAndModifiers?: { [key: string]: string };
   columns: Map<string, string | null>;
   sort: OrderIdx | OrderIdx[] | undefined;
+  columnRenderers?: Record<string, ColumnRendererInput>;
 }): string {
   const params = new URLSearchParams();
   params.set("type", options.type);
-  if (options.sel) {
+  if (options.sel !== undefined) {
     params.set("sel", options.sel);
   } else if (options.selAndModifiers) {
     for (const [key, value] of Object.entries(options.selAndModifiers)) {
-      if (value) {
-        params.append(key === "" ? "sel" : key, value);
-      } else {
-        params.set("sel", value);
-      }
+      params.append(key === "" ? "sel" : key, value);
     }
   }
 
@@ -189,6 +188,10 @@ export function getQueryString(options: {
     for (const sortItem of sortItems) {
       params.append("sort", `${sortItem.idx};${sortItem.dir}`);
     }
+  }
+
+  for (const [index, renderer] of namedRendererBindings(options.columnRenderers, options.columns)) {
+    params.append("renderer", `${index};${renderer}`);
   }
 
   return params.toString();
@@ -206,6 +209,15 @@ export function toLegacySelection(type: string, selection: { [key: string]: stri
 
 export { toSelAndModifierString };
 
+// Share URLs encode the whole query; ordinary route links encode each value.
+// Parse exactly one layer of the former without double-decoding the latter.
+export function getTableQueryParams(search: string): URLSearchParams {
+  const query = search.replace(/^\?/, "");
+  if (query.includes("=")) return new URLSearchParams(query);
+  try { return new URLSearchParams(decodeURIComponent(query)); }
+  catch { return new URLSearchParams(query); }
+}
+
 export function getTableTypeFromParams(params: URLSearchParams): string | undefined {
   const rawType = params.get("type")?.trim();
   return rawType ? rawType : undefined;
@@ -218,7 +230,7 @@ export function getTableSelectionFromParams(
   const result: { [key: string]: string } = {
     "": params.get("sel") ?? fallbackSelection,
   };
-  const ignore = new Set(["type", "sel", "col", "sort"]);
+  const ignore = new Set(["type", "sel", "col", "sort", "renderer"]);
   for (const [key, value] of params.entries()) {
     if (!ignore.has(key) && key) {
       result[key] = value;
@@ -240,6 +252,10 @@ export function getTableColumnsFromParams(params: URLSearchParams): Map<string, 
   });
 
   return urlColumns.length > 0 ? new Map(urlColumns) : undefined;
+}
+
+export function getTableColumnRenderersFromParams(params: URLSearchParams, columns = getTableColumnsFromParams(params)) {
+  return columns ? restoreNamedRendererBindings(params.getAll("renderer"), columns) : undefined;
 }
 
 export function getTableSortFromParams(params: URLSearchParams): OrderIdx | OrderIdx[] | undefined {

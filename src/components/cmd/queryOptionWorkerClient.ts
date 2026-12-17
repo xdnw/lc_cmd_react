@@ -1,6 +1,7 @@
 import { extractBackendError, fetchBulk } from "@/lib/BulkQuery";
 import type { WebError, WebOptions } from "@/lib/apitypes";
 import { INPUT_OPTIONS } from "@/lib/endpoints";
+import { assertScopeGeneration, getScopeGeneration, isScopeTransitioning, subscribeScopeChange } from "@/lib/sessionScope";
 
 import type { SelectOption } from "./selectValueUtils";
 
@@ -60,14 +61,32 @@ let nextRequestId = 0;
 let queryOptionsWorker: Worker | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
 const ensuredDatasets = new Map<string, Promise<number>>();
+let datasetGeneration = getScopeGeneration();
+
+function resetQueryOptionWorker(): void {
+    queryOptionsWorker?.terminate();
+    queryOptionsWorker = null;
+    pendingRequests.forEach((pending) => pending.reject(new Error("The server or account changed.")));
+    pendingRequests.clear();
+    ensuredDatasets.clear();
+}
+
+subscribeScopeChange(() => {
+    if (isScopeTransitioning() || datasetGeneration !== getScopeGeneration()) {
+        resetQueryOptionWorker();
+        datasetGeneration = getScopeGeneration();
+    }
+});
 
 function getWorker(): Worker {
     if (queryOptionsWorker) {
         return queryOptionsWorker;
     }
 
-    queryOptionsWorker = new Worker(new URL("../../workers/queryOptions.worker.ts", import.meta.url), { type: "module" });
-    queryOptionsWorker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    const worker = new Worker(new URL("../../workers/queryOptions.worker.ts", import.meta.url), { type: "module" });
+    queryOptionsWorker = worker;
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+        if (queryOptionsWorker !== worker) return;
         const response = event.data;
         const pending = pendingRequests.get(response.id);
         if (!pending) {
@@ -82,26 +101,31 @@ function getWorker(): Worker {
 
         pending.resolve(response);
     };
-    queryOptionsWorker.onerror = (event) => {
+    worker.onerror = (event) => {
+        if (queryOptionsWorker !== worker) return;
         const error = new Error(event.message || "Query option worker error");
         pendingRequests.forEach((pending) => pending.reject(error));
         pendingRequests.clear();
         ensuredDatasets.clear();
+        worker.terminate();
         queryOptionsWorker = null;
     };
 
-    return queryOptionsWorker;
+    return worker;
 }
 
-function postWorkerRequest<TResponse extends WorkerResponse>(message: WorkerRequest): Promise<TResponse> {
+async function postWorkerRequest<TResponse extends WorkerResponse>(message: WorkerRequest, generation: number): Promise<TResponse> {
+    assertScopeGeneration(generation);
     const worker = getWorker();
-    return new Promise<TResponse>((resolve, reject) => {
+    const response = await new Promise<TResponse>((resolve, reject) => {
         pendingRequests.set(message.id, {
             resolve: (value) => resolve(value as TResponse),
             reject,
         });
         worker.postMessage(message);
     });
+    assertScopeGeneration(generation);
+    return response;
 }
 
 function createRequestId(prefix: string): string {
@@ -109,7 +133,7 @@ function createRequestId(prefix: string): string {
     return `${prefix}:${nextRequestId}`;
 }
 
-function postEnsureDataset(datasetId: string, queryType: string, payload: WebOptions | WebError | unknown): Promise<number> {
+function postEnsureDataset(datasetId: string, queryType: string, payload: WebOptions | WebError | unknown, generation: number): Promise<number> {
     const backendError = extractBackendError(payload);
     if (backendError) {
         return Promise.reject(new Error(backendError));
@@ -124,21 +148,28 @@ function postEnsureDataset(datasetId: string, queryType: string, payload: WebOpt
         datasetId,
         queryType,
         payload,
-    }).then((response) => response.optionCount);
+    }, generation).then((response) => {
+        assertScopeGeneration(generation);
+        return response.optionCount;
+    });
 }
 
-export function ensureQueryOptionDatasetFromPayload(datasetId: string, queryType: string, payload: WebOptions | WebError | unknown): Promise<number> {
+export async function ensureQueryOptionDatasetFromPayload(datasetId: string, queryType: string, payload: WebOptions | WebError | unknown): Promise<number> {
+    const generation = getScopeGeneration();
+    assertScopeGeneration(generation);
     const cached = ensuredDatasets.get(datasetId);
     if (cached) {
         return cached;
     }
 
-    const promise = postEnsureDataset(datasetId, queryType, payload);
+    const promise = postEnsureDataset(datasetId, queryType, payload, generation);
     ensuredDatasets.set(datasetId, promise);
     return promise;
 }
 
-export function ensureQueryOptionDataset(datasetId: string, queryType: string): Promise<number> {
+export async function ensureQueryOptionDataset(datasetId: string, queryType: string): Promise<number> {
+    const generation = getScopeGeneration();
+    assertScopeGeneration(generation);
     const cached = ensuredDatasets.get(datasetId);
     if (cached) {
         return cached;
@@ -149,13 +180,15 @@ export function ensureQueryOptionDataset(datasetId: string, queryType: string): 
         query: { type: queryType },
         cache: undefined,
         batch_wait_ms: 200,
+        generation,
     })
         .then((result) => {
+            assertScopeGeneration(generation);
             if (result.error) {
                 throw new Error(result.error);
             }
 
-            return postEnsureDataset(datasetId, queryType, result.data);
+            return postEnsureDataset(datasetId, queryType, result.data, generation);
         });
 
     ensuredDatasets.set(datasetId, promise);
@@ -163,13 +196,16 @@ export function ensureQueryOptionDataset(datasetId: string, queryType: string): 
 }
 
 export async function searchQueryOptionDataset(datasetId: string, token: string, limit?: number): Promise<SearchResult> {
+    const generation = getScopeGeneration();
+    assertScopeGeneration(generation);
     const response = await postWorkerRequest<SearchDatasetResponse>({
         id: createRequestId("search"),
         type: "search-dataset",
         datasetId,
         token,
         limit,
-    });
+    }, generation);
+    assertScopeGeneration(generation);
 
     return {
         options: response.options,

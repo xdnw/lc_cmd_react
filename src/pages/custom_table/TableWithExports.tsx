@@ -1,150 +1,126 @@
-import { ExportTypes } from "@/utils/StringUtil";
-import { downloadCells } from "@/utils/StringUtil";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { ChevronDown, Download } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useDialog } from "@/components/layout/DialogContext";
-import LazyIcon from "@/components/ui/LazyIcon";
+import { downloadCells, ExportTypes, type ExportType } from "@/utils/StringUtil";
 import type { DataTableStateSnapshot, TableRowSelection } from "./DataTable";
 import type { TableSourceSelectionCopy } from "./TableToolbar";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useCallback, useMemo } from "react";
+import { TableSelectionUnavailableError } from "./grid/types";
 
-function normalizeSelectionCopyText(text: string): string {
-    return text.replace(/,\s+/g, ",");
-}
+const itemClass = "cursor-pointer";
+const labelClass = "px-2 pt-1 pb-0.5 text-xs text-muted-foreground";
+
+type Feedback = { kind: "pending" | "success" | "error"; text: string };
 
 export function ExportTable({ exportState, sourceSelection, rowSelection }: {
     readonly exportState?: DataTableStateSnapshot,
     readonly sourceSelection?: TableSourceSelectionCopy,
     readonly rowSelection?: TableRowSelection,
 }) {
-    const { showDialog } = useDialog();
+    const [feedback, setFeedback] = useState<Feedback>();
+    const inProgress = useRef(false);
+    const busy = feedback?.kind === "pending";
+    const hasSource = Boolean(sourceSelection?.value);
+    const selectionCopy = rowSelection?.copySelection;
+    const hasSelection = Boolean(rowSelection?.selectedIds.size);
 
-    const writeTextToClipboard = useCallback((text: string, label: string) => {
-        navigator.clipboard.writeText(text).then(() => {
-            showDialog("Copied to clipboard", `Copied ${label} to your clipboard.`, true);
-        }).catch((error) => {
-            showDialog("Copy failed", String(error), true);
-        });
-    }, [showDialog]);
+    useEffect(() => {
+        if (feedback?.kind !== "success") return;
+        const timer = setTimeout(() => setFeedback(undefined), 2500);
+        return () => clearTimeout(timer);
+    }, [feedback]);
 
-    // Memoize click handlers to prevent recreation on each render
-    const exportRows = useCallback(async (useClipboard: boolean, type: typeof ExportTypes.CSV) => {
-        if (!exportState) {
-            return;
-        }
-
+    const perform = useCallback(async (action: () => Promise<unknown>, success: string, failure: string) => {
+        if (inProgress.current) return;
+        inProgress.current = true;
+        setFeedback({ kind: "pending", text: "Preparing…" });
         try {
-            const exported = await exportState.provider.exportRows(exportState.queryState);
-            const combinedData = [exported.columns, ...exported.rows.map((row) => row.map((cell) => cell == null ? "" : String(cell)))];
-            showDialog(...downloadCells(combinedData, useClipboard, type));
+            await action();
+            setFeedback({ kind: "success", text: success });
         } catch (error) {
-            showDialog("Export failed", String(error), true);
+            setFeedback({ kind: "error", text: error instanceof TableSelectionUnavailableError ? error.message : failure });
+        } finally {
+            inProgress.current = false;
         }
-    }, [exportState, showDialog]);
+    }, []);
 
-    const handleDownloadCSV = useCallback(() => {
-        void exportRows(false, ExportTypes.CSV);
-    }, [exportRows]);
+    const exportRows = useCallback((copy: boolean, format: ExportType, checked = false) => {
+        if (!exportState) return;
+        // The snapshot owns the applied provider/query, not the draft or DOM.
+        const { provider, queryState } = exportState;
+        const exactIds = checked ? [...(rowSelection?.selectedIds ?? [])] : undefined;
+        if (checked && !exactIds?.length) return;
+        void perform(async () => {
+            const { columns, rows } = exactIds
+                ? await provider.exportRows(queryState, exactIds)
+                : await provider.exportRows(queryState);
+            await downloadCells([columns, ...rows], copy, format);
+        }, copy ? `Copied ${format.ext.toUpperCase()}` : "Download started",
+        copy ? "Could not copy table. Try Download." : "Could not download table.");
+    }, [exportState, perform, rowSelection]);
 
-    const handleCopyCSV = useCallback(() => {
-        void exportRows(true, ExportTypes.CSV);
-    }, [exportRows]);
+    const copySelectionText = useCallback((getText: () => string) => {
+        void perform(async () => {
+            const value = getText();
+            if (!value) throw new Error("No selection");
+            await navigator.clipboard.writeText(value);
+        }, "Copied selection", "Could not copy selection.");
+    }, [perform]);
 
-    const handleDownloadTSV = useCallback(() => {
-        void exportRows(false, ExportTypes.TSV);
-    }, [exportRows]);
+    const copyCsv = useCallback(() => exportRows(true, ExportTypes.CSV), [exportRows]);
+    const copyTsv = useCallback(() => exportRows(true, ExportTypes.TSV), [exportRows]);
+    const downloadCsv = useCallback(() => exportRows(false, ExportTypes.CSV), [exportRows]);
+    const downloadTsv = useCallback(() => exportRows(false, ExportTypes.TSV), [exportRows]);
+    const copySelectedCsv = useCallback(() => exportRows(true, ExportTypes.CSV, true), [exportRows]);
+    const copySelectedTsv = useCallback(() => exportRows(true, ExportTypes.TSV, true), [exportRows]);
+    const downloadSelectedCsv = useCallback(() => exportRows(false, ExportTypes.CSV, true), [exportRows]);
+    const downloadSelectedTsv = useCallback(() => exportRows(false, ExportTypes.TSV, true), [exportRows]);
+    const copyChecked = useCallback(() => {
+        if (selectionCopy && rowSelection) copySelectionText(() => selectionCopy.serialize(rowSelection.selectedIds));
+    }, [copySelectionText, selectionCopy, rowSelection]);
+    const copySource = useCallback(() => {
+        if (sourceSelection?.value) copySelectionText(() => sourceSelection.value);
+    }, [copySelectionText, sourceSelection]);
 
-    const handleCopyTSV = useCallback(() => {
-        void exportRows(true, ExportTypes.TSV);
-    }, [exportRows]);
+    if (!exportState && !hasSource && !selectionCopy) return null;
 
-    const handleCopySourceSelection = useCallback(() => {
-        if (!sourceSelection?.value) {
-            return;
-        }
-
-        writeTextToClipboard(normalizeSelectionCopyText(sourceSelection.value), (sourceSelection.label ?? "the source selection").toLowerCase());
-    }, [sourceSelection, writeTextToClipboard]);
-
-    const handleCopySelectedRows = useCallback(() => {
-        if (!rowSelection?.copySelection) {
-            return;
-        }
-
-        const serializedSelection = rowSelection.copySelection.serialize(rowSelection.selectedIds);
-        if (!serializedSelection) {
-            return;
-        }
-
-        writeTextToClipboard(normalizeSelectionCopyText(serializedSelection), (rowSelection.copySelection.label ?? "the selected rows").toLowerCase());
-    }, [rowSelection, writeTextToClipboard]);
-
-    const hasSelectedRows = (rowSelection?.selectedIds.size ?? 0) > 0;
-
-    // Memoize menu item contents to prevent recreation on each render
-    const csvDownloadItem = useMemo(() => (
-        <kbd className="bg-accent rounded flex items-center space-x-1">
-            <LazyIcon name="Download" className="h-4 w-4" /> <span>,</span>
-        </kbd>
-    ), []);
-
-    const csvCopyItem = useMemo(() => (
-        <kbd className="bg-accent rounded flex items-center space-x-1">
-            <LazyIcon name="ClipboardIcon" className="h-4 w-4" /> <span>,</span>
-        </kbd>
-    ), []);
-
-    const tsvDownloadItem = useMemo(() => (
-        <kbd className="bg-accent rounded flex items-center space-x-1">
-            <LazyIcon name="Download" className="h-4 w-3" />
-            <LazyIcon name="ArrowRightToLine" className="h-4 w-3" />
-        </kbd>
-    ), []);
-
-    const tsvCopyItem = useMemo(() => (
-        <kbd className="bg-accent rounded flex items-center space-x-1">
-            <LazyIcon name="ClipboardIcon" className="h-4 w-3" />
-            <LazyIcon name="ArrowRightToLine" className="h-4 w-3" />
-        </kbd>
-    ), []);
-
-    // Button label could also be memoized
-    const buttonLabel = useMemo(() => "Copy", []);
-
-    return <span className="ms-1"><DropdownMenu>
-        <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="me-1">{buttonLabel}</Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-            <DropdownMenuItem className="cursor-pointer" onClick={handleDownloadCSV}>
-                {csvDownloadItem}&nbsp;Download CSV
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer" onClick={handleCopyCSV}>
-                {csvCopyItem}&nbsp;Copy CSV
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer" onClick={handleDownloadTSV}>
-                {tsvDownloadItem}&nbsp;Download TSV
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer" onClick={handleCopyTSV}>
-                {tsvCopyItem}&nbsp;Copy TSV
-            </DropdownMenuItem>
-            {sourceSelection?.value ? (
-                <DropdownMenuItem className="cursor-pointer" onClick={handleCopySourceSelection}>
-                    <kbd className="bg-accent rounded flex items-center space-x-1 px-1">
-                        <LazyIcon name="ClipboardIcon" className="h-4 w-4" />
-                    </kbd>
-                    &nbsp;{sourceSelection.label ?? "Copy source selection"}
-                </DropdownMenuItem>
-            ) : null}
-            {rowSelection?.copySelection ? (
-                <DropdownMenuItem className="cursor-pointer" onClick={handleCopySelectedRows} disabled={!hasSelectedRows}>
-                    <kbd className="bg-accent rounded flex items-center space-x-1 px-1">
-                        <LazyIcon name="ClipboardCheck" className="h-4 w-4" />
-                    </kbd>
-                    &nbsp;{rowSelection.copySelection.label ?? "Copy selected rows"}
-                </DropdownMenuItem>
-            ) : null}
-        </DropdownMenuContent>
-    </DropdownMenu>
-    </span>
+    return <span className="inline-flex flex-wrap items-center gap-1.5">
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="sm" className="shrink-0 [@media(pointer:coarse)]:h-9 @max-[480px]/toolbar:px-2" aria-label="Export" title="Export" aria-busy={busy}>
+                    <Download size={14} aria-hidden /><span className="@max-[480px]/toolbar:hidden">Export</span><ChevronDown size={13} aria-hidden className="@max-[480px]/toolbar:hidden" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+                {exportState && <>
+                    <DropdownMenuLabel className={labelClass}>Table data</DropdownMenuLabel>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={copyCsv}>Copy CSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={copyTsv}>Copy TSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={downloadCsv}>Download CSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={downloadTsv}>Download TSV</DropdownMenuItem>
+                </>}
+                {exportState && hasSelection && <>
+                    <DropdownMenuSeparator className="my-1 h-px bg-border" />
+                    <DropdownMenuLabel className={labelClass}>Selected data ({rowSelection?.selectedIds.size})</DropdownMenuLabel>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={copySelectedCsv}>Copy selected CSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={copySelectedTsv}>Copy selected TSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={downloadSelectedCsv}>Download selected CSV</DropdownMenuItem>
+                    <DropdownMenuItem className={itemClass} disabled={busy} onSelect={downloadSelectedTsv}>Download selected TSV</DropdownMenuItem>
+                </>}
+                {(hasSource || selectionCopy) && <>
+                    {exportState && <DropdownMenuSeparator className="my-1 h-px bg-border" />}
+                    <DropdownMenuLabel className={labelClass}>Selection</DropdownMenuLabel>
+                    {selectionCopy && rowSelection && <DropdownMenuItem className={itemClass} disabled={busy || !hasSelection}
+                        onSelect={copyChecked}>
+                        {selectionCopy.label ?? "Copy selected IDs"}
+                    </DropdownMenuItem>}
+                    {sourceSelection?.value && <DropdownMenuItem className={itemClass} disabled={busy}
+                        onSelect={copySource}>
+                        {sourceSelection.label ?? "Copy source selection"}
+                    </DropdownMenuItem>}
+                </>}
+            </DropdownMenuContent>
+        </DropdownMenu>
+        <span role="status" className={feedback ? `text-xs ${feedback.kind === "error" ? "text-destructive" : "text-muted-foreground"}` : "sr-only"}>{feedback?.text}</span>
+    </span>;
 }

@@ -1,0 +1,49 @@
+/* Grant management is a comparison workspace, not an ordinary command form. */
+[role="dialog"]:has([data-grant-management-workspace]:not([data-state="inactive"] *)) {
+    grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 640px) {
+    [role="dialog"]:has([data-grant-management-workspace]:not([data-state="inactive"] *)) {
+        max-width: min(860px, calc(100vw - 2rem));
+    }
+    [role="dialog"]:has([data-grant-management-workspace]:not([data-grant-management-editing]):not([data-state="inactive"] *) .has-selection) {
+        max-width: min(1180px, calc(100vw - 2rem));
+    }
+}
+[data-grant-management-workspace] {
+    container-type: inline-size;
+}
+.grant-management-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+}
+.grant-management-layout.has-selection .grant-management-list {
+    display: none;
+}
+.grant-management-detail {
+    min-width: 0;
+}
+@container (max-width: 1029px) {
+    [data-grant-management-selected] .grant-management-create {
+        display: none;
+    }
+}
+@container (min-width: 1030px) {
+    .grant-management-layout.has-selection {
+        grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+        gap: 12px;
+    }
+    .grant-management-layout.has-selection .grant-management-list {
+        display: block;
+    }
+    .grant-management-detail {
+        border-left: 1px solid var(--border);
+        padding-left: 12px;
+        max-height: 62vh;
+        overflow-y: auto;
+    }
+    .grant-management-return {
+        display: none;
+    }
+}

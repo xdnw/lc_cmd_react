@@ -1,0 +1,7 @@
+/* Keep the daily comparison alongside the selected subject on desktop.
+   The shared matrix scrolls horizontally at narrow widths, with the net column first. */
+@media (min-width: 640px) {
+    [role="dialog"]:has([data-nation-revenue]:not([data-state="inactive"] *)) {
+        max-width: min(840px, calc(100vw - 2rem));
+    }
+}

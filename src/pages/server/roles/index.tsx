@@ -3,9 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiFormInputs } from "@/components/api/apiform";
 import { useSession } from "@/components/api/SessionContext";
-import ArgInput from "@/components/cmd/ArgInput";
 import CommandDialogForm from "@/components/cmd/CommandDialogForm";
-import ConfirmCommandActionButton from "@/components/cmd/ConfirmCommandActionButton";
 import SearchBar from "@/components/cmd/SearchBar";
 import { useDialog } from "@/components/layout/DialogContext";
 import LocalSidebarModeTabs, { type LocalSidebarMode } from "@/components/layout/LocalSidebarModeTabs";
@@ -17,19 +15,16 @@ import {
     type SidebarNavStatus,
 } from "@/components/layout/SidebarNav";
 import useDocumentSectionNavigation from "@/components/layout/useDocumentSectionNavigation";
-import usePageSearchListKeyboard, { getPageSearchShortcutLabel } from "@/components/layout/usePageSearchListKeyboard";
+import usePageSearchListKeyboard from "@/components/layout/usePageSearchListKeyboard";
 import Badge from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import Loading from "@/components/ui/loading";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select } from "@/components/ui/select";
+import { RefreshCw } from "lucide-react";
 import type { CommonEndpoint, QueryResult } from "@/lib/BulkQuery";
 import type {
-    AutoRoleBulkResult,
     AutoRoleIssue,
     AutoRoleMemberResult,
-    AutoRoleResult,
-    AutoRoleSyncState,
     WebAllianceAutoRole,
     WebAutoRoleRoles,
     WebCityAutoRole,
@@ -37,13 +32,10 @@ import type {
     WebTaxAutoRole,
     WebTable,
 } from "@/lib/apitypes";
-import { COMMANDS } from "@/lib/commands";
 import {
     ADD_ALLIANCE_ROLE,
     ADD_CITY_ROLE,
     ADD_TAX_ROLE,
-    AUTOROLE,
-    AUTOROLEALL,
     LIST_AUTOROLE_ROLES,
     LIST_ROLE_ALIASES,
     REMOVE_ALLIANCE_ROLE,
@@ -53,6 +45,7 @@ import {
 } from "@/lib/endpoints";
 import { placeholderColumns } from "@/lib/placeholders";
 import { bulkQueryOptions, singleQueryOptions } from "@/lib/queries";
+import { assertScopeGeneration, getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
 import { cn } from "@/lib/utils";
 import LoginPickerPage from "@/pages/login_picker";
 import SettingsSubsetSection from "@/pages/settings/components/SettingsSubsetSection";
@@ -62,45 +55,35 @@ import {
 } from "@/pages/settings/settingsDomain";
 import { useGuildSettingsData } from "@/pages/settings/useGuildSettingsData";
 import { useGuildSettingDialogs } from "@/pages/settings/useGuildSettingDialogs";
-import { CM, type AnyCommandPath, type CommandArguments } from "@/utils/Command";
+import { CM, type AnyCommandPath } from "@/utils/Command";
 import { usePermission } from "@/utils/PermUtil";
 
 import {
     AUTO_ROLE_SETTING_KEYS,
     buildRoleAliasEntries,
-    formatAliasScopeLabel,
+    matchesRoleAliasSearch,
+    getAliasKeyboardMapping,
     formatAllianceLabel,
-    formatAutoRoleIssueType,
     formatCityRoleRangeLabel,
     formatDiscordRoleName,
     formatTaxRoleRateLabel,
-    formatUnmaskedReason,
-    getAutoRoleMemberDisplayName,
-    getRoleMention,
-    hasAutoRoleMemberActivity,
     mergeRoleNameMaps,
-    summarizeAutoRoleBulkResult,
     summarizeManagedRoles,
-    type AutoRoleBulkIssueBucket,
-    type AutoRoleBulkIssueMemberEntry,
-    type AutoRoleBulkNicknameBucket,
-    type AutoRoleBulkRoleBucket,
-    type AutoRoleMaskedMemberBucket,
-    type AutoRoleMemberReference,
-    type AutoRoleTopLevelIssueBucket,
     type RoleAliasEntry,
-    type RoleAliasMapping,
 } from "./rolesDomain";
+import { RoleAliasEditor, RoleAliasRow, type AliasDialogTarget } from "./RoleAliasEditor";
+import { AutoroleActivity } from "./AutoroleActivity";
+import { CopyableRoleChip } from "./RoleIdentityChip";
+import { AssignableRolesPolicy } from "./AssignableRolesPolicy";
+import { ASSIGNABLE_ROLE_SETTING } from "./assignableRolePolicy";
+import { exactMemberId, useAutoroleWorkflow, type AutoroleScope } from "./autoroleWorkflow";
 
 const ROLE_SET_ALIAS_COMMAND: ["role", "setalias"] = ["role", "setalias"];
-const ROLE_AUTOROLE_COMMAND: ["role", "autorole"] = ["role", "autorole"];
 const ROLE_AUTOASSIGN_COMMAND: ["role", "autoassign"] = ["role", "autoassign"];
 const ALLIANCE_NAME_QUERY_COLUMNS = placeholderColumns("DBAlliance", ["getid", "getname"]);
 const NATION_NAME_QUERY_COLUMNS = placeholderColumns("DBNation", ["getid", "getname"]);
 
-type RoleSetAliasArgs = Partial<CommandArguments<typeof COMMANDS.commands, ["role", "setalias"]>>;
-type RoleFormArgs = Record<string, string>;
-type AliasFilterMode = "all" | "mapped" | "invalid";
+type AliasFilterMode = "all" | "mapped" | "unmapped" | "invalid";
 type ManagedRolePermissionMode = "ready" | "readonly" | "error";
 type ManagedRoleLike = { role_id: number; duplicate_key: boolean };
 type EndpointArgMap = { [key: string]: string | string[] | undefined };
@@ -124,11 +107,8 @@ type RolesSidebarItem = {
 
 const ROLE_SIDEBAR_SECTION_IDS = {
     aliases: "roles.aliases",
+    selfRoles: "roles.self-assignable",
     autorole: "roles.autorole",
-    autoroleSingle: "roles.autorole.single",
-    autoroleBulk: "roles.autorole.bulk",
-    autoroleSingleResult: "roles.autorole.single-result",
-    autoroleBulkResult: "roles.autorole.bulk-result",
     managedRoles: "roles.managed",
     managedAlliance: "roles.managed.alliance",
     managedCity: "roles.managed.city",
@@ -174,6 +154,7 @@ function collectAllianceIdsFromIssues(ids: Set<number>, issues: readonly AutoRol
 
 function collectAllianceIdsFromMemberResult(ids: Set<number>, result: AutoRoleMemberResult) {
     addAllianceId(ids, result.alliance_id);
+    result.create_roles.forEach(id => addAllianceId(ids, id));
     collectAllianceIdsFromIssues(ids, result.issues);
     collectAllianceIdsFromIssues(ids, result.execution_issues);
 }
@@ -213,16 +194,19 @@ function useEndpointAction<T, A extends { [key: string]: string | string[] | und
     const { endpoint, failureTitle, onSuccessData } = params;
     const queryClient = useQueryClient();
     const { showDialog } = useDialog();
+    const scope = useScopeGeneration();
 
     const mutation = useMutation({
-        mutationFn: (args: A) => {
+        mutationFn: ({ args, generation }: { args: A; generation: number }) => {
+            assertScopeGeneration(generation);
             const sanitizedArgs = Object.fromEntries(
                 Object.entries(args).filter(([, value]) => value !== undefined),
             ) as { [key: string]: string | string[] };
 
             return queryClient.fetchQuery(singleQueryOptions(endpoint.endpoint, sanitizedArgs, 0, 10));
         },
-        onSuccess: (result: QueryResult<T>) => {
+        onSuccess: (result: QueryResult<T>, variables) => {
+            if (variables.generation !== getScopeGeneration() || isScopeTransitioning()) return;
             if (result.error) {
                 showDialog(failureTitle, result.error);
                 return;
@@ -235,14 +219,16 @@ function useEndpointAction<T, A extends { [key: string]: string | string[] | und
 
             onSuccessData?.(result.data);
         },
-        onError: (error) => {
+        onError: (error, variables) => {
+            if (variables.generation !== getScopeGeneration() || isScopeTransitioning()) return;
             showDialog(failureTitle, getErrorMessage(error));
         },
     });
 
     const run = useCallback((args: A) => {
-        mutation.mutate(args);
-    }, [mutation]);
+        if (scope !== getScopeGeneration() || isScopeTransitioning()) return;
+        mutation.mutate({ args, generation: scope });
+    }, [mutation, scope]);
 
     return {
         run,
@@ -262,22 +248,13 @@ function PageSection({
     className?: string;
 }) {
     return (
-        <section className={cn("overflow-hidden rounded-xl border border-border/70 bg-card/50 shadow-sm", className)}>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 bg-muted/20 px-3 py-2.5">
-                <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-                {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        <section className={cn("min-w-0", className)}>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/70 pb-1.5">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
+                {actions ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
             </div>
-            <div className="space-y-3 px-3 py-3">{children}</div>
+            <div className="pt-1.5">{children}</div>
         </section>
-    );
-}
-
-function SectionPanel({ title, children }: { title: string; children: ReactNode }) {
-    return (
-        <div className="space-y-2.5 rounded-lg border border-border/60 bg-background/80 px-2.5 py-2">
-            <div className="text-sm font-semibold text-foreground">{title}</div>
-            {children}
-        </div>
     );
 }
 
@@ -379,12 +356,12 @@ function buildRolesSidebarConfig({
         layout: "tree",
         headerContent,
         items,
-        emptyMessage: hasGuild ? "No role sections available." : "Select a guild to browse role management.",
+        emptyMessage: hasGuild ? "No role sections available." : "Select a Discord server to manage roles.",
         mobileTriggerLabel: "Roles",
         mobileTriggerValue: getRolesSidebarTriggerValue(items),
         mobileButtonLabel: "Roles",
         mobileSheetTitle: "Roles",
-        mobileSheetSubtitle: "Server role management",
+        mobileSheetSubtitle: "Discord server roles",
     };
 }
 
@@ -454,744 +431,19 @@ function InlineConfirmButton({
     );
 }
 
-function CopyableRoleChip({
-    roleId,
-    roleNames,
-    className,
-}: {
-    roleId: string | number;
-    roleNames?: Record<string, string> | null;
-    className?: string;
-}) {
-    const [copied, setCopied] = useState(false);
-    const normalizedRoleId = String(roleId);
-    const label = formatDiscordRoleName(normalizedRoleId, roleNames);
-    const canCopy = typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function";
-
-    useEffect(() => {
-        if (!copied) {
-            return undefined;
-        }
-
-        const timeout = window.setTimeout(() => {
-            setCopied(false);
-        }, 1200);
-
-        return () => {
-            window.clearTimeout(timeout);
-        };
-    }, [copied]);
-
-    const handleCopy = useCallback(() => {
-        if (!canCopy) {
-            return;
-        }
-
-        void navigator.clipboard.writeText(getRoleMention(normalizedRoleId)).then(() => {
-            setCopied(true);
-        });
-    }, [canCopy, normalizedRoleId]);
-
-    return (
-        <button
-            type="button"
-            onClick={handleCopy}
-            title={canCopy ? `Copy ${getRoleMention(normalizedRoleId)}` : undefined}
-            className={cn(
-                "inline-flex items-center rounded-md border border-border/70 bg-background px-2 py-1 text-xs text-foreground transition",
-                canCopy ? "hover:border-foreground/30 hover:bg-background" : "cursor-default",
-                copied && "border-primary/40 bg-primary/5 text-primary",
-                className,
-            )}
-        >
-            {label}
-        </button>
-    );
-}
-
-function RoleIdList({
-    title,
-    roleIds,
-    roleNames,
-}: {
-    title: string;
-    roleIds: readonly number[];
-    roleNames?: Record<string, string> | null;
-}) {
-    if (roleIds.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="flex flex-wrap gap-1.5">
-                {roleIds.map((roleId) => (
-                    <CopyableRoleChip key={`${title}-${roleId}`} roleId={roleId} roleNames={roleNames} />
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function RenameList({
-    title,
-    renames,
-    roleNames,
-}: {
-    title: string;
-    renames: Record<string, string>;
-    roleNames?: Record<string, string> | null;
-}) {
-    const items = Object.entries(renames);
-    if (items.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="grid gap-1.5">
-                {items.map(([roleId, nextName]) => (
-                    <div key={`${title}-${roleId}`} className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2 text-xs text-foreground/85">
-                        <CopyableRoleChip roleId={roleId} roleNames={roleNames} />
-                        <span className="text-muted-foreground">-&gt;</span>
-                        <span>{nextName}</span>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function AutoRoleIssuesList({
-    title,
-    issues,
-    roleNames,
-    allianceNames,
-}: {
-    title: string;
-    issues: readonly AutoRoleIssue[];
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-}) {
-    if (issues.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="grid gap-1.5">
-                {issues.map((issue, index) => (
-                    <div key={`${title}-${issue.type}-${index}`} className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-xs text-foreground/85">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline">{formatAutoRoleIssueType(issue.type)}</Badge>
-                            {issue.role_id != null ? <CopyableRoleChip roleId={issue.role_id} roleNames={roleNames} /> : null}
-                            {issue.alliance_id != null ? <Badge variant="outline">{formatAllianceLabel(issue.alliance_id, allianceNames)}</Badge> : null}
-                            {issue.nickname ? <Badge variant="outline">Nickname: {issue.nickname}</Badge> : null}
-                            {issue.error_type ? <Badge variant="destructive">{issue.error_type}</Badge> : null}
-                        </div>
-                        {issue.detail ? <div className="mt-1 text-muted-foreground">{issue.detail}</div> : null}
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function AutoRoleSyncSection({
-    sync,
-    roleNames,
-}: {
-    sync?: AutoRoleSyncState;
-    roleNames?: Record<string, string> | null;
-}) {
-    if (!sync) {
-        return null;
-    }
-
-    const facts = [
-        `Nickname: ${sync.nickname_mode}`,
-        `Mask: ${sync.alliance_mask_mode}`,
-        sync.alliance_rank ? `Minimum rank: ${sync.alliance_rank}` : null,
-        sync.top_x != null ? `Top X: ${sync.top_x}` : null,
-        `Ally gov: ${sync.ally_gov_enabled ? "on" : "off"}`,
-        `Member apps: ${sync.member_apps_enabled ? "on" : "off"}`,
-        sync.registered_role != null ? `Registered: ${formatDiscordRoleName(String(sync.registered_role), roleNames)}` : null,
-        `Mask list: ${sync.masked_alliances.length} alliances`,
-        `Selection: ${sync.alliance_ids.length} alliances, ${sync.ally_ids.length} allies, ${sync.extension_ids.length} extensions`,
-        `Bindings: ${Object.keys(sync.alliance_roles).length} alliance, ${sync.city_roles.length} city, ${sync.tax_roles.length} tax`,
-        `Member bindings: ${Object.keys(sync.applicant_roles).length} applicant, ${Object.keys(sync.member_roles).length} member, ${sync.conditional_roles.length} conditional`,
-    ].filter((value): value is string => Boolean(value));
-
-    return (
-        <SectionPanel title="Autorole settings">
-            <div className="flex flex-wrap gap-1.5">
-                {facts.map((fact) => (
-                    <div key={fact} className="rounded-md border border-border/60 bg-background px-2.5 py-1 text-xs text-foreground/85">
-                        {fact}
-                    </div>
-                ))}
-            </div>
-        </SectionPanel>
-    );
-}
-
-function getPwNationUrl(nationId: number): string {
-    return `https://politicsandwar.com/nation/id=${nationId}`;
-}
-
-function getPwAllianceUrl(allianceId: number): string {
-    return `https://politicsandwar.com/alliance/id=${allianceId}`;
-}
-
-function EntityLink({ href, label }: { href: string; label: string }) {
-    return (
-        <a
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-foreground underline decoration-border/70 underline-offset-4 transition hover:text-primary"
-        >
-            {label}
-        </a>
-    );
-}
-
-function MemberLabel({
-    displayName,
-    username,
-}: {
-    displayName: string;
-    username: string;
-}) {
-    const normalizedUsername = username.trim();
-    const normalizedDisplayName = displayName.trim();
-    const displayLabel = normalizedUsername && normalizedDisplayName.localeCompare(normalizedUsername, undefined, { sensitivity: "base" }) === 0
-        ? `@${normalizedUsername}`
-        : normalizedDisplayName;
-    const showUsername = Boolean(normalizedUsername) && displayLabel !== `@${normalizedUsername}`;
-
-    return (
-        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-foreground">{displayLabel}</span>
-            {showUsername ? <span className="text-muted-foreground">@{normalizedUsername}</span> : null}
-        </span>
-    );
-}
-
-function MemberReferenceLabel({ member }: { member: AutoRoleMemberReference }) {
-    return <MemberLabel displayName={member.displayName} username={member.username} />;
-}
-
-function AutoRoleMemberLinks({
-    nationId,
-    allianceId,
-    nationNames,
-    allianceNames,
-}: {
-    nationId?: number | null;
-    allianceId?: number | null;
-    nationNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-}) {
-    if (nationId == null && allianceId == null) {
-        return null;
-    }
-
-    return (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {nationId != null ? (
-                <span>
-                    Nation{" "}
-                    <EntityLink
-                        href={getPwNationUrl(nationId)}
-                        label={nationNames?.[String(nationId)]?.trim() || `Nation #${nationId}`}
-                    />
-                </span>
-            ) : null}
-            {allianceId != null ? (
-                <span>
-                    Alliance{" "}
-                    <EntityLink href={getPwAllianceUrl(allianceId)} label={formatAllianceLabel(allianceId, allianceNames)} />
-                </span>
-            ) : null}
-        </div>
-    );
-}
-
-function AutoRoleMemberList({ members }: { members: readonly AutoRoleMemberReference[] }) {
-    return (
-        <ul className="grid gap-1.5 text-sm">
-            {members.map((member) => (
-                <li key={member.userId} className="rounded-md border border-border/60 bg-background px-2.5 py-1.5">
-                    <MemberReferenceLabel member={member} />
-                </li>
-            ))}
-        </ul>
-    );
-}
-
-function formatIssueContext(issue: AutoRoleIssue, roleNames?: Record<string, string> | null, allianceNames?: Record<string, string> | null): string {
-    const details = [
-        issue.role_id != null ? `Role: ${formatDiscordRoleName(String(issue.role_id), roleNames)}` : null,
-        issue.alliance_id != null ? `Alliance: ${formatAllianceLabel(issue.alliance_id, allianceNames)}` : null,
-        issue.nickname ? `Nickname: ${issue.nickname}` : null,
-        issue.error_type ? issue.error_type : null,
-        issue.detail ? issue.detail : null,
-    ].filter((value): value is string => Boolean(value));
-
-    return details.join(" | ");
-}
-
-function BulkDisclosure({
-    summary,
-    children,
-    tone = "default",
-}: {
-    summary: ReactNode;
-    children: ReactNode;
-    tone?: "default" | "warning";
-}) {
-    return (
-        <details className={cn(
-            "rounded-md border bg-background px-2.5 py-1.5",
-            tone === "warning" ? "border-amber-500/35 bg-amber-500/5" : "border-border/70",
-        )}>
-            <summary className="cursor-pointer text-sm font-medium text-foreground">{summary}</summary>
-            <div className="mt-2">{children}</div>
-        </details>
-    );
-}
-
-function BulkRoleBucketList({
-    title,
-    buckets,
-    roleNames,
-}: {
-    title: string;
-    buckets: readonly AutoRoleBulkRoleBucket[];
-    roleNames?: Record<string, string> | null;
-}) {
-    if (buckets.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="space-y-1.5">
-                {buckets.map((bucket) => (
-                    <BulkDisclosure
-                        key={`${title}-${bucket.roleId}`}
-                        summary={<>{formatDiscordRoleName(String(bucket.roleId), roleNames)} ({bucket.members.length})</>}
-                    >
-                        <AutoRoleMemberList members={bucket.members} />
-                    </BulkDisclosure>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function BulkNicknameBucketList({
-    title,
-    buckets,
-}: {
-    title: string;
-    buckets: readonly AutoRoleBulkNicknameBucket[];
-}) {
-    if (buckets.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="space-y-1.5">
-                {buckets.map((bucket) => (
-                    <BulkDisclosure
-                        key={`${title}-${bucket.nickname}`}
-                        summary={<><span className="font-semibold">{bucket.nickname}</span> ({bucket.members.length})</>}
-                    >
-                        <AutoRoleMemberList members={bucket.members} />
-                    </BulkDisclosure>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function BulkMemberDisclosureList({
-    title,
-    summary,
-    members,
-}: {
-    title: string;
-    summary: string;
-    members: readonly AutoRoleMemberReference[];
-}) {
-    if (members.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <BulkDisclosure summary={<>{summary} ({members.length})</>}>
-                <AutoRoleMemberList members={members} />
-            </BulkDisclosure>
-        </div>
-    );
-}
-
-function BulkIssueMemberList({
-    entries,
-    roleNames,
-    allianceNames,
-}: {
-    entries: readonly AutoRoleBulkIssueMemberEntry[];
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-}) {
-    return (
-        <ul className="grid gap-1.5 text-sm">
-            {entries.map((entry) => {
-                const detailText = entry.issues
-                    .map((issue) => formatIssueContext(issue, roleNames, allianceNames))
-                    .filter(Boolean)
-                    .join(" | ");
-
-                return (
-                    <li key={`${entry.member.userId}-${entry.member.displayName}`} className="rounded-md border border-border/60 bg-background px-2.5 py-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <MemberReferenceLabel member={entry.member} />
-                        </div>
-                        {detailText ? <div className="mt-1 text-xs text-muted-foreground">{detailText}</div> : null}
-                    </li>
-                );
-            })}
-        </ul>
-    );
-}
-
-function BulkIssueBucketList({
-    title,
-    buckets,
-    roleNames,
-    allianceNames,
-}: {
-    title: string;
-    buckets: readonly AutoRoleBulkIssueBucket[];
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-}) {
-    if (buckets.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{title}</div>
-            <div className="space-y-1.5">
-                {buckets.map((bucket) => (
-                    <BulkDisclosure
-                        key={`${title}-${bucket.type}`}
-                        tone="warning"
-                        summary={<>{formatAutoRoleIssueType(bucket.type)} ({bucket.members.length})</>}
-                    >
-                        <BulkIssueMemberList entries={bucket.members} roleNames={roleNames} allianceNames={allianceNames} />
-                    </BulkDisclosure>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function BulkTopLevelIssueList({
-    buckets,
-    roleNames,
-    allianceNames,
-}: {
-    buckets: readonly AutoRoleTopLevelIssueBucket[];
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-}) {
-    if (buckets.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Top-level issues</div>
-            <div className="space-y-1.5">
-                {buckets.map((bucket) => (
-                    <BulkDisclosure
-                        key={`top-level-${bucket.type}`}
-                        tone="warning"
-                        summary={<>{formatAutoRoleIssueType(bucket.type)} ({bucket.issues.length})</>}
-                    >
-                        <div className="grid gap-1.5 text-sm">
-                            {bucket.issues.map((issue, index) => {
-                                const detailText = formatIssueContext(issue, roleNames, allianceNames);
-
-                                return (
-                                    <div key={`${bucket.type}-${index}`} className="rounded-md border border-border/60 bg-background px-2.5 py-1.5 text-muted-foreground">
-                                        {detailText || formatAutoRoleIssueType(issue.type)}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </BulkDisclosure>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function BulkMaskedMemberList({ buckets }: { buckets: readonly AutoRoleMaskedMemberBucket[] }) {
-    if (buckets.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Masked non-members</div>
-            <div className="space-y-1.5">
-                {buckets.map((bucket) => (
-                    <BulkDisclosure
-                        key={`masked-${bucket.reason}`}
-                        summary={<>{formatUnmaskedReason(bucket.reason)} ({bucket.members.length})</>}
-                    >
-                        <AutoRoleMemberList members={bucket.members} />
-                    </BulkDisclosure>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function AutoRoleMemberResultSummary({
-    result,
-    roleNames,
-    allianceNames,
-    nationNames,
-}: {
-    result: AutoRoleMemberResult;
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-    nationNames?: Record<string, string> | null;
-}) {
-    const hasPlanned = result.create_roles.length > 0
-        || result.add_roles.length > 0
-        || result.remove_roles.length > 0
-        || Boolean(result.nickname)
-        || result.clear_nickname;
-    const hasApplied = result.added_roles.length > 0
-        || result.removed_roles.length > 0
-        || Boolean(result.applied_nickname)
-        || result.cleared_nickname;
-
-    return (
-        <SectionPanel title="Member result">
-            <div className="space-y-2 rounded-md border border-border/70 bg-background px-2.5 py-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <MemberLabel displayName={getAutoRoleMemberDisplayName(result)} username={result.username} />
-                    {hasAutoRoleMemberActivity(result) ? <Badge variant="outline">Changes</Badge> : <Badge variant="secondary">No changes</Badge>}
-                </div>
-                <AutoRoleMemberLinks
-                    nationId={result.nation_id}
-                    allianceId={result.alliance_id}
-                    nationNames={nationNames}
-                    allianceNames={allianceNames}
-                />
-
-                {(hasPlanned || hasApplied) ? (
-                    <div className="grid gap-3 lg:grid-cols-2">
-                        {hasPlanned ? (
-                            <div className="space-y-2">
-                                <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Planned changes</div>
-                                <RoleIdList title="Create roles" roleIds={result.create_roles} roleNames={roleNames} />
-                                <RoleIdList title="Add roles" roleIds={result.add_roles} roleNames={roleNames} />
-                                <RoleIdList title="Remove roles" roleIds={result.remove_roles} roleNames={roleNames} />
-                                {result.nickname ? <div className="text-sm text-foreground/85">Set nickname to <span className="font-medium">{result.nickname}</span></div> : null}
-                                {result.clear_nickname ? <div className="text-sm text-foreground/85">Clear nickname</div> : null}
-                            </div>
-                        ) : null}
-                        {hasApplied ? (
-                            <div className="space-y-2">
-                                <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Applied changes</div>
-                                <RoleIdList title="Added roles" roleIds={result.added_roles} roleNames={roleNames} />
-                                <RoleIdList title="Removed roles" roleIds={result.removed_roles} roleNames={roleNames} />
-                                {result.applied_nickname ? <div className="text-sm text-foreground/85">Applied nickname <span className="font-medium">{result.applied_nickname}</span></div> : null}
-                                {result.cleared_nickname ? <div className="text-sm text-foreground/85">Cleared nickname</div> : null}
-                            </div>
-                        ) : null}
-                    </div>
-                ) : (
-                    <div className="text-sm text-muted-foreground">No planned or applied member changes.</div>
-                )}
-            </div>
-
-            <AutoRoleIssuesList title="Planning issues" issues={result.issues} roleNames={roleNames} allianceNames={allianceNames} />
-            <AutoRoleIssuesList title="Execution issues" issues={result.execution_issues} roleNames={roleNames} allianceNames={allianceNames} />
-        </SectionPanel>
-    );
-}
-
-function AliasMappingItem({
-    entry,
-    mapping,
-    roleNames,
-    allianceNames,
-    canEdit,
-    onOpenAliasDialog,
-    onAliasesChanged,
-}: {
-    entry: RoleAliasEntry;
-    mapping: RoleAliasMapping;
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-    canEdit: boolean;
-    onOpenAliasDialog: (args: { title: string; initialValues: RoleSetAliasArgs }) => void;
-    onAliasesChanged: () => void;
-}) {
-    const editInitialValues = useMemo<RoleSetAliasArgs>(() => ({
-        locutusRole: entry.roleName,
-        discordRole: String(mapping.roleId),
-        alliance: mapping.allianceId != null ? String(mapping.allianceId) : undefined,
-    }), [entry.roleName, mapping.allianceId, mapping.roleId]);
-
-    const removeArgs = useMemo<RoleSetAliasArgs>(() => ({
-        locutusRole: entry.roleName,
-        alliance: mapping.allianceId != null ? String(mapping.allianceId) : undefined,
-        removeRole: "true",
-    }), [entry.roleName, mapping.allianceId]);
-
-    const handleOpenEditDialog = useCallback(() => {
-        onOpenAliasDialog({
-            title: `Edit ${entry.roleName}`,
-            initialValues: editInitialValues,
-        });
-    }, [editInitialValues, entry.roleName, onOpenAliasDialog]);
-
-    const handleAliasMutationComplete = useCallback((result?: { status?: "success" | "error" | "action" }) => {
-        if (result?.status === "error") {
-            return;
-        }
-
-        onAliasesChanged();
-    }, [onAliasesChanged]);
-
-    return (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/60 bg-background px-2.5 py-1.5 text-xs">
-            <span className="text-muted-foreground">{formatAliasScopeLabel(mapping, allianceNames)}</span>
-            <CopyableRoleChip roleId={mapping.roleId} roleNames={roleNames} />
-            {canEdit ? (
-                <>
-                    <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5" onClick={handleOpenEditDialog}>
-                        Edit
-                    </Button>
-                    <ConfirmCommandActionButton
-                        command={coerceRoleCommandPath(ROLE_SET_ALIAS_COMMAND)}
-                        args={removeArgs}
-                        label="Remove"
-                        confirmLabel="Confirm remove"
-                        showResultDialog
-                        onComplete={handleAliasMutationComplete}
-                        buttonVariant="destructive"
-                        buttonClassName="h-6 px-2"
-                        cancelClassName="h-6 px-2"
-                        classes="!m-0 !h-6 !w-auto !px-2"
-                    />
-                </>
-            ) : null}
-        </div>
-    );
-}
-
-function RoleAliasRow({
-    entry,
-    roleNames,
-    allianceNames,
-    canEdit,
-    onOpenAliasDialog,
-    onAliasesChanged,
-}: {
-    entry: RoleAliasEntry;
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-    canEdit: boolean;
-    onOpenAliasDialog: (args: { title: string; initialValues: RoleSetAliasArgs }) => void;
-    onAliasesChanged: () => void;
-}) {
-    const handleOpenCreateDialog = useCallback(() => {
-        onOpenAliasDialog({
-            title: `Map ${entry.roleName}`,
-            initialValues: {
-                locutusRole: entry.roleName,
-            },
-        });
-    }, [entry.roleName, onOpenAliasDialog]);
-
-    return (
-        <div
-            className={cn(
-                "rounded-md border px-2.5 py-1.5",
-                entry.mappingCount > 0 ? "border-border/70 bg-background" : "border-dashed border-border/60 bg-muted/10",
-                entry.isInvalid && "border-destructive/40 bg-destructive/5",
-            )}
-        >
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <div className="text-sm font-semibold text-foreground">{entry.roleName}</div>
-                        {entry.roleDescription ? (
-                            <div className="min-w-0 text-xs leading-5 text-muted-foreground/85 lg:flex-1 lg:truncate" title={entry.roleDescription}>
-                                {entry.roleDescription}
-                            </div>
-                        ) : null}
-                        {entry.isInvalid ? <Badge variant="destructive">Invalid</Badge> : null}
-                    </div>
-                    {entry.mappings.length > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                            {entry.mappings.map((mapping) => (
-                                <AliasMappingItem
-                                    key={mapping.key}
-                                    entry={entry}
-                                    mapping={mapping}
-                                    roleNames={roleNames}
-                                    allianceNames={allianceNames}
-                                    canEdit={canEdit}
-                                    onOpenAliasDialog={onOpenAliasDialog}
-                                    onAliasesChanged={onAliasesChanged}
-                                />
-                            ))}
-                        </div>
-                    ) : null}
-                </div>
-                {canEdit ? (
-                    <Button type="button" variant={entry.mappingCount > 0 ? "outline" : "default"} size="sm" onClick={handleOpenCreateDialog}>
-                        {entry.mappingCount > 0 ? "Add mapping" : "Set alias"}
-                    </Button>
-                ) : null}
-            </div>
-        </div>
-    );
-}
-
 function ManagedRoleRemoveButton<T, A extends EndpointArgMap>({
     endpoint,
     removeArgs,
     failureTitle,
     disabled,
+    duplicate,
     onSuccess,
 }: {
     endpoint: CommonEndpoint<T, A, A>;
     removeArgs: A;
     failureTitle: string;
     disabled: boolean;
+    duplicate: boolean;
     onSuccess: () => void;
 }) {
     const action = useEndpointAction({
@@ -1208,8 +460,8 @@ function ManagedRoleRemoveButton<T, A extends EndpointArgMap>({
 
     return (
         <InlineConfirmButton
-            label="Remove"
-            confirmLabel="Confirm remove"
+            label={duplicate ? "Delete one…" : "Delete role…"}
+            confirmLabel={duplicate ? "Confirm delete one" : "Confirm delete"}
             onConfirm={handleConfirm}
             disabled={disabled}
             pending={action.isPending}
@@ -1222,7 +474,7 @@ function ManagedRoleRemoveButton<T, A extends EndpointArgMap>({
 
 function ManagedRoleRow<T, A extends EndpointArgMap>({
     label,
-    roleId,
+    roleIds,
     duplicateKey,
     roleNames,
     removeEndpoint,
@@ -1231,7 +483,7 @@ function ManagedRoleRow<T, A extends EndpointArgMap>({
     onManagedRolesChanged,
 }: {
     label: string;
-    roleId: number;
+    roleIds: readonly number[];
     duplicateKey: boolean;
     roleNames?: Record<string, string> | null;
     removeEndpoint: CommonEndpoint<T, A, A>;
@@ -1240,18 +492,19 @@ function ManagedRoleRow<T, A extends EndpointArgMap>({
     onManagedRolesChanged: () => void;
 }) {
     return (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-sm">
-            <div className="min-w-0 flex flex-1 flex-wrap items-center gap-2">
-                <span className="font-medium text-foreground">{label}</span>
-                <CopyableRoleChip roleId={roleId} roleNames={roleNames} />
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_auto] items-center gap-2 py-1 text-sm">
+            <span className="min-w-0 break-words font-medium text-foreground">{label}</span>
+            <div className="min-w-0 flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1">{roleIds.map(roleId => <CopyableRoleChip key={roleId} roleId={roleId} roleNames={roleNames}/>)}</div>
                 {duplicateKey ? <Badge variant="destructive">Duplicate</Badge> : null}
             </div>
             {canManage ? (
                 <ManagedRoleRemoveButton
                     endpoint={removeEndpoint}
                     removeArgs={removeArgs}
-                    failureTitle={`Could not remove ${label}`}
+                    failureTitle={`Could not delete role for ${label}`}
                     disabled={!canManage}
+                    duplicate={duplicateKey}
                     onSuccess={onManagedRolesChanged}
                 />
             ) : null}
@@ -1264,7 +517,6 @@ function ManagedRoleBlock<T extends ManagedRoleLike, TResponse, TArgs extends En
     addForm,
     emptyMessage,
     items,
-    getKey,
     getLabel,
     getRemoveArgs,
     roleNames,
@@ -1276,7 +528,6 @@ function ManagedRoleBlock<T extends ManagedRoleLike, TResponse, TArgs extends En
     addForm: ReactNode;
     emptyMessage: string;
     items: readonly T[];
-    getKey: (entry: T) => string;
     getLabel: (entry: T) => string;
     getRemoveArgs: (entry: T) => TArgs;
     roleNames?: Record<string, string> | null;
@@ -1284,271 +535,61 @@ function ManagedRoleBlock<T extends ManagedRoleLike, TResponse, TArgs extends En
     canManage: boolean;
     onManagedRolesChanged: () => void;
 }) {
+    // Managed-role removal is by alliance/range/rate, not by Discord role ID.
+    // A duplicate key deletes one manageable matching role, so render one action per key.
+    const groups = new Map<string, { args: TArgs; entries: T[] }>();
+    for (const entry of items) {
+        const args = getRemoveArgs(entry);
+        const key = JSON.stringify(args);
+        const group = groups.get(key);
+        if (group) group.entries.push(entry);
+        else groups.set(key, { args, entries: [entry] });
+    }
     return (
-        <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            {addForm}
+        <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-foreground">{title}</h3></div>
             {items.length > 0 ? (
-                <div className="space-y-2">
-                    {items.map((entry) => (
+                <div className="divide-y divide-border/60">
+                    {Array.from(groups.entries()).map(([key, group]) => (
                         <ManagedRoleRow
-                            key={getKey(entry)}
-                            label={getLabel(entry)}
-                            roleId={entry.role_id}
-                            duplicateKey={entry.duplicate_key}
+                            key={key + ':' + group.entries.map(entry => entry.role_id).join(',')}
+                            label={getLabel(group.entries[0])}
+                            roleIds={group.entries.map(entry => entry.role_id)}
+                            duplicateKey={group.entries.length > 1 || group.entries.some(entry => entry.duplicate_key)}
                             roleNames={roleNames}
                             removeEndpoint={removeEndpoint}
-                            removeArgs={getRemoveArgs(entry)}
+                            removeArgs={group.args}
                             canManage={canManage}
                             onManagedRolesChanged={onManagedRolesChanged}
                         />
                     ))}
                 </div>
             ) : (
-                <div className="text-sm text-muted-foreground">{emptyMessage}</div>
+                <div className="text-xs text-muted-foreground">{emptyMessage}</div>
             )}
+            {addForm && <details className="text-sm">
+                <summary className="w-fit cursor-pointer py-1 text-primary hover:underline">Add {title.slice(0, -1).toLowerCase()}</summary>
+                <div className="pb-1 pt-2">{addForm}</div>
+            </details>}
         </div>
-    );
-}
-
-function AutoroleSinglePanel({
-    canRun,
-    onResult,
-    pending,
-}: {
-    canRun: boolean;
-    onResult: (force: boolean, values: RoleFormArgs) => void;
-    pending: boolean;
-}) {
-    const memberArgument = useMemo(() => CM.get(coerceRoleCommandPath(ROLE_AUTOROLE_COMMAND)).getArguments().find((arg) => arg.name === "member") ?? null, []);
-    const [member, setMember] = useState("");
-
-    const setMemberValue = useCallback((_: string, nextValue: string) => {
-        setMember(nextValue);
-    }, []);
-
-    const handlePreview = useCallback(() => {
-        onResult(false, { member });
-    }, [member, onResult]);
-
-    const handleRun = useCallback(() => {
-        onResult(true, { member, force: "true" });
-    }, [member, onResult]);
-
-    const runDisabled = !canRun || pending || !member.trim();
-
-    return (
-        <SectionPanel title="Single member">
-            {memberArgument ? (
-                <ArgInput
-                    argName="member"
-                    breakdown={memberArgument.getTypeBreakdown()}
-                    initialValue={member}
-                    setOutputValue={setMemberValue}
-                />
-            ) : (
-                <div className="text-sm text-destructive">Could not load the member argument metadata.</div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="sm" disabled={runDisabled} onClick={handlePreview}>
-                    {pending ? <Loading size={3} variant="ripple" /> : "Preview member"}
-                </Button>
-                <Button type="button" variant="destructive" size="sm" disabled={runDisabled} onClick={handleRun}>
-                    {pending ? <Loading size={3} variant="ripple" /> : "Run member"}
-                </Button>
-            </div>
-        </SectionPanel>
-    );
-}
-
-function AutoroleBulkPanel({
-    canRun,
-    onPreview,
-    onRun,
-    pending,
-}: {
-    canRun: boolean;
-    onPreview: () => void;
-    onRun: () => void;
-    pending: boolean;
-}) {
-    return (
-        <SectionPanel title="Whole guild">
-            <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="sm" disabled={!canRun || pending} onClick={onPreview}>
-                    {pending ? <Loading size={3} variant="ripple" /> : "Preview all"}
-                </Button>
-                <InlineConfirmButton
-                    label="Run all"
-                    confirmLabel="Confirm run all"
-                    onConfirm={onRun}
-                    disabled={!canRun}
-                    pending={pending}
-                    buttonVariant="destructive"
-                    confirmVariant="destructive"
-                    size="sm"
-                />
-            </div>
-        </SectionPanel>
-    );
-}
-
-function ResultSection({
-    title,
-    actions,
-    children,
-}: {
-    title: string;
-    actions?: ReactNode;
-    children: ReactNode;
-}) {
-    return (
-        <div className="overflow-hidden rounded-xl border border-primary/15 bg-primary/3 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/15 bg-primary/5 px-2.5 py-2">
-                <div className="text-base font-semibold text-foreground">{title}</div>
-                {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-            </div>
-            <div className="space-y-3 px-2.5 py-2.5">{children}</div>
-        </div>
-    );
-}
-
-function SingleAutoRoleResultSection({
-    result,
-    roleNames,
-    allianceNames,
-    nationNames,
-    onDismiss,
-}: {
-    result: AutoRoleResult;
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-    nationNames?: Record<string, string> | null;
-    onDismiss: () => void;
-}) {
-    return (
-        <ResultSection
-            title="Latest single-member autorole result"
-            actions={<Button type="button" variant="outline" size="sm" onClick={onDismiss}>Dismiss</Button>}
-        >
-            <AutoRoleSyncSection sync={result.sync} roleNames={roleNames} />
-            <RoleIdList title="Roles to create" roleIds={result.create_roles} roleNames={roleNames} />
-            <RenameList title="Roles to rename" renames={result.rename_roles} roleNames={roleNames} />
-            <RoleIdList title="Roles created" roleIds={result.created_roles} roleNames={roleNames} />
-            <RenameList title="Roles renamed" renames={result.renamed_roles} roleNames={roleNames} />
-            <AutoRoleIssuesList title="Top-level execution issues" issues={result.execution_issues} roleNames={roleNames} allianceNames={allianceNames} />
-            <AutoRoleMemberResultSummary result={result.result} roleNames={roleNames} allianceNames={allianceNames} nationNames={nationNames} />
-        </ResultSection>
-    );
-}
-
-function BulkAutoRoleResultSection({
-    result,
-    roleNames,
-    allianceNames,
-    onDismiss,
-}: {
-    result: AutoRoleBulkResult;
-    roleNames?: Record<string, string> | null;
-    allianceNames?: Record<string, string> | null;
-    onDismiss: () => void;
-}) {
-    const summary = useMemo(() => summarizeAutoRoleBulkResult(result), [result]);
-    const interestingResults = useMemo(
-        () => result.results.filter((memberResult) => hasAutoRoleMemberActivity(memberResult)),
-        [result.results],
-    );
-    const hasPlannedChanges = summary.plannedAdds.length > 0
-        || summary.plannedRemovals.length > 0
-        || summary.plannedNicknames.length > 0
-        || summary.plannedNicknameClears.length > 0;
-    const hasAppliedChanges = summary.appliedAdds.length > 0
-        || summary.appliedRemovals.length > 0
-        || summary.appliedNicknames.length > 0
-        || summary.appliedNicknameClears.length > 0;
-    const hasBottomIssues = summary.topLevelIssues.length > 0
-        || summary.planningIssues.length > 0
-        || summary.executionIssues.length > 0
-        || summary.maskedNonMembers.length > 0;
-
-    return (
-        <ResultSection
-            title="Latest bulk autorole result"
-            actions={<Button type="button" variant="outline" size="sm" onClick={onDismiss}>Dismiss</Button>}
-        >
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-md border border-border/70 bg-muted/10 px-2.5 py-1.5 text-xs">
-                    <div className="text-muted-foreground">Members evaluated</div>
-                    <div className="mt-1 text-sm font-semibold text-foreground">{result.results.length}</div>
-                </div>
-                <div className="rounded-md border border-border/70 bg-muted/10 px-2.5 py-1.5 text-xs">
-                    <div className="text-muted-foreground">Members with changes/issues</div>
-                    <div className="mt-1 text-sm font-semibold text-foreground">{interestingResults.length}</div>
-                </div>
-                <div className="rounded-md border border-border/70 bg-muted/10 px-2.5 py-1.5 text-xs">
-                    <div className="text-muted-foreground">Masked non-members</div>
-                    <div className="mt-1 text-sm font-semibold text-foreground">{result.masked_non_members.length}</div>
-                </div>
-                <div className="rounded-md border border-border/70 bg-muted/10 px-2.5 py-1.5 text-xs">
-                    <div className="text-muted-foreground">Top-level issues</div>
-                    <div className="mt-1 text-sm font-semibold text-foreground">{result.execution_issues.length}</div>
-                </div>
-            </div>
-            <AutoRoleSyncSection sync={result.sync} roleNames={roleNames} />
-            {(result.create_roles.length > 0 || Object.keys(result.rename_roles).length > 0 || result.created_roles.length > 0 || Object.keys(result.renamed_roles).length > 0) ? (
-                <SectionPanel title="Server role changes">
-                    <RoleIdList title="Roles to create" roleIds={result.create_roles} roleNames={roleNames} />
-                    <RenameList title="Roles to rename" renames={result.rename_roles} roleNames={roleNames} />
-                    <RoleIdList title="Roles created" roleIds={result.created_roles} roleNames={roleNames} />
-                    <RenameList title="Roles renamed" renames={result.renamed_roles} roleNames={roleNames} />
-                </SectionPanel>
-            ) : null}
-            {hasPlannedChanges ? (
-                <SectionPanel title="Planned member changes">
-                    <BulkRoleBucketList title="Add roles" buckets={summary.plannedAdds} roleNames={roleNames} />
-                    <BulkRoleBucketList title="Remove roles" buckets={summary.plannedRemovals} roleNames={roleNames} />
-                    <BulkNicknameBucketList title="Set nicknames" buckets={summary.plannedNicknames} />
-                    <BulkMemberDisclosureList title="Clear nicknames" summary="Clear nickname" members={summary.plannedNicknameClears} />
-                </SectionPanel>
-            ) : null}
-            {hasAppliedChanges ? (
-                <SectionPanel title="Applied member changes">
-                    <BulkRoleBucketList title="Added roles" buckets={summary.appliedAdds} roleNames={roleNames} />
-                    <BulkRoleBucketList title="Removed roles" buckets={summary.appliedRemovals} roleNames={roleNames} />
-                    <BulkNicknameBucketList title="Applied nicknames" buckets={summary.appliedNicknames} />
-                    <BulkMemberDisclosureList title="Cleared nicknames" summary="Cleared nickname" members={summary.appliedNicknameClears} />
-                </SectionPanel>
-            ) : null}
-            {!hasPlannedChanges && !hasAppliedChanges ? (
-                <div className="rounded-md border border-border/70 bg-muted/10 px-2.5 py-1.5 text-sm text-muted-foreground">
-                    No grouped member role or nickname changes were produced in this run.
-                </div>
-            ) : null}
-            {hasBottomIssues ? (
-                <SectionPanel title="Issues and exceptions">
-                    <BulkTopLevelIssueList buckets={summary.topLevelIssues} roleNames={roleNames} allianceNames={allianceNames} />
-                    <BulkIssueBucketList title="Planning issues" buckets={summary.planningIssues} roleNames={roleNames} allianceNames={allianceNames} />
-                    <BulkIssueBucketList title="Execution issues" buckets={summary.executionIssues} roleNames={roleNames} allianceNames={allianceNames} />
-                    <BulkMaskedMemberList buckets={summary.maskedNonMembers} />
-                </SectionPanel>
-            ) : null}
-        </ResultSection>
     );
 }
 
 export default function RoleManagementPage() {
     const { session } = useSession();
+    const aliasScopeGeneration = useScopeGeneration();
     const defaultSidebar = useDefaultPageSidebar();
-    const { showDialog } = useDialog();
+    const { showDialog, hideDialog } = useDialog();
     const aliasSectionScopeRef = useRef<HTMLDivElement | null>(null);
     const aliasSearchRef = useRef<HTMLInputElement | null>(null);
     const aliasRowRefs = useRef<Record<string, HTMLElement | null>>({});
     const [aliasSearch, setAliasSearch] = useState("");
     const [aliasFilterMode, setAliasFilterMode] = useState<AliasFilterMode>("all");
     const [sidebarMode, setSidebarMode] = useState<LocalSidebarMode>("local");
-    const [singleResult, setSingleResult] = useState<AutoRoleResult | null>(null);
-    const [bulkResult, setBulkResult] = useState<AutoRoleBulkResult | null>(null);
-    const [runtimeRoleNames, setRuntimeRoleNames] = useState<Record<string, string>>({});
+    const [autoroleScope, setAutoroleScope] = useState<AutoroleScope>("member");
+    const [memberSelection, setMemberSelection] = useState({ generation: aliasScopeGeneration, id: "" });
+    const [repairContext, setRepairContext] = useState<{ generation: number; label: string }>();
+    const selectedMember = memberSelection.generation === aliasScopeGeneration ? memberSelection.id : "";
     const [settingsWarning, setSettingsWarning] = useState<string | null>(null);
     const [activeAliasIndex, setActiveAliasIndex] = useState(0);
     const {
@@ -1570,12 +611,22 @@ export default function RoleManagementPage() {
     });
 
     const aliasPermission = usePermission(coerceRoleCommandPath(ROLE_SET_ALIAS_COMMAND), { showDialogOnError: false, enabled: Boolean(session?.guild) });
-    const singleAutorolePermission = usePermission(coerceRoleCommandPath(ROLE_AUTOROLE_COMMAND), { showDialogOnError: false, enabled: Boolean(session?.guild) });
     const bulkAutorolePermission = usePermission(coerceRoleCommandPath(ROLE_AUTOASSIGN_COMMAND), { showDialogOnError: false, enabled: Boolean(session?.guild) });
 
+    const createSelfRolePermission = usePermission(["self", "create"], { showDialogOnError: false, enabled: Boolean(session?.guild) });
+    const removeSelfRolePermission = usePermission(["role", "removeassignablerole"], { showDialogOnError: false, enabled: Boolean(session?.guild) });
+    const canEditSelfRoles = Boolean(createSelfRolePermission.permission?.success || removeSelfRolePermission.permission?.success);
     const canManageAliases = Boolean(aliasPermission.permission?.success);
-    const canRunSingleAutorole = Boolean(singleAutorolePermission.permission?.success);
-    const canRunBulkAutorole = Boolean(bulkAutorolePermission.permission?.success);
+    // IAEndpoints.autorole and autoroleall share the IA/IA_STAFF alliance-aware permission.
+    // The Discord autoassign command has that annotation; Discord autorole does not.
+    const canRunSingleAutorole = Boolean(bulkAutorolePermission.permission?.success);
+    const canRunBulkAutorole = canRunSingleAutorole;
+    const autorole = useAutoroleWorkflow(canRunSingleAutorole, canRunBulkAutorole, () => {
+        void aliasQuery.refetch();
+        void managedRolesQuery.refetch();
+    });
+    const singleResult = autorole.single?.target === selectedMember ? autorole.single.preview ?? autorole.single.applied : undefined;
+    const bulkResult = autorole.bulk?.preview ?? autorole.bulk?.applied;
     const managedRolePermissionMode: ManagedRolePermissionMode = bulkAutorolePermission.error
         ? "error"
         : canRunBulkAutorole
@@ -1591,8 +642,8 @@ export default function RoleManagementPage() {
         [managedRolesQuery.data?.data],
     );
     const knownRoleNames = useMemo(
-        () => mergeRoleNameMaps(aliasQuery.data?.data?.discord_role_names as Record<string, string> | undefined, runtimeRoleNames),
-        [aliasQuery.data?.data?.discord_role_names, runtimeRoleNames],
+        () => mergeRoleNameMaps(singleResult?.role_names, bulkResult?.role_names, aliasQuery.data?.data?.discord_role_names as Record<string, string> | undefined),
+        [aliasQuery.data?.data?.discord_role_names, singleResult?.role_names, bulkResult?.role_names],
     );
     const autoRoleSettingsSubset = useMemo(
         () => deriveSettingsSubsetModel(normalizedSettings.rows, AUTO_ROLE_SETTING_KEYS),
@@ -1608,13 +659,19 @@ export default function RoleManagementPage() {
         (managedRoles?.alliance_roles ?? []).forEach((entry) => addAllianceId(ids, entry.alliance_id));
 
         if (singleResult) {
+            singleResult.create_roles.forEach(id => addAllianceId(ids, id));
             collectAllianceIdsFromIssues(ids, singleResult.execution_issues);
             collectAllianceIdsFromMemberResult(ids, singleResult.result);
         }
 
         if (bulkResult) {
+            bulkResult.create_roles.forEach(id => addAllianceId(ids, id));
             collectAllianceIdsFromIssues(ids, bulkResult.execution_issues);
-            bulkResult.results.forEach((result) => collectAllianceIdsFromMemberResult(ids, result));
+            bulkResult.results.forEach(result => {
+                result.create_roles.forEach(id => addAllianceId(ids, id));
+                collectAllianceIdsFromIssues(ids, result.issues);
+                collectAllianceIdsFromIssues(ids, result.execution_issues);
+            });
         }
 
         return Array.from(ids).sort((left, right) => left - right);
@@ -1627,13 +684,8 @@ export default function RoleManagementPage() {
             collectNationIdsFromMemberResult(ids, singleResult.result);
         }
 
-        if (bulkResult) {
-            bulkResult.results.forEach((memberResult) => collectNationIdsFromMemberResult(ids, memberResult));
-            bulkResult.masked_non_members.forEach((member) => addNationId(ids, member.nation_id));
-        }
-
         return Array.from(ids).sort((left, right) => left - right);
-    }, [bulkResult, singleResult]);
+    }, [singleResult]);
 
     const allianceSelection = useMemo(() => buildEntitySelection(allianceIds, "AA:"), [allianceIds]);
     const allianceNamesQuery = useQuery({
@@ -1644,10 +696,10 @@ export default function RoleManagementPage() {
         }),
         enabled: Boolean(session?.guild) && allianceIds.length > 0,
     });
-    const allianceNames = useMemo(
-        () => parseEntityNames(allianceNamesQuery.data?.data as WebTable | null | undefined),
-        [allianceNamesQuery.data?.data],
-    );
+    const allianceNames = useMemo(() => ({
+        ...Object.fromEntries((session?.guild_alliances ?? []).map((id, index) => [String(id), session?.guild_alliances_names?.[index] ?? `AA:${id}`])),
+        ...parseEntityNames(allianceNamesQuery.data?.data as WebTable | null | undefined),
+    }), [allianceNamesQuery.data?.data, session?.guild_alliances, session?.guild_alliances_names]);
     const nationSelection = useMemo(() => buildEntitySelection(nationIds), [nationIds]);
     const nationNamesQuery = useQuery({
         ...bulkQueryOptions(TABLE.endpoint, {
@@ -1667,14 +719,8 @@ export default function RoleManagementPage() {
         if (aliasPermission.error) {
             messages.push(`Role alias permission lookup failed: ${aliasPermission.error}`);
         }
-        if (singleAutorolePermission.error) {
-            messages.push(`Single autorole permission lookup failed: ${singleAutorolePermission.error}`);
-        }
-        if (bulkAutorolePermission.error) {
-            messages.push(`Bulk autorole permission lookup failed: ${bulkAutorolePermission.error}`);
-        }
         return messages;
-    }, [aliasPermission.error, bulkAutorolePermission.error, singleAutorolePermission.error]);
+    }, [aliasPermission.error]);
 
     const normalizedAliasSearch = aliasSearch.trim().toLowerCase();
     const filteredAliasEntries = useMemo(() => {
@@ -1683,35 +729,14 @@ export default function RoleManagementPage() {
                 return false;
             }
 
+            if (aliasFilterMode === "unmapped" && entry.mappingCount !== 0) return false;
             if (aliasFilterMode === "invalid" && !entry.isInvalid) {
                 return false;
             }
 
-            if (!normalizedAliasSearch) {
-                return true;
-            }
-
-            const searchableText = [
-                entry.roleName,
-                ...entry.mappings.flatMap((mapping) => [
-                    formatAliasScopeLabel(mapping, allianceNames),
-                    mapping.scopeLabel,
-                    formatDiscordRoleName(mapping.roleId, knownRoleNames),
-                    String(mapping.roleId),
-                ]),
-            ].join("\n").toLowerCase();
-
-            return searchableText.includes(normalizedAliasSearch);
+            return matchesRoleAliasSearch(entry, normalizedAliasSearch, allianceNames, knownRoleNames);
         });
     }, [aliasEntries, aliasFilterMode, allianceNames, knownRoleNames, normalizedAliasSearch]);
-
-    const mergeRuntimeNames = useCallback((roleNames?: Record<string, string> | null) => {
-        if (!roleNames) {
-            return;
-        }
-
-        setRuntimeRoleNames((current) => mergeRoleNameMaps(current, roleNames));
-    }, []);
 
     const refreshAliases = useCallback(() => {
         void aliasQuery.refetch();
@@ -1725,7 +750,7 @@ export default function RoleManagementPage() {
     }, []);
 
     const handleAliasFilterChange = useCallback((value: string) => {
-        if (value === "all" || value === "mapped" || value === "invalid") {
+        if (value === "all" || value === "mapped" || value === "unmapped" || value === "invalid") {
             setAliasFilterMode(value);
         }
     }, []);
@@ -1755,31 +780,59 @@ export default function RoleManagementPage() {
         refreshManagedRoles();
     }, [refreshManagedRoles]);
 
-    const openAliasDialog = useCallback((args: { title: string; initialValues: RoleSetAliasArgs }) => {
+    const selectMember = (id: string) => {
+        const selection = exactMemberId(id) || id;
+        setMemberSelection({ generation: aliasScopeGeneration, id: selection });
+        if (selection !== selectedMember) { autorole.clearMember(); setRepairContext(undefined); }
+    };
+    const previewMember = (member: string, label?: string) => {
+        if (aliasScopeGeneration !== getScopeGeneration() || isScopeTransitioning() || !canRunSingleAutorole || autorole.pending) return;
+        setMemberSelection({ generation: aliasScopeGeneration, id: member });
+        setRepairContext(label ? { generation: aliasScopeGeneration, label } : undefined);
+        setAutoroleScope("member");
+        void autorole.run("member", member);
+        requestAnimationFrame(() => document.getElementById(ROLE_SIDEBAR_SECTION_IDS.autorole)?.scrollIntoView({ block: "start" }));
+    };
+    const openAliasDialog = useCallback((target: AliasDialogTarget) => {
+        const generation = aliasScopeGeneration;
+        if (generation !== getScopeGeneration() || isScopeTransitioning()) return;
+        const membershipAlias = ["REGISTERED", "MEMBER", "APPLICANT"].includes(target.entry.roleName);
         showDialog(
-            args.title,
-            <CommandDialogForm
-                commandPath={coerceRoleCommandPath(ROLE_SET_ALIAS_COMMAND)}
-                initialValues={args.initialValues as Record<string, string>}
-                showResultDialog
-                actionsLayout="sticky"
-                onCompleteSuccess={refreshAliases}
+            target.entry.roleName,
+            <RoleAliasEditor
+                key={`${target.entry.ordinal}:${target.mapping?.key ?? "new"}:${generation}`}
+                target={target}
+                allianceNames={allianceNames}
+                generation={generation}
+                initialMember={selectedMember}
+                onPreviewMember={canRunSingleAutorole && membershipAlias && !autorole.pending ? (member, label) => {
+                    if (generation !== getScopeGeneration() || isScopeTransitioning()) return;
+                    hideDialog();
+                    // A replacement can invalidate a role-name search; retain the relevant alias instead of an empty list.
+                    if (aliasSearch.trim() && !target.entry.roleName.toLowerCase().includes(aliasSearch.trim().toLowerCase())) setAliasSearch(target.entry.roleName);
+                    previewMember(member, label);
+                } : undefined}
             />,
         );
-    }, [refreshAliases, showDialog]);
+    }, [aliasScopeGeneration, allianceNames, canRunSingleAutorole, hideDialog, showDialog, selectedMember, aliasSearch, autorole.pending, previewMember]);
+
+    const openAdvancedAliasCommand = useCallback(() => {
+        if (!canManageAliases || aliasScopeGeneration !== getScopeGeneration() || isScopeTransitioning()) return;
+        showDialog("Role alias command", (
+            <CommandDialogForm
+                commandPath={coerceRoleCommandPath(ROLE_SET_ALIAS_COMMAND)}
+                initialValues={{}}
+                description="Removing an alias without selecting an alliance removes every mapping for that alias."
+                actionsLayout="sticky"
+                onReadback={refreshAliases}
+            />
+        ));
+    }, [aliasScopeGeneration, canManageAliases, refreshAliases, showDialog]);
 
     const openAliasPrimaryAction = useCallback((entry: RoleAliasEntry) => {
-        if (!canManageAliases) {
-            return;
-        }
-
-        openAliasDialog({
-            title: `Map ${entry.roleName}`,
-            initialValues: {
-                locutusRole: entry.roleName,
-            },
-        });
-    }, [canManageAliases, openAliasDialog]);
+        if (!canManageAliases && !entry.mappingCount) return;
+        openAliasDialog({ entry, mapping: getAliasKeyboardMapping(entry, normalizedAliasSearch, allianceNames, knownRoleNames, aliasFilterMode === "invalid") });
+    }, [canManageAliases, openAliasDialog, normalizedAliasSearch, allianceNames, knownRoleNames, aliasFilterMode]);
 
     const aliasKeyboardResetKey = useMemo(() => `${aliasSearch}\u0001${aliasFilterMode}`, [aliasFilterMode, aliasSearch]);
     const setAliasRowRef = useCallback((rowKey: string, node: HTMLElement | null) => {
@@ -1800,7 +853,7 @@ export default function RoleManagementPage() {
     const getAliasKeyboardItemId = useCallback((entry: RoleAliasEntry, _index: number) => `role-alias-option-${entry.ordinal}`, []);
     const aliasKeyboardActions = useMemo(() => [{
         trigger: "enter" as const,
-        isEnabled: () => canManageAliases,
+        isEnabled: (entry: RoleAliasEntry) => Boolean(entry.mappingCount || (canManageAliases && entry.isKnownRole)),
         run: (entry: RoleAliasEntry) => openAliasPrimaryAction(entry),
     }], [canManageAliases, openAliasPrimaryAction]);
     const aliasKeyboard = usePageSearchListKeyboard({
@@ -1820,43 +873,6 @@ export default function RoleManagementPage() {
         actions: aliasKeyboardActions,
     });
 
-    const singleAutoroleAction = useEndpointAction({
-        endpoint: AUTOROLE,
-        failureTitle: "Could not run single-member autorole",
-        onSuccessData: (data: AutoRoleResult) => {
-            setSingleResult(data);
-            mergeRuntimeNames(data.role_names);
-        },
-    });
-    const bulkAutoroleAction = useEndpointAction({
-        endpoint: AUTOROLEALL,
-        failureTitle: "Could not run bulk autorole",
-        onSuccessData: (data: AutoRoleBulkResult) => {
-            setBulkResult(data);
-            mergeRuntimeNames(data.role_names);
-        },
-    });
-
-    const handleSingleAutoroleRequest = useCallback((force: boolean, values: RoleFormArgs) => {
-        singleAutoroleAction.run(force ? values : { member: values.member });
-    }, [singleAutoroleAction]);
-
-    const handleBulkPreview = useCallback(() => {
-        bulkAutoroleAction.run({});
-    }, [bulkAutoroleAction]);
-
-    const handleBulkRun = useCallback(() => {
-        bulkAutoroleAction.run({ force: "true" });
-    }, [bulkAutoroleAction]);
-
-    const handleDismissSingleResult = useCallback(() => {
-        setSingleResult(null);
-    }, []);
-
-    const handleDismissBulkResult = useCallback(() => {
-        setBulkResult(null);
-    }, []);
-
     const pageHeaderConfig = useMemo<PageHeaderConfig | null>(() => {
         if (!session?.guild) {
             return null;
@@ -1867,15 +883,12 @@ export default function RoleManagementPage() {
         } satisfies PageHeaderConfig;
     }, [session?.guild]);
 
-    const managedRoleReadOnlyMessage = bulkAutorolePermission.error ?? "Requires bulk autorole permission.";
+    const managedRoleReadOnlyMessage = bulkAutorolePermission.error ?? "Requires automatic role permission.";
     const managedRoleCanWrite = managedRolePermissionMode === "ready";
-    const getAllianceRoleKey = useCallback((entry: AllianceRoleEntry) => `alliance-${entry.role_id}-${entry.alliance_id}`, []);
     const getAllianceRoleLabel = useCallback((entry: AllianceRoleEntry) => formatAllianceLabel(entry.alliance_id, allianceNames), [allianceNames]);
     const getAllianceRoleRemoveArgs = useCallback((entry: AllianceRoleEntry) => ({ alliance: String(entry.alliance_id) }), []);
-    const getCityRoleKey = useCallback((entry: CityRoleEntry) => `city-${entry.role_id}-${entry.range_start}-${entry.range_end}`, []);
     const getCityRoleLabel = useCallback((entry: CityRoleEntry) => formatCityRoleRangeLabel(entry.range_start, entry.range_end), []);
     const getCityRoleRemoveArgs = useCallback((entry: CityRoleEntry) => ({ range: formatCityRoleRangeLabel(entry.range_start, entry.range_end) }), []);
-    const getTaxRoleKey = useCallback((entry: TaxRoleEntry) => `tax-${entry.role_id}-${entry.money_rate}-${entry.rss_rate}`, []);
     const getTaxRoleLabel = useCallback((entry: TaxRoleEntry) => formatTaxRoleRateLabel(entry.money_rate, entry.rss_rate), []);
     const getTaxRoleRemoveArgs = useCallback((entry: TaxRoleEntry) => ({ rate: formatTaxRoleRateLabel(entry.money_rate, entry.rss_rate) }), []);
     const managedRoleSummary = useMemo(() => summarizeManagedRoles(managedRoles), [managedRoles]);
@@ -1893,21 +906,9 @@ export default function RoleManagementPage() {
     }), [autoRoleSettingsSubset.flattenedItems]);
     const sidebarSections = useMemo<RolesSidebarSection[]>(() => {
         const sections: RolesSidebarSection[] = [
-            {
-                id: ROLE_SIDEBAR_SECTION_IDS.aliases,
-                label: "Role aliases",
-                meta: filteredAliasEntries.length,
-            },
-            {
-                id: ROLE_SIDEBAR_SECTION_IDS.autorole,
-                label: "Autorole",
-                items: [
-                    { id: ROLE_SIDEBAR_SECTION_IDS.autoroleSingle, label: "Single member" },
-                    { id: ROLE_SIDEBAR_SECTION_IDS.autoroleBulk, label: "Whole guild" },
-                    ...(singleResult ? [{ id: ROLE_SIDEBAR_SECTION_IDS.autoroleSingleResult, label: "Latest single-member result" }] : []),
-                    ...(bulkResult ? [{ id: ROLE_SIDEBAR_SECTION_IDS.autoroleBulkResult, label: "Latest bulk result" }] : []),
-                ],
-            },
+            { id: ROLE_SIDEBAR_SECTION_IDS.autorole, label: "Automatic roles" },
+            ...(canEditSelfRoles ? [{ id: ROLE_SIDEBAR_SECTION_IDS.selfRoles, label: "Self-assignable roles" }] : []),
+            { id: ROLE_SIDEBAR_SECTION_IDS.aliases, label: "Role aliases", meta: filteredAliasEntries.length },
             {
                 id: ROLE_SIDEBAR_SECTION_IDS.managedRoles,
                 label: "Alliance, city, and tax roles",
@@ -1922,14 +923,14 @@ export default function RoleManagementPage() {
             },
             {
                 id: ROLE_SIDEBAR_SECTION_IDS.settings,
-                label: "AUTO_ROLE settings",
+                label: "Automatic role settings",
                 meta: autoRoleSettingsSubset.presentRows.length,
                 items: autoRoleSettingItems,
             },
         ];
 
         return sections;
-    }, [autoRoleSettingItems, autoRoleSettingsSubset.presentRows.length, bulkResult, filteredAliasEntries.length, managedRoleSummary, managedRolesQuery.error, managedRolesQuery.isLoading, singleResult]);
+    }, [canEditSelfRoles, autoRoleSettingItems, autoRoleSettingsSubset.presentRows.length, filteredAliasEntries.length, managedRoleSummary, managedRolesQuery.error, managedRolesQuery.isLoading]);
     const sidebarSectionIds = useMemo(
         () => sidebarSections.flatMap((section) => [section.id, ...(section.items ?? []).map((item) => item.id)]),
         [sidebarSections],
@@ -1995,40 +996,69 @@ export default function RoleManagementPage() {
     return (
         <div className="pb-6">
             <div className="w-full px-2.5 sm:px-3.5">
-                <div className="mx-auto max-w-6xl space-y-5">
+                <div className="space-y-5">
                     {permissionMessages.length > 0 ? (
                         <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-950 dark:text-amber-200">
                             {permissionMessages.join(" | ")}
                         </div>
                     ) : null}
 
+                    <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autorole} getSectionRef={getSectionRef}>
+                        <PageSection title="Automatic roles">
+                            <AutoroleActivity workflow={autorole} scope={autoroleScope} setScope={setAutoroleScope}
+                                member={selectedMember} setMember={selectMember}
+                                context={repairContext?.generation === aliasScopeGeneration ? repairContext.label : undefined}
+                                clearContext={() => setRepairContext(undefined)}
+                                canMember={canRunSingleAutorole} canGuild={canRunBulkAutorole}
+                                memberDenial={bulkAutorolePermission.error ?? (bulkAutorolePermission.isFetching ? "Checking permission…" : undefined)} guildDenial={bulkAutorolePermission.error ?? (bulkAutorolePermission.isFetching ? "Checking permission…" : undefined)}
+                                names={{ roleNames: knownRoleNames, allianceNames, nationNames }}
+                                onMember={id => previewMember(id)} />
+                        </PageSection>
+                    </SectionAnchor>
+
+                    {canEditSelfRoles && <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.selfRoles} getSectionRef={getSectionRef}>
+                        <AssignableRolesPolicy key={aliasScopeGeneration}
+                            row={normalizedSettings.rows.find(row => row.settingKey === ASSIGNABLE_ROLE_SETTING)}
+                            canAdd={Boolean(createSelfRolePermission.permission?.success)}
+                            canRemove={Boolean(removeSelfRolePermission.permission?.success)}
+                            roleNames={aliasQuery.data?.data?.discord_role_names as Record<string, string> | undefined}
+                            loading={settingsListQuery.isLoading || aliasQuery.isLoading}
+                            fetching={settingsListQuery.isFetching || aliasQuery.isFetching || createSelfRolePermission.isFetching || removeSelfRolePermission.isFetching}
+                            failed={Boolean(settingsListQuery.error || aliasQuery.error)}
+                            refresh={() => refreshSingleSetting(ASSIGNABLE_ROLE_SETTING)}
+                            refreshDirectory={async () => {
+                                const result = await aliasQuery.refetch();
+                                return result.error ? undefined : result.data?.data?.discord_role_names as Record<string, string> | undefined;
+                            }}
+                        />
+                    </SectionAnchor>}
+
                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.aliases} getSectionRef={getSectionRef}>
                         <div ref={aliasSectionScopeRef}>
                             <PageSection
                                 title="Role aliases"
                                 actions={(
-                                    <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                         <SearchBar
                                             ref={aliasSearchRef}
                                             value={aliasSearch}
                                             onChange={handleAliasSearchChange}
                                             onClear={handleAliasSearchClear}
                                             onKeyDown={aliasKeyboard.onSearchKeyDown}
-                                            placeholder={`Press ${getPageSearchShortcutLabel()} to search aliases`}
-                                            className="min-w-48 flex-1 lg:w-56 lg:flex-none"
-                                            hint="Arrow keys navigate, Enter adds or sets a mapping."
+                                            placeholder="Search aliases and roles"
+                                            className="min-w-36 flex-1 sm:w-56 sm:flex-none"
                                             inputProps={aliasKeyboard.searchInputProps}
                                         />
-                                        <Tabs value={aliasFilterMode} onValueChange={handleAliasFilterChange} className="w-auto shrink-0">
-                                            <TabsList>
-                                                <TabsTrigger value="all">All</TabsTrigger>
-                                                <TabsTrigger value="mapped">Mapped</TabsTrigger>
-                                                <TabsTrigger value="invalid">Invalid</TabsTrigger>
-                                            </TabsList>
-                                        </Tabs>
-                                        <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={refreshAliases}>
-                                            Refresh aliases
+                                        <Select aria-label="Filter role aliases" value={aliasFilterMode} onChange={event => handleAliasFilterChange(event.target.value)}>
+                                            <option value="all">All aliases</option>
+                                            <option value="mapped">Mapped</option>
+                                            <option value="unmapped">Unmapped</option>
+                                            <option value="invalid">Missing roles</option>
+                                        </Select>
+                                        <Button type="button" variant="ghost" size="iconSm" aria-label="Refresh aliases" title="Refresh aliases" onClick={refreshAliases} disabled={aliasQuery.isFetching}>
+                                            <RefreshCw size={14}/>
                                         </Button>
+                                        {canManageAliases && <Button type="button" variant="ghost" size="sm" onClick={openAdvancedAliasCommand}>Command</Button>}
                                     </div>
                                 )}
                             >
@@ -2037,21 +1067,24 @@ export default function RoleManagementPage() {
                                 ) : aliasQuery.error ? (
                                     <div className="text-sm text-destructive">Failed to load role aliases: {aliasQuery.error.message}</div>
                                 ) : filteredAliasEntries.length > 0 ? (
-                                    <div {...aliasKeyboard.listProps} className="space-y-2">
+                                    <div {...aliasKeyboard.listProps} className="divide-y divide-border/60">
+                                        <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-1 pb-1 text-xs font-medium text-muted-foreground sm:grid">
+                                            <span>Locutus alias</span>
+                                            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)] gap-2"><span>Alliance scope</span><span>Discord role</span></div>
+                                        </div>
                                         {filteredAliasEntries.map((entry, index) => (
                                             <div
                                                 key={entry.ordinal}
                                                 ref={aliasRowRefHandlers[index]}
                                                 {...aliasKeyboard.getItemProps(entry, index)}
-                                                className={aliasKeyboard.activeIndex === index ? "rounded-md ring-1 ring-primary/35" : undefined}
+                                                className={aliasKeyboard.activeIndex === index ? "bg-primary/5 ring-1 ring-inset ring-primary/35" : undefined}
                                             >
                                                 <RoleAliasRow
                                                     entry={entry}
-                                                    roleNames={knownRoleNames}
                                                     allianceNames={allianceNames}
+                                                    registeredAlliances={session?.guild_alliances ?? []}
                                                     canEdit={canManageAliases}
                                                     onOpenAliasDialog={openAliasDialog}
-                                                    onAliasesChanged={refreshAliases}
                                                 />
                                             </div>
                                         ))}
@@ -2063,43 +1096,11 @@ export default function RoleManagementPage() {
                         </div>
                     </SectionAnchor>
 
-                    <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autorole} getSectionRef={getSectionRef}>
-                        <PageSection title="Autorole">
-                            <div className="grid gap-2.5 lg:grid-cols-2">
-                                <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autoroleSingle} getSectionRef={getSectionRef}>
-                                    <AutoroleSinglePanel
-                                        canRun={canRunSingleAutorole}
-                                        onResult={handleSingleAutoroleRequest}
-                                        pending={singleAutoroleAction.isPending}
-                                    />
-                                </SectionAnchor>
-                                <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autoroleBulk} getSectionRef={getSectionRef}>
-                                    <AutoroleBulkPanel
-                                        canRun={canRunBulkAutorole}
-                                        onPreview={handleBulkPreview}
-                                        onRun={handleBulkRun}
-                                        pending={bulkAutoroleAction.isPending}
-                                    />
-                                </SectionAnchor>
-                            </div>
-                            {singleResult ? (
-                                <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autoroleSingleResult} getSectionRef={getSectionRef}>
-                                    <SingleAutoRoleResultSection result={singleResult} roleNames={knownRoleNames} allianceNames={allianceNames} nationNames={nationNames} onDismiss={handleDismissSingleResult} />
-                                </SectionAnchor>
-                            ) : null}
-                            {bulkResult ? (
-                                <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.autoroleBulkResult} getSectionRef={getSectionRef}>
-                                    <BulkAutoRoleResultSection result={bulkResult} roleNames={knownRoleNames} allianceNames={allianceNames} onDismiss={handleDismissBulkResult} />
-                                </SectionAnchor>
-                            ) : null}
-                        </PageSection>
-                    </SectionAnchor>
-
                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.managedRoles} getSectionRef={getSectionRef}>
                         <PageSection title="Alliance, city, and tax roles">
-                            {managedRolePermissionMode === "error" ? (
+                            {managedRolePermissionMode !== "ready" ? (
                                 <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-950 dark:text-amber-200">
-                                    {bulkAutorolePermission.error}
+                                    {managedRoleReadOnlyMessage}
                                 </div>
                             ) : null}
                             {managedRolesQuery.isLoading ? (
@@ -2107,20 +1108,21 @@ export default function RoleManagementPage() {
                             ) : managedRolesQuery.error ? (
                                 <div className="text-sm text-destructive">Failed to load managed roles: {managedRolesQuery.error.message}</div>
                             ) : (
-                                <div className="space-y-4">
+                                <div className="space-y-3 divide-y divide-border/60">
                                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.managedAlliance} getSectionRef={getSectionRef}>
                                         <ManagedRoleBlock
+                                            key={aliasScopeGeneration}
                                             title="Alliance roles"
                                             addForm={managedRoleCanWrite ? (
                                                 <ApiFormInputs
                                                     endpoint={ADD_ALLIANCE_ROLE}
+                                                    submissionMode="write"
                                                     label="Add alliance role"
                                                     handle_response={handleManagedRolesResponse}
                                                 />
-                                            ) : managedRolePermissionMode === "readonly" ? <div className="text-sm text-muted-foreground">{managedRoleReadOnlyMessage}</div> : null}
+                                            ) : null}
                                             emptyMessage="No alliance roles."
                                             items={managedRoles?.alliance_roles ?? []}
-                                            getKey={getAllianceRoleKey}
                                             getLabel={getAllianceRoleLabel}
                                             getRemoveArgs={getAllianceRoleRemoveArgs}
                                             roleNames={knownRoleNames}
@@ -2132,17 +1134,18 @@ export default function RoleManagementPage() {
 
                                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.managedCity} getSectionRef={getSectionRef}>
                                         <ManagedRoleBlock
+                                            key={aliasScopeGeneration}
                                             title="City roles"
                                             addForm={managedRoleCanWrite ? (
                                                 <ApiFormInputs
                                                     endpoint={ADD_CITY_ROLE}
+                                                    submissionMode="write"
                                                     label="Add city role"
                                                     handle_response={handleManagedRolesResponse}
                                                 />
-                                            ) : managedRolePermissionMode === "readonly" ? <div className="text-sm text-muted-foreground">{managedRoleReadOnlyMessage}</div> : null}
+                                            ) : null}
                                             emptyMessage="No city roles."
                                             items={managedRoles?.city_roles ?? []}
-                                            getKey={getCityRoleKey}
                                             getLabel={getCityRoleLabel}
                                             getRemoveArgs={getCityRoleRemoveArgs}
                                             roleNames={knownRoleNames}
@@ -2154,17 +1157,18 @@ export default function RoleManagementPage() {
 
                                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.managedTax} getSectionRef={getSectionRef}>
                                         <ManagedRoleBlock
+                                            key={aliasScopeGeneration}
                                             title="Tax roles"
                                             addForm={managedRoleCanWrite ? (
                                                 <ApiFormInputs
                                                     endpoint={ADD_TAX_ROLE}
+                                                    submissionMode="write"
                                                     label="Add tax role"
                                                     handle_response={handleManagedRolesResponse}
                                                 />
-                                            ) : managedRolePermissionMode === "readonly" ? <div className="text-sm text-muted-foreground">{managedRoleReadOnlyMessage}</div> : null}
+                                            ) : null}
                                             emptyMessage="No tax roles."
                                             items={managedRoles?.tax_roles ?? []}
-                                            getKey={getTaxRoleKey}
                                             getLabel={getTaxRoleLabel}
                                             getRemoveArgs={getTaxRoleRemoveArgs}
                                             roleNames={knownRoleNames}
@@ -2180,10 +1184,10 @@ export default function RoleManagementPage() {
 
                     <SectionAnchor sectionId={ROLE_SIDEBAR_SECTION_IDS.settings} getSectionRef={getSectionRef}>
                         <SettingsSubsetSection
-                            title="AUTO_ROLE settings"
-                            className="rounded-xl border border-border/70 bg-card/50 px-3 py-3 shadow-sm"
+                            title="Automatic role settings"
+                            className="min-w-0"
                             subset={autoRoleSettingsSubset}
-                            emptyMessage="No AUTO_ROLE settings are currently available for this guild."
+                            emptyMessage="No automatic role settings available for this server."
                             renderAs="section"
                             showAvailabilitySummary={false}
                             warning={settingsWarning}

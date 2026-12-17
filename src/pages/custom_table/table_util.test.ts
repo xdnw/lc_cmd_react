@@ -5,9 +5,15 @@ vi.mock("../../lib/layouts", () => ({
 }));
 
 import type { ConfigColumns } from "./DataTable";
+import { getTableQueryParams, getTableColumnsFromParams } from "./tableCore";
 
 import {
     applyColumnOrder,
+    getQueryString,
+    getUrl,
+    getViewTableUrl,
+    getSelectionFromUrl,
+    getSortFromUrl,
     moveColumnOrderItem,
     normalizePlaceholderColumnExpression,
     remapSortByColumnIds,
@@ -102,5 +108,52 @@ describe("column order helpers", () => {
             { idx: 1, dir: "asc" },
             { idx: 0, dir: "desc" },
         ]);
+    });
+});
+describe("custom table sort URL", () => {
+    it("keeps an explicitly configured table unsorted after clearing its sort", () => {
+        const params = new URLSearchParams(getQueryString({
+            type: "DBNation", sel: "*", columns: new Map([["{getnation}", "Nation"]]), sort: undefined,
+        }));
+        expect(getSortFromUrl(params)).toEqual([]);
+    });
+
+    it("only an unconfigured table inherits the preset sort", () => {
+        expect(getSortFromUrl(new URLSearchParams("type=DBNation&sel=*"))).toBeUndefined();
+    });
+
+    it("round trips ordered sorts for explicit columns", () => {
+        const sort = [{ idx: 1, dir: "desc" }, { idx: 0, dir: "asc" }] as const;
+        const params = new URLSearchParams(getQueryString({
+            type: "DBNation", sel: "*",
+            columns: new Map([["{getnation}", "Nation"], ["{getscore}", "Score"]]),
+            sort: sort.map(item => ({ ...item })),
+        }));
+        expect(getSortFromUrl(params)).toEqual(sort);
+    });
+});
+
+describe("table links", () => {
+    it("decodes literal and whole-query encoded routes once, including expert expressions and aliases", () => {
+        const columns = new Map([["{getcities}+{getscore}", "Cities + score & 100%"]]);
+        const selection = "*,#score>=1000";
+        const query = getQueryString({ type:"DBNation", sel:selection, columns, sort:[] });
+        for (const path of [query, encodeURIComponent(query)]) {
+            const params = getTableQueryParams("?" + path);
+            expect(getTableColumnsFromParams(params)).toEqual(columns);
+            expect(params.get("sel")).toBe(selection);
+        }
+    });
+    it("keeps plain view links and custom links compatible, and supports a vetted renderer", () => {
+        const plain = getViewTableUrl({ type: "DBNation", sel: "*", columns: ["{getnation}"], sort: {idx: 0, dir: "asc"} });
+        expect(new URLSearchParams(plain.split("?")[1]).get("sel")).toBe("*");
+        const edit = getUrl("DBNation", "*", ["{getnation}"]);
+        expect(new URLSearchParams(edit.split("?")[1]).get("col")).toBe("{getnation}");
+        const styled = getViewTableUrl({
+            type: "DBNation", sel: "*", columns: ["{getcities}"], columnRenderers: {"{getcities}": "comma"},
+        });
+        const params = new URLSearchParams(styled.split("?")[1]);
+        expect(params.get("renderer")).toBe("0;comma");
+        expect(getSelectionFromUrl(params, "DBNation")).toEqual({"": "*"});
     });
 });

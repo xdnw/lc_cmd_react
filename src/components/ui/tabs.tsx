@@ -105,27 +105,68 @@ Tabs.displayName = "Tabs"
 const useTabsValue = () => useContext(TabsValueContext)
 const useTabsAction = () => useContext(TabsActionContext)
 
-// Pre-compute styles objects outside component for performance
-const tabsListStyles = {
-  base: "inline-flex min-h-9 items-center justify-center rounded-md bg-muted p-0.5 text-muted-foreground",
-  dark: ""
+// Panel tabs and route links share appearance, not semantics.
+export const tabStripClassName = "inline-flex min-w-0 max-w-full flex-wrap items-end justify-start gap-x-1 border-b border-border/70"
+
+export function tabItemClassName(active: boolean) {
+  return cn(
+    "relative -mb-px inline-flex min-h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap border-b-2 px-2.5 text-sm font-medium transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 pointer-coarse:min-h-10 pointer-coarse:min-w-10",
+    active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+  )
+}
+
+function enabledTabs(list: HTMLDivElement) {
+  return Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="tab"]')).filter(
+    tab => tab.closest('[role="tablist"]') === list && !tab.disabled && tab.getAttribute("aria-disabled") !== "true",
+  )
 }
 
 const TabsList = React.memo(React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => {
-  const memoizedClassName = useMemo(() =>
-    cn(tabsListStyles.base, tabsListStyles.dark, className),
-    [className]
-  )
+>(({ className, onKeyDown, ...props }, ref) => {
+  const { value } = useTabsValue()
+  const listRef = React.useRef<HTMLDivElement>(null)
+  React.useImperativeHandle(ref, () => listRef.current!, [])
+
+  // If the selected tab was removed/disabled, keep the strip reachable.
+  // Do not select another panel implicitly.
+  useLayoutEffect(() => {
+    if (!listRef.current) return
+    const tabs = enabledTabs(listRef.current)
+    const entry = tabs.find(tab => tab.getAttribute("aria-selected") === "true") ?? tabs[0]
+    for (const tab of tabs) tab.tabIndex = tab === entry ? 0 : -1
+  }, [value, props.children])
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown?.(event)
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const tabs = enabledTabs(event.currentTarget)
+    // Not a tab, e.g. the adjacent close button in a dialog strip.
+    const current = tabs.indexOf(event.target as HTMLButtonElement)
+    if (current < 0) return
+    const vertical = event.currentTarget.getAttribute("aria-orientation") === "vertical"
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl"
+    const previous = vertical ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft"
+    const next = vertical ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight"
+    const index = event.key === "Home" ? 0
+      : event.key === "End" ? tabs.length - 1
+      : event.key === previous ? (current - 1 + tabs.length) % tabs.length
+      : event.key === next ? (current + 1) % tabs.length
+      : -1
+    if (index < 0) return
+    event.preventDefault()
+    tabs[index].focus()
+    if (tabs[index].getAttribute("aria-selected") !== "true") tabs[index].click()
+  }
 
   return (
     <div
-      ref={ref}
+      ref={listRef}
       role="tablist"
-      className={memoizedClassName}
       {...props}
+      className={cn(tabStripClassName, className)}
+      onKeyDown={handleKeyDown}
     />
   )
 }))
@@ -135,71 +176,39 @@ interface TabsTriggerProps extends React.ButtonHTMLAttributes<HTMLButtonElement>
   value: string
 }
 
-// Precomputed styles for triggers
-const triggerStyles = {
-  base: "inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 py-1 text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
-  active: "bg-background text-foreground shadow-sm",
-  inactive: "text-muted-foreground hover:bg-accent",
-  dark: ""
-}
-
-// Tab trigger component
 const TabsTrigger = React.memo(React.forwardRef<
   HTMLButtonElement,
   TabsTriggerProps
->(({ className, value, children, ...props }, ref) => {
+>(({ className, value, children, onClick, ...props }, ref) => {
   const { value: selectedValue, tabsId } = useTabsValue()
   const { onChange } = useTabsAction()
   const isSelected = selectedValue === value
+  const disabled = props.disabled || props["aria-disabled"] === true || props["aria-disabled"] === "true"
 
-  const handleClick = useCallback(() => {
-    onChange(value)
-  }, [onChange, value])
-
-  // Avoid recalculating class names on every render
-  const memoizedClassName = useMemo(() =>
-    cn(
-      triggerStyles.base,
-      isSelected ? triggerStyles.active : triggerStyles.inactive,
-      triggerStyles.dark,
-      className
-    ),
-    [className, isSelected]
-  )
-
-  const contentId = `${tabsId}-content-${value}`
-  const triggerId = `${tabsId}-trigger-${value}`
+  const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (disabled) return
+    onClick?.(event)
+    if (!event.defaultPrevented) onChange(value)
+  }
 
   return (
     <button
+      {...props}
       ref={ref}
       role="tab"
       type="button"
-      id={triggerId}
+      id={`${tabsId}-trigger-${value}`}
       aria-selected={isSelected}
-      aria-controls={contentId}
-      tabIndex={isSelected ? 0 : -1}
+      aria-controls={`${tabsId}-content-${value}`}
+      tabIndex={isSelected && !disabled ? 0 : -1}
       data-state={isSelected ? "active" : "inactive"}
       onClick={handleClick}
-      className={memoizedClassName}
-      {...props}
+      className={cn(tabItemClassName(isSelected), className)}
     >
       {children}
     </button>
   )
-}), (prevProps, nextProps) => {
-  // Custom equality comparison for more aggressive memoization
-  const { value: prevValue, className: prevClassName, ...prevRest } = prevProps
-  const { value: nextValue, className: nextClassName, ...nextRest } = nextProps
-
-  // Only re-render if these specific props change
-  return (
-    prevValue === nextValue &&
-    prevClassName === nextClassName &&
-    prevProps.children === nextProps.children &&
-    Object.keys(prevRest).length === Object.keys(nextRest).length
-  )
-})
+}))
 TabsTrigger.displayName = "TabsTrigger"
 
 interface TabsContentProps extends React.HTMLAttributes<HTMLDivElement> {

@@ -1,4 +1,6 @@
 import { TabDefault } from '@/lib/layouts/types';
+import { LAYOUT_RENDERERS } from "@/lib/layoutRenderers";
+import { DBNATION_MMR_CAPS } from './dbNationReadiness';
 import { CM } from '@/utils/Command';
 
 export const dbNationTab: TabDefault = {
@@ -14,7 +16,7 @@ export const dbNationTab: TabDefault = {
         Enemies: '~enemies,#ismember,#active_m<10800',
         'Enemies (priority)': '~enemies,#cities>10,#active_m<2880,#def<3,#off>0,#vm_turns=0,#isbeige=0,#RelativeStrength>0.7,#fighting(~allies)',
         'Spyable Enemies': '~enemies,#ismember,#active_m<2880,#espionageFull=0',
-        'Lacking Spies': '%guild_alliances%,#ismember,#getSpyCapLeft>0,#daysSinceLastSpyBuy>0',
+        'Spy shortfall': '%guild_alliances%,#ismember,#getSpyCapLeft>0,#daysSinceLastSpyBuy>0,#daysSinceLastSpyBuy<9007199254740991',
         'Member Not Verified': '%guild_alliances%,#ismember,#verified=0',
         'Member Not in Guild': '%guild_alliances%,#ismember,#isInAllianceGuild=0',
         'Member Not in Milcom Guild': '%guild_alliances%,#ismember,#isInMilcomGuild=0',
@@ -35,26 +37,34 @@ export const dbNationTab: TabDefault = {
         MMR: {
             value: CM.placeholders('DBNation').array()
                 .add({ cmd: 'getmarkdownurl', alias: 'Nation' })
-                .add({ cmd: 'getallianceurlmarkup', alias: 'AA' })
+                .add({ cmd: 'getallianceurlmarkup', alias: 'Alliance' })
+                .add({ cmd: 'getmmrbuildingdecimal', alias: 'Building MMR' })
+                .add({ cmd: 'getmmrunitdecimal', alias: 'Unit MMR' })
                 .add({ cmd: 'getcities', alias: 'Cities' })
-                .add({ cmd: 'getavg_infra', alias: 'Infra' })
-                .add({ cmd: 'getscore', alias: 'NS' })
-                .add({ cmd: 'getoff', alias: '🗡' })
-                .add({ cmd: 'getdef', alias: '🛡' })
-                .add({ cmd: 'getsoldiers', alias: '💂' })
-                .add({ cmd: 'gettanks', alias: '⚙' })
-                .add({ cmd: 'getaircraft', alias: '✈' })
-                .add({ cmd: 'getships', alias: '⛵' })
-                .add({ cmd: 'getspies', alias: '🔎' })
-                .add({ cmd: 'dayssincelastspybuy', alias: '$🔎days' })
-                .add({ cmd: 'getspycap', alias: '🔎cap' })
-                .add({ cmd: 'getmmrbuildingdecimal', alias: 'MMR[build]' })
-                .add({ cmd: 'dayssincelastsoldierbuy', alias: '$💂days' })
-                .add({ cmd: 'dayssincelasttankbuy', alias: '$⚙days' })
-                .add({ cmd: 'dayssincelastaircraftbuy', alias: '$✈days' })
-                .add({ cmd: 'dayssincelastshipbuy', alias: '$⛵days' })
+                .add({ cmd: 'lastactivems', alias: 'Last active' })
+                .add({ cmd: 'getposition', alias: 'Position' })
+                .add({ cmd: 'getsoldiers', alias: 'Soldiers' })
+                .add({ cmd: 'gettanks', alias: 'Tanks' })
+                .add({ cmd: 'getaircraft', alias: 'Aircraft' })
+                .add({ cmd: 'getships', alias: 'Ships' })
+                .add({ cmd: 'getspies', alias: 'Spies' })
+                .add({ cmd: 'getspycap', alias: 'Spy cap' })
+                .add({ cmd: 'dayssincelastspybuy', alias: 'Last spy buy (days)' })
+                .addRaw(DBNATION_MMR_CAPS.SOLDIER, 'Soldier cap')
+                .addRaw(DBNATION_MMR_CAPS.TANK, 'Tank cap')
+                .addRaw(DBNATION_MMR_CAPS.AIRCRAFT, 'Aircraft cap')
+                .addRaw(DBNATION_MMR_CAPS.SHIP, 'Ship cap')
+                .add({ cmd: 'getoff', alias: 'Off. wars' })
+                .add({ cmd: 'getdef', alias: 'Def. wars' })
                 .shorten().build2d(),
-            sort: [{ idx: 1, dir: 'desc' }, { idx: 3, dir: 'desc' }],
+            sort: [{ idx: 4, dir: 'desc' }],
+            columnRenderers: {
+                '{getspies}': LAYOUT_RENDERERS.knownSpies,
+                '{dayssincelastspybuy}': LAYOUT_RENDERERS.lastSpyBuy,
+                '{getmmrbuildingdecimal}': LAYOUT_RENDERERS.buildingMmr,
+                '{getmmrunitdecimal}': LAYOUT_RENDERERS.unitMmr,
+                '{lastactivems}': LAYOUT_RENDERERS.lastActive,
+            },
         },
     },
 };

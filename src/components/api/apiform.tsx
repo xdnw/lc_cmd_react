@@ -1,4 +1,4 @@
-import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { CommandStoreType, createCommandStore, createCommandStoreWithDef } from "@/utils/StateUtil.ts";
 import { hasToken } from "@/utils/Auth.ts";
 import { Link } from "react-router-dom";
@@ -16,8 +16,9 @@ import {
     filterDefinedEndpointArgValues,
     normalizeEndpointArgValues,
 } from "./endpointArgValues";
-import { singleQueryOptions } from "@/lib/queries";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { singleQueryOptions, submitEndpoint } from "@/lib/queries";
+import { assertScopeGeneration, getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Loading from "../ui/loading";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 
@@ -155,7 +156,7 @@ export function EndpointArgumentFields<T, A extends EndpointArgValues, B extends
 }
 
 export function ApiFormInputs<T, A extends { [key: string]: string | string[] | undefined }, B extends { [key: string]: string | string[] | undefined }>({
-    endpoint, message, default_values, showArguments, includeDefaultArguments, label, handle_error, classes, handle_response, children
+    endpoint, message, default_values, showArguments, includeDefaultArguments, label, submissionMode = "read", handle_error, classes, handle_response, children
 }: {
     readonly endpoint: CommonEndpoint<T, A, B>;
     message?: ReactNode;
@@ -163,18 +164,31 @@ export function ApiFormInputs<T, A extends { [key: string]: string | string[] | 
     showArguments?: (keyof A)[];
     includeDefaultArguments?: boolean;
     label?: ReactNode;
+    submissionMode?: "read" | "write";
     handle_error?: (error: Error) => void;
     classes?: string;
     handle_response?: (data: Omit<QueryResult<T>, 'data'> & { data: NonNullable<QueryResult<T>['data']>; }) => void;
     readonly children?: (data: Omit<QueryResult<T>, 'data'> & { data: NonNullable<QueryResult<T>['data']>; }) => ReactNode;
 }) {
     const { showDialog } = useDialog();
-    const { normalizedDefaults, required, stableDefaults } = useEndpointArgumentConfig({
+    const { filteredArgs, normalizedDefaults, required, stableDefaults } = useEndpointArgumentConfig({
         endpoint,
         defaultValues: default_values,
         showArguments,
         includeDefaultArguments,
     });
+
+    // Hidden values belong to the current context, not the edit store seeded at mount.
+    // Only visible arguments are editable defaults. Reset that edit store if the
+    // set of editable fields or their explicit initial values really changes.
+    const editableNames = filteredArgs.map((arg) => arg.name);
+    const editableDefaults = Object.fromEntries(
+        Object.entries(normalizedDefaults).filter(([name]) => editableNames.includes(name))
+    );
+    const boundValues = Object.fromEntries(
+        Object.entries(normalizedDefaults).filter(([name]) => !editableNames.includes(name))
+    );
+    const editKey = JSON.stringify([endpoint.endpoint.name, editableNames, editableDefaults]);
 
     // use handleError unless not defined, then use showDialog
     const errorFinal = useCallback((error: Error) => {
@@ -202,12 +216,15 @@ export function ApiFormInputs<T, A extends { [key: string]: string | string[] | 
 
     return (
         <ApiForm
+            key={editKey}
             requireLogin={false}
             required={required}
             message={message}
             endpoint={endpoint}
+            submissionMode={submissionMode}
             label={label}
-            default_values={normalizedDefaults}
+            default_values={editableDefaults}
+            bound_values={boundValues}
             form_inputs={renderFormInputs}
             handle_error={errorFinal}
             handle_response={handle_response}
@@ -226,9 +243,11 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
     message,
     endpoint,
     label = "submit",
+    submissionMode = "read",
     required = [],
     default_values,
-    form_inputs: FormInputs,
+    bound_values,
+    form_inputs: renderFormInputs,
     handle_error,
     classes,
     handle_response,
@@ -238,9 +257,11 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
     message: ReactNode;
     readonly endpoint: CommonEndpoint<T, A, B>;
     label?: ReactNode;
+    submissionMode?: "read" | "write";
     required?: string[];
     default_values?: { [k: string]: string | string[] };
-    form_inputs: React.ComponentType<FormInputsProps> | undefined;
+    bound_values?: Record<string, string | string[]>;
+    form_inputs: ((props: FormInputsProps) => ReactNode) | undefined;
     handle_error?: (error: Error) => void;
     classes?: string;
     handle_response?: (data: Omit<QueryResult<T>, 'data'> & { data: NonNullable<QueryResult<T>['data']>; }) => void;
@@ -265,7 +286,9 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
     const apiHandlerSection = useMemo(() => (
         <ApiFormHandler
             endpoint={endpoint}
+            submissionMode={submissionMode}
             store={commandStore}
+            bound_values={bound_values}
             label={label}
             required={required}
             handle_error={handle_error}
@@ -274,7 +297,7 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
         >
             {children}
         </ApiFormHandler>
-    ), [endpoint, commandStore, label, required, handle_error, handle_response, classes, children]);
+    ), [endpoint, commandStore, bound_values, label, submissionMode, required, handle_error, handle_response, classes, children]);
 
     if (requireLogin && !hasToken()) {
         return <>
@@ -288,7 +311,7 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
 
     return <>
         {messageSection}
-        {FormInputs ? <FormInputs setOutputValue={setOutputValue} /> : null}
+        {renderFormInputs?.({ setOutputValue })}
         {apiHandlerSection}
     </>
 }
@@ -296,11 +319,13 @@ function ApiForm<T, A extends { [key: string]: string | string[] | undefined }, 
 export default React.memo(ApiForm) as typeof ApiForm;
 
 export function ApiFormHandler<T, A extends { [key: string]: string | string[] | undefined }, B extends { [key: string]: string | string[] | undefined }>({
-    store, endpoint, label, required, handle_error, classes, handle_response, children
+    store, endpoint, label, submissionMode = "read", required, bound_values, handle_error, classes, handle_response, children
 }: {
     store: CommandStoreType,
+    bound_values?: Record<string, string | string[]>;
     readonly endpoint: CommonEndpoint<T, A, B>;
     label: ReactNode,
+    submissionMode?: "read" | "write";
     required?: string[],
     handle_error?: (error: Error) => void,
     classes?: string,
@@ -314,41 +339,59 @@ export function ApiFormHandler<T, A extends { [key: string]: string | string[] |
     );
     const missing = useStoreWithEqualityFn(store, selectMissing, deepEqual);
 
-    const queryClient = useQueryClient();
-
+    const client = useQueryClient();
+    const generation = useScopeGeneration();
+    const scopeIsCurrent = useCallback(() => !isScopeTransitioning() && generation === getScopeGeneration(), [generation]);
+    const pending = useRef<number | null>(null);
     const mutation = useMutation({
-        mutationFn: (args: { readonly [key: string]: string | string[] }) =>
-            queryClient.fetchQuery(singleQueryOptions(endpoint.endpoint, args, undefined, 10)),
-        onSuccess: (result) => {
-            const qr = result as QueryResult<T>;
-
-            if (qr.error) {
-                handle_error?.(new Error(qr.error));
-                return;
-            }
-            if (!qr.data) {
-                handle_error?.(new Error("No data returned"));
-                return;
-            }
-
-            handle_response?.(qr as Omit<QueryResult<T>, "data"> & { data: NonNullable<QueryResult<T>["data"]> });
+        mutationFn: async ({ args, generation: issued }: { args: Record<string, string | string[]>; generation: number }) => {
+            assertScopeGeneration(issued);
+            // A form can submit a calculation or a mutation; transport metadata is not that distinction.
+            return submissionMode === "write"
+                ? submitEndpoint(endpoint.endpoint, args, issued)
+                : client.fetchQuery(singleQueryOptions(endpoint.endpoint, args));
         },
-        onError: (err) => {
-            handle_error?.(err as Error);
+        // Never queue an explicit operation for replay when connectivity returns.
+        retry: false,
+        networkMode: "always",
+        gcTime: 0,
+        onSettled: (_data, _error, variables) => {
+            if (pending.current === variables.generation) pending.current = null;
         },
     });
 
-    const data = mutation.data as QueryResult<T> | undefined;
-    const isFetching = mutation.isPending;
+    const data = scopeIsCurrent() && mutation.variables?.generation === generation ? mutation.data : undefined;
+    const isFetching = mutation.isPending && mutation.variables?.generation === generation;
 
     const submitForm = useCallback(() => {
-        const args = store.getState().output as { readonly [key: string]: string | string[] };
-        mutation.mutate(args);
-    }, [store, mutation]);
+        if (pending.current === generation) return;
+        // Capture the currently bound values together with this click's editable
+        // draft; bound values cannot be overwritten by stale edit-store state.
+        const args = { ...store.getState().output, ...bound_values };
+        if ((required ?? []).some((field) => !args[field])) return;
+        try {
+            assertScopeGeneration(generation);
+        } catch (error) {
+            handle_error?.(error as Error);
+            return;
+        }
+        pending.current = generation;
+        mutation.mutate({ args, generation }, {
+            onSuccess: (result) => {
+                if (!scopeIsCurrent()) return;
+                if (result.data != null) {
+                    handle_response?.(result as Omit<QueryResult<T>, "data"> & { data: NonNullable<T> });
+                }
+            },
+            onError: (error) => {
+                if (scopeIsCurrent()) handle_error?.(error);
+            },
+        });
+    }, [store, bound_values, required, generation, scopeIsCurrent, mutation, handle_response, handle_error]);
 
     // Memoize the children/data section
     const renderedChildren = useMemo(() => {
-        if (!children || !data?.data) return null;
+        if (!children || data?.data == null) return null;
         return children(data as Omit<QueryResult<T>, "data"> & { data: NonNullable<QueryResult<T>["data"]> });
     }, [data, children]);
 

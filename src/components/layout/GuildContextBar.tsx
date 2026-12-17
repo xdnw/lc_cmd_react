@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { PersonalPreferencesDialog } from "@/components/cmd/PersonalPreferences";
 
 import { useSession } from "@/components/api/SessionContext";
 import ContextPreservingLink from "@/components/layout/ContextPreservingLink";
@@ -115,18 +116,9 @@ function ActionLinkButton({
   );
 }
 
-function CompactMenuTriggerContent({ label }: { label: string }) {
-  return (
-    <>
-      <span className="truncate">{label}</span>
-      <LazyIcon name="ChevronDown" size={12} className="shrink-0 text-muted-foreground" />
-    </>
-  );
-}
-
 function MenuDetailRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 px-2 py-1 text-xs">
+    <div className="flex items-start gap-3 px-2 py-1 text-sm">
       <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
       <span className="min-w-0 wrap-break-word text-foreground">{value}</span>
     </div>
@@ -143,65 +135,11 @@ function MenuLinkItem({
   requireGuild?: boolean;
 }) {
   return (
-    <DropdownMenuItem>
-      <ContextPreservingLink to={to} requireGuild={requireGuild} className="w-full">
+    <DropdownMenuItem asChild className="p-0">
+      <ContextPreservingLink to={to} requireGuild={requireGuild} className="flex min-h-10 w-full items-center px-2 py-2 text-sm">
         {label}
       </ContextPreservingLink>
     </DropdownMenuItem>
-  );
-}
-
-function AllianceMenu({
-  allianceLabels,
-  delegateServerName,
-  faServerName,
-  maServerName,
-  className,
-}: {
-  allianceLabels: string[];
-  delegateServerName?: string;
-  faServerName?: string;
-  maServerName?: string;
-  className?: string;
-}) {
-  const triggerLabel = allianceLabels.length > 0
-    ? `${allianceLabels.length} alliance${allianceLabels.length === 1 ? "" : "s"}`
-    : "Servers";
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "sm" }),
-          "shrink-0 text-muted-foreground hover:text-foreground",
-          className,
-        )}
-      >
-        <CompactMenuTriggerContent label={triggerLabel} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        {allianceLabels.length > 0 ? (
-          <>
-            <DropdownMenuLabel>Registered alliances</DropdownMenuLabel>
-            {allianceLabels.map((label) => (
-              <div key={label} className="px-2 py-1 text-xs text-foreground">
-                {label}
-              </div>
-            ))}
-          </>
-        ) : null}
-
-        {delegateServerName || faServerName || maServerName ? (
-          <>
-            {allianceLabels.length > 0 ? <DropdownMenuSeparator /> : null}
-            <DropdownMenuLabel>Shared servers</DropdownMenuLabel>
-            {delegateServerName ? <MenuDetailRow label="Delegate" value={delegateServerName} /> : null}
-            {faServerName ? <MenuDetailRow label="FA" value={faServerName} /> : null}
-            {maServerName ? <MenuDetailRow label="MA" value={maServerName} /> : null}
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -232,38 +170,58 @@ function GuildMenu({
       ? "Needs repair"
       : "Linked";
   const showAccountLink = Boolean(session.nation || session.user);
+  const discordName = session.user_name?.trim();
+  const [preferencesFor, setPreferencesFor] = useState<string>();
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+  const preferenceScope = `${session.user}:${session.nation}:${session.guild}`;
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
+        ref={accountTrigger}
+        title={guildName}
         className={cn(
           buttonVariants({ variant: hasGuild ? "outline" : "secondary", size: "sm" }),
-          "max-w-46 shrink-0 gap-1.5 px-2 sm:max-w-56",
+          "max-w-46 shrink-0 gap-1.5 px-2 sm:max-w-72",
         )}
       >
         {session.guild_icon ? (
           <img
             src={session.guild_icon}
-            alt={guildName}
+            alt=""
             className="h-4 w-4 shrink-0 rounded-sm object-cover"
           />
         ) : null}
-        <CompactMenuTriggerContent label={guildName} />
+        <span className="truncate">{guildName}</span>
+        {allianceLabels.length > 1 ? (
+          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+            · {allianceLabels.length} alliances
+          </span>
+        ) : null}
+        <LazyIcon name="ChevronDown" size={12} className="shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>Guild context</DropdownMenuLabel>
-        <MenuDetailRow label="Guild" value={guildName} />
-        {nationLabel ? <MenuDetailRow label="Nation" value={nationLabel} /> : null}
-        {allianceLabel ? <MenuDetailRow label="Alliance" value={allianceLabel} /> : null}
-        <MenuDetailRow label="Discord" value={discordStatus} />
-
-        {allianceLabels.length > 0 || delegateServerName || faServerName || maServerName ? (
+      <DropdownMenuContent
+        align="start"
+        className="max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto"
+      >
+        <DropdownMenuLabel className="wrap-break-word text-sm">{guildName}</DropdownMenuLabel>
+        <MenuLinkItem to="/guild_select" label={hasGuild ? "Switch server" : "Select server"} />
+        {hasGuild ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Servers</DropdownMenuLabel>
-            {allianceLabels.length > 0 ? (
-              <MenuDetailRow label="Alliances" value={`${allianceLabels.length} connected`} />
-            ) : null}
+            <DropdownMenuLabel className="text-muted-foreground">Registered alliances</DropdownMenuLabel>
+            {allianceLabels.length ? allianceLabels.map((label) => (
+              <div key={label} className="wrap-break-word px-2 py-1 text-sm">{label}</div>
+            )) : (
+              <div className="px-2 py-1 text-xs text-muted-foreground">None configured</div>
+            )}
+          </>
+        ) : null}
+        {delegateServerName || faServerName || maServerName ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Shared servers</DropdownMenuLabel>
             {delegateServerName ? <MenuDetailRow label="Delegate" value={delegateServerName} /> : null}
             {faServerName ? <MenuDetailRow label="FA" value={faServerName} /> : null}
             {maServerName ? <MenuDetailRow label="MA" value={maServerName} /> : null}
@@ -271,11 +229,19 @@ function GuildMenu({
         ) : null}
 
         <DropdownMenuSeparator />
-        <MenuLinkItem to="/guild_select" label={hasGuild ? "Switch guild" : "Select guild"} />
+        <DropdownMenuLabel>Account</DropdownMenuLabel>
+        {nationLabel ? <MenuDetailRow label="Nation" value={nationLabel} /> : null}
+        {allianceLabel ? <MenuDetailRow label="Alliance" value={allianceLabel} /> : null}
+        <MenuDetailRow label="Discord" value={discordName && discordStatus === "Linked" ? discordName : discordName ? `${discordName} · ${discordStatus}` : discordStatus} />
+
+        <DropdownMenuSeparator />
+        {session.user && session.user_valid !== false && <DropdownMenuItem onSelect={() => setPreferencesFor(preferenceScope)}>Personal preferences</DropdownMenuItem>}
         {showAccountLink ? <MenuLinkItem to="/unregister" label="Manage linked account" /> : null}
         {tokenExists ? <MenuLinkItem to="/logout" label="Logout" /> : null}
       </DropdownMenuContent>
     </DropdownMenu>
+    {preferencesFor === preferenceScope && <PersonalPreferencesDialog open onOpenChange={next => { if (!next) { setPreferencesFor(undefined); requestAnimationFrame(() => { if (!document.querySelector('[role="dialog"]')) accountTrigger.current?.focus(); }); } }} />}
+    </>
   );
 }
 
@@ -344,12 +310,12 @@ export function GuildContextControls() {
   const hasAlliances = allianceLabels.length > 0;
   const isRefreshing = isLoading || isFetching;
   const isLoadingContext = tokenExists && !session && isRefreshing;
-  const guildName = session?.guild_name?.trim() || (hasGuild ? `Guild ${session?.guild}` : "Select guild");
+  const guildName = session?.guild_name?.trim() || (hasGuild ? `Server ${session?.guild}` : "Select server");
   const hasSessionError = Boolean(error) || (!session && !isRefreshing);
   const discordAction = getDiscordAction(session ?? null);
-  const delegateServerName = session?.delegate_server_name || (session?.delegates_to ? `Guild ${session.delegates_to}` : undefined);
-  const faServerName = session?.fa_server_name || (session?.fa_server ? `Guild ${session.fa_server}` : undefined);
-  const maServerName = session?.ma_server_name || (session?.ma_server ? `Guild ${session.ma_server}` : undefined);
+  const delegateServerName = session?.delegate_server_name || (session?.delegates_to ? `Server ${session.delegates_to}` : undefined);
+  const faServerName = session?.fa_server_name || (session?.fa_server ? `Server ${session.fa_server}` : undefined);
+  const maServerName = session?.ma_server_name || (session?.ma_server ? `Server ${session.ma_server}` : undefined);
   const contextActions = useMemo(
     () => buildContextActions({ hasGuild, hasAlliances, discordAction }),
     [discordAction, hasAlliances, hasGuild],
@@ -410,16 +376,6 @@ export function GuildContextControls() {
         faServerName={faServerName}
         maServerName={maServerName}
       />
-
-      {hasAlliances || delegateServerName || faServerName || maServerName ? (
-        <AllianceMenu
-          allianceLabels={allianceLabels}
-          delegateServerName={delegateServerName}
-          faServerName={faServerName}
-          maServerName={maServerName}
-          className="hidden md:inline-flex"
-        />
-      ) : null}
 
       <ContextActions actions={contextActions} />
 

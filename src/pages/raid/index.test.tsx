@@ -60,7 +60,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 
 vi.mock("@/components/api/bulkwrapper", () => ({
-  default: () => <div data-testid="raid-endpoint-wrapper" />,
+  default: ({ endpoint, args }: { endpoint: { endpoint: { name: string } }; args: Record<string, string> }) => <div data-testid="raid-endpoint-wrapper" data-endpoint={endpoint.endpoint.name} data-args={JSON.stringify(args)} />,
 }));
 
 vi.mock("@/components/api/SessionContext", () => ({
@@ -103,8 +103,9 @@ describe("RaidSection settings button", () => {
     commandLauncherButtonMock.mockClear();
   });
 
-  it("opens the raid command for raid tabs with the active tab defaults", () => {
+  it("opens the raid command for raid presets with selected defaults", () => {
     renderRaidPage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
     const button = screen.getByRole("button", { name: /open applicants 7d settings/i });
     const initialValues = readButtonInitialValues(button);
@@ -121,16 +122,17 @@ describe("RaidSection settings button", () => {
     });
   });
 
-  it("switches the settings button to the unprotected command on the unprotected tab", async () => {
+  it("switches the settings button to the unprotected command on the counter threat preset", async () => {
     renderRaidPage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    fireEvent.click(screen.getByRole("tab", { name: /unprotected/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /counter threat/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /open unprotected settings/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /open counter threat settings/i })).toBeTruthy();
     });
 
-    const button = screen.getByRole("button", { name: /open unprotected settings/i });
+    const button = screen.getByRole("button", { name: /open counter threat settings/i });
     const initialValues = readButtonInitialValues(button);
     const argAliases = readButtonArgAliases(button);
 
@@ -139,9 +141,8 @@ describe("RaidSection settings button", () => {
       nationsToBlitzWith: "demo-nation",
       targets: "*",
       numResults: "25",
-      ignoreODP: "True",
       includeAllies: "True",
-      maxRelativeCounterStrength: "90",
+      maxRelativeCounterStrength: "1.2",
     });
     expect(argAliases).toMatchObject({
       nation: "nationsToBlitzWith",
@@ -152,8 +153,9 @@ describe("RaidSection settings button", () => {
 
   it("replaces the selector token in place for raid filters that put * at the end", async () => {
     renderRaidPage("/raid/demo-nation?selector=~enemies");
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    fireEvent.click(screen.getByRole("tab", { name: /^weak ground$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^weak ground$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open weak ground settings/i })).toBeTruthy();
@@ -166,4 +168,80 @@ describe("RaidSection settings button", () => {
       weakground: "True",
     });
   });
+  it("moves through presets with arrow keys", async () => {
+    renderRaidPage();
+    const first = screen.getByRole("radio",{ name: /applicants 7d/i });
+    first.focus();
+    fireEvent.keyDown(first,{key:"ArrowRight"});
+    await waitFor(() => expect(screen.getByRole("radio",{name:"All inactive"}).getAttribute("aria-checked")).toBe("true"));
+  });
+  it("only mounts the current finder and commits typed options deliberately", async () => {
+    renderRaidPage();
+    const wrapper = screen.getByTestId("raid-endpoint-wrapper");
+    expect(screen.getAllByTestId("raid-endpoint-wrapper")).toHaveLength(1);
+    expect(prefetchQueryMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
+    fireEvent.change(screen.getByLabelText("Results"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Minimum inactivity"), { target: { value: "2d" } });
+    expect(JSON.parse(wrapper.getAttribute("data-args") ?? "{}").num_results).toBe("25");
+    const command = screen.getByRole("button", {name:/open applicants 7d settings/i});
+    expect(readButtonInitialValues(command)).toMatchObject({numResults:"12"});
+    fireEvent.click(screen.getByRole("button", { name: /apply filters/i }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args") ?? "{}")).toMatchObject({ num_results: "12", time_inactive: "timediff:172800000", nation: "demo-nation" }));
+    expect(prefetchQueryMock).not.toHaveBeenCalled();
+  });
+  it("uses percentage input for the unprotected threat cap but sends a multiplicative ratio", async () => {
+    renderRaidPage();
+    fireEvent.click(screen.getByRole("radio", {name:"Counter threat"}));
+    fireEvent.click(screen.getByRole("button", {name:/refine search/i}));
+    const threat = screen.getByLabelText("Max counter threat (%)") as HTMLInputElement;
+    expect(threat.value).toBe("120");
+    fireEvent.change(threat, {target:{value:"90"}});
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args") ?? "{}").maxRelativeCounterStrength).toBe("1.2");
+    fireEvent.click(screen.getByRole("button", {name:/apply filters/i}));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args") ?? "{}").maxRelativeCounterStrength).toBe("0.9"));
+  });
+
+  it("switches to reward endpoints without forwarding the generic selector or other preset flags", async () => {
+    renderRaidPage("/raid/demo-nation?selector=~enemies");
+    fireEvent.click(screen.getByRole("radio", {name:"Treasures"}));
+    const wrapper = screen.getByTestId("raid-endpoint-wrapper");
+    expect(wrapper.getAttribute("data-endpoint")).toBe("treasure");
+    expect(JSON.parse(wrapper.getAttribute("data-args")!)).toEqual({nation:"demo-nation", numResults:"5"});
+    fireEvent.click(screen.getByRole("button", {name:"Refine search"}));
+    expect(screen.queryByText("Target scope")).toBeNull();
+    expect(screen.queryByLabelText("Minimum inactivity")).toBeNull();
+    expect(screen.queryByText("Bounty types")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Weaker targets only"));
+    fireEvent.click(screen.getByLabelText("Ignore DNR policy"));
+    fireEvent.change(screen.getByLabelText("Results"), {target:{value:"12"}});
+    const command = screen.getByRole("button",{name:"Open Treasures settings"});
+    expect(command.getAttribute("data-command-path")).toBe("war find treasure");
+    expect(readButtonInitialValues(command)).toMatchObject({onlyWeaker:"True",ignoreDNR:"True",numResults:"12"});
+    expect(readButtonInitialValues(command)).not.toHaveProperty("nation");
+    fireEvent.click(screen.getByRole("button",{name:"Apply filters"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).toEqual({numResults:"12",onlyWeaker:"True",ignoreDNR:"True",nation:"demo-nation"});
+    fireEvent.click(screen.getByRole("radio", {name:"Bounties"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).toEqual({numResults:"5",nation:"demo-nation"});
+    fireEvent.click(screen.getByRole("button",{name:"Refine search"}));
+    expect(screen.queryByText("Target scope")).toBeNull();
+    expect(screen.getByRole("checkbox",{name:"Nuclear"})).toHaveProperty("checked",true);
+    for (const label of ["Ordinary","Attrition","Nuclear"]) fireEvent.click(screen.getByRole("checkbox",{name:label}));
+    expect(screen.getByRole("checkbox",{name:"Raid"})).toHaveProperty("disabled",true);
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).not.toHaveProperty("bountyTypes");
+    const bountyCommand = screen.getByRole("button",{name:"Open Bounties settings"});
+    expect(bountyCommand.getAttribute("data-command-path")).toBe("war find bounty");
+    expect(readButtonInitialValues(bountyCommand)).toMatchObject({bountyTypes:"RAID"});
+    fireEvent.click(screen.getByRole("button",{name:"Apply filters"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).toEqual({numResults:"5",bountyTypes:"RAID",nation:"demo-nation"});
+    fireEvent.click(screen.getByRole("button",{name:"Refine search"}));
+    fireEvent.click(screen.getByRole("button",{name:"Reset options"}));
+    fireEvent.click(screen.getByRole("button",{name:"Apply filters"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).not.toHaveProperty("bountyTypes");
+    fireEvent.click(screen.getByRole("radio", {name:"Treasures"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!)).toMatchObject({numResults:"12",onlyWeaker:"True"});
+    fireEvent.click(screen.getByRole("radio", {name:"All inactive"}));
+    expect(JSON.parse(screen.getByTestId("raid-endpoint-wrapper").getAttribute("data-args")!).nations).toBe("~enemies");
+  });
+
 });

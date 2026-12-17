@@ -1,9 +1,8 @@
-import React, { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, Minus } from "lucide-react";
 import { TableVirtuoso } from "react-virtuoso";
 
-import { useDialog } from "@/components/layout/DialogContext";
-import SanitizedHtml from "@/components/ui/SanitizedHtml";
-import { CopyToClipboardTextArea } from "@/components/ui/copytoclipboard";
+import { GridCell, alignmentClass, cellAlignment, gridColumnWidth } from "./GridCell";
 import { WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN, WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT } from "@/components/ui/virtuosoTuning";
 import type { JSONValue } from "@/lib/internaltypes";
 import { cn } from "@/lib/utils";
@@ -13,19 +12,22 @@ import {
   initializeTableController,
   reconcileTableController,
   setTableViewport,
+  setTableFilter,
   toggleTableRowExpanded,
   toggleTableSort,
 } from "./grid/controller";
 import { serializeTableDataQueryState } from "./grid/queryState";
+import { getSortItems, toSortOrder } from "./grid/types";
 import type {
   TableBootstrapResult,
   TableCellModel,
+  TableCellView,
   TableControllerState,
   TableDataProvider,
   TablePageRow,
   TableQueryState,
   TableRowId,
-  TableSort,
+  TableSortOrder,
 } from "./grid/types";
 
 export type OrderIdx = {
@@ -61,7 +63,15 @@ export type ConfigColumns = {
   editable?: boolean;
   draggable?: boolean;
   width?: number;
-  hideOnMobile?: boolean;
+  /** Optional narrower useful presentation for a known comparison measure. */
+  narrowWidth?: number;
+  /** Short heading for narrowWidth; the full semantic title remains accessible. */
+  narrowTitle?: string;
+  align?: TableCellModel["align"];
+  /** Identity remains visible during horizontal comparison. */
+  pinIdentity?: boolean;
+  /** Owner binds real, reviewed actions; an unbound action cell is disabled. */
+  onCellAction?: (action: Extract<TableCellView, { kind: "action" }>, rowId: TableRowId) => void;
   cellClassName?: string;
   headerCellClassName?: string;
 };
@@ -81,9 +91,14 @@ export type TableCellModelFactory = (value: JSONValue, context: TableCellContext
 
 export interface ObjectColumnRender<T = JSONValue> {
   display(value: T, context?: RenderContext): React.ReactNode;
+  /** Normalize source-specific unavailable values before cell semantics are derived. */
+  normalizeValue?(value: T): T | null;
+  /** Separate the meaningful sort value from a compound display value. */
+  sortValue?(value: T): string | number | boolean | null;
   isHtml?: boolean;
   isEnum?: boolean;
   options?: string[];
+  cellKind?: "number" | "money" | "date-ms" | "date-sec" | "badge" | "markdown";
 }
 
 export type ClientColumnOverlay = {
@@ -99,7 +114,9 @@ export type ClientColumnOverlay = {
   draggable?: boolean;
   width?: number;
   position?: "start" | "end" | number;
-  hideOnMobile?: boolean;
+  align?: TableCellModel["align"];
+  pinIdentity?: boolean;
+  onCellAction?: ConfigColumns["onCellAction"];
   cellClassName?: string;
   headerCellClassName?: string;
 };
@@ -154,7 +171,6 @@ export type DataTableRowDetailsRenderContext = {
   sourceRowIndex: number;
   details: DataTableRowDetailsState;
   visibleColumnsInfo: ConfigColumns[];
-  hiddenColumnsInfo: ConfigColumns[];
   model: TableRenderModel;
 };
 
@@ -179,6 +195,8 @@ const VIRTUAL_QUERY_LEADING_ROWS = 48;
 const VIRTUAL_QUERY_TRAILING_ROWS = 96;
 const VIRTUAL_QUERY_EDGE_MARGIN_ROWS = 16;
 const EMPTY_EXPANDED_ROW_IDS: readonly TableRowId[] = [];
+const EMPTY_FILTERED_ROW_IDS: TableRowId[] = [];
+const EMPTY_LOADED_ROWS = new Map<number, TablePageRow>();
 
 type LoadedRowDetailsEntry = DataTableRowDetailsState & {
   scopeKey: string;
@@ -195,14 +213,14 @@ type VirtualRowRuntime = {
 };
 
 const VirtuosoTable = ({ className, ...props }: React.TableHTMLAttributes<HTMLTableElement>) => (
-  <table {...props} className={cn("w-full table-fixed border-collapse", className)} />
+  <table {...props} className={cn("w-[var(--grid-min-width)] min-w-[var(--grid-min-width)] table-fixed border-separate border-spacing-0", className)} />
 );
 
 const VirtuosoScroller = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(function VirtuosoScroller(
   { className, ...props },
   ref,
 ) {
-  return <div {...props} ref={ref} className={cn("h-full overflow-auto", className)} />;
+  return <div {...props} ref={ref} tabIndex={0} aria-label="Table scroll area" className={cn("h-full overflow-auto", className)} />;
 });
 
 const VirtuosoTableRow = ({ className, style, ...props }: React.HTMLAttributes<HTMLTableRowElement>) => (
@@ -245,8 +263,9 @@ function createTableQueryState(options: {
   bootstrap: TableBootstrapResult | null;
   controllerState: TableControllerState | null;
   selectedRowIds?: TableRowId[];
+  matchingRowIds?: readonly TableRowId[];
 }): TableQueryState | null {
-  const { bootstrap, controllerState, selectedRowIds } = options;
+  const { bootstrap, controllerState, selectedRowIds, matchingRowIds } = options;
   if (!bootstrap || !controllerState) {
     return null;
   }
@@ -254,6 +273,7 @@ function createTableQueryState(options: {
   return {
     sort: controllerState.sort,
     filters: controllerState.filters,
+    matchingRowIds,
     pageIndex: controllerState.pageIndex,
     pageSize: controllerState.pageSize,
     visibleColumnKeys: bootstrap.columns.map((column) => column.key),
@@ -285,32 +305,6 @@ function createTablePageQueryKey(queryState: TableQueryState | null): string {
     ...queryState,
     expandedRowIds: [],
   }) ?? "";
-}
-
-function TableTextCell({
-  text,
-  inspectText,
-}: {
-  text: string;
-  inspectText?: string;
-}) {
-  const { showDialog } = useDialog();
-  const resolvedInspectText = inspectText ?? text;
-
-  const handleInspect = useCallback(() => {
-    showDialog("Cell value", <CopyToClipboardTextArea text={resolvedInspectText} className="max-w-full" />);
-  }, [resolvedInspectText, showDialog]);
-
-  return (
-    <button
-      type="button"
-      className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      title={`${resolvedInspectText}\nClick to inspect or copy.`}
-      onClick={handleInspect}
-    >
-      {text}
-    </button>
-  );
 }
 
 function SelectionIndexCell({
@@ -347,7 +341,11 @@ function TableHeaderColumnCell({
   columnKey,
   isCompact,
   isDragged,
+  width,
+  align,
+  stickyLeft,
   sortIndicator,
+  narrow,
   onHeaderDragStart,
   onHeaderDragEnd,
   onHeaderDrop,
@@ -357,7 +355,11 @@ function TableHeaderColumnCell({
   columnKey: string;
   isCompact: boolean;
   isDragged: boolean;
+  width: number;
+  align: "start" | "center" | "end";
+  stickyLeft?: number;
   sortIndicator: string;
+  narrow: boolean;
   onHeaderDragStart: (columnKey: string) => void;
   onHeaderDragEnd: () => void;
   onHeaderDrop: (targetColumnKey: string) => void;
@@ -379,28 +381,33 @@ function TableHeaderColumnCell({
 
   return (
     <th
+      scope="col"
+      aria-sort={sortIndicator === "↑" || sortIndicator === "↑1" ? "ascending" : sortIndicator === "↓" || sortIndicator === "↓1" ? "descending" : undefined}
       draggable={column.draggable !== false}
       onDragStart={handleDragStart}
       onDragEnd={onHeaderDragEnd}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       className={cn(
-        "border-b border-border bg-muted text-left font-medium text-foreground",
+        "border-b border-border bg-muted font-medium text-foreground",
+        stickyLeft != null && "sticky z-20 shadow-[1px_0_var(--color-border)]",
+        alignmentClass(align),
         isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs",
         column.headerCellClassName,
         isDragged ? "opacity-60" : undefined,
       )}
-      style={column.width ? { width: column.width } : undefined}
+      style={{ width, ...(stickyLeft != null ? { left: stickyLeft } : {}) }}
     >
       <button
         type="button"
-        title={column.headerTitle}
-        className={cn("flex w-full items-center justify-between text-left", isCompact ? "gap-1" : "gap-2")}
+        title={column.headerTitle ?? column.title}
+        aria-label={narrow && column.narrowTitle ? column.title : undefined}
+        className={cn("flex w-full items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-8", align === "end" ? "justify-end" : align === "center" ? "justify-center" : "justify-start", isCompact ? "gap-1" : "gap-1.5")}
         onClick={handleSortClick}
         disabled={column.sortable === false}
       >
-        <span className="truncate">{column.title}</span>
-        <span className={cn("shrink-0 text-muted-foreground", isCompact ? "text-[9px]" : "text-[10px]")}>{sortIndicator}</span>
+        <span className="truncate" aria-label={column.title}>{narrow && column.narrowTitle ? column.narrowTitle : column.title}</span>
+        {sortIndicator && <span className={cn("shrink-0 text-primary", isCompact ? "text-[9px]" : "text-[10px]")}>{sortIndicator}</span>}
       </button>
     </th>
   );
@@ -424,7 +431,7 @@ function RowDetailsToggleButton({
   return (
     <button
       type="button"
-      className={cn("flex items-center justify-center rounded border border-border bg-background font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", compact ? "h-4 w-4 text-[9px]" : "h-5 w-5 text-[10px]")}
+      className={cn("flex items-center justify-center rounded border border-border bg-background font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", compact ? "h-4 w-4 text-[9px]" : "h-5 w-5 text-[10px]", "[@media(pointer:coarse)]:size-8")}
       aria-expanded={expanded}
       aria-label={`${expanded ? "Hide" : "Show"} details for ${rowId}`}
       onClick={handleClick}
@@ -434,99 +441,24 @@ function RowDetailsToggleButton({
   );
 }
 
-function toRequestedSort(sort: OrderIdx | OrderIdx[] | undefined, model: TableRenderModel): TableSort | null {
-  const firstSort = Array.isArray(sort) ? sort[0] : sort;
-  if (!firstSort) {
-    return null;
-  }
-
-  const column = model.columnsInfo.find((entry) => entry.index === firstSort.idx) ?? model.columnsInfo[firstSort.idx];
-  if (!column) {
-    return null;
-  }
-
-  return {
-    key: model.getColumnKey(column),
-    dir: firstSort.dir,
-  };
+function toRequestedSort(sort: OrderIdx | OrderIdx[] | undefined, model: TableRenderModel): TableSortOrder {
+  const entries = sort == null ? [] : Array.isArray(sort) ? sort : [sort];
+  return toSortOrder(entries.flatMap(item => {
+    // OrderIdx refers to the source position, not the visible column order.
+    const column = model.columnsInfo.find(entry => entry.index === item.idx);
+    return column ? [{ key: model.getColumnKey(column), dir: item.dir }] : [];
+  }));
 }
 
-function toSortState(sort: TableSort | null, model: TableRenderModel): OrderIdx | undefined {
-  if (!sort) {
-    return undefined;
-  }
-
-  const column = model.getColumnByKey(sort.key);
-  if (!column) {
-    return undefined;
-  }
-
-  return {
-    idx: column.index,
-    dir: sort.dir,
-  };
+function toSortState(sort: TableSortOrder, model: TableRenderModel): OrderIdx | OrderIdx[] | undefined {
+  const entries = getSortItems(sort).flatMap(item => {
+    const column = model.getColumnByKey(item.key);
+    return column ? [{ idx: column.index, dir: item.dir }] : [];
+  });
+  return entries.length === 0 ? undefined : entries.length === 1 ? entries[0] : entries;
 }
 
-function getVisibleColumnsInfo(columnsInfo: ConfigColumns[], isMobile: boolean): {
-  visibleColumnsInfo: ConfigColumns[];
-  hiddenColumnsInfo: ConfigColumns[];
-} {
-  if (!isMobile) {
-    return {
-      visibleColumnsInfo: columnsInfo,
-      hiddenColumnsInfo: [],
-    };
-  }
-
-  const explicitVisible = columnsInfo.filter((column) => column.hideOnMobile !== true);
-  if (explicitVisible.length > 0) {
-    return {
-      visibleColumnsInfo: explicitVisible,
-      hiddenColumnsInfo: columnsInfo.filter((column) => column.hideOnMobile === true),
-    };
-  }
-
-  const hardLimit = 4;
-  return {
-    visibleColumnsInfo: columnsInfo.slice(0, hardLimit),
-    hiddenColumnsInfo: columnsInfo.slice(hardLimit),
-  };
-}
-
-function renderCellModel(cell: TableCellModel, model: TableRenderModel): ReactNode {
-  const inspectText = cell.inspectText ?? cell.copyText ?? cell.exportText ?? "";
-
-  switch (cell.view.kind) {
-    case "empty":
-      return <span className="text-muted-foreground">-</span>;
-    case "text":
-      return <TableTextCell text={cell.view.text} inspectText={inspectText} />;
-    case "number":
-    case "money":
-    case "date":
-    case "badge":
-    case "link":
-    case "action":
-      return <TableTextCell text={cell.view.text} inspectText={inspectText} />;
-    case "boolean":
-      return <TableTextCell text={cell.view.value ? (cell.view.trueLabel ?? "True") : (cell.view.falseLabel ?? "False")} inspectText={inspectText} />;
-    case "html":
-      return <SanitizedHtml value={cell.view.html} />;
-    case "stack":
-      return (
-        <div className="flex flex-wrap gap-1">
-          {cell.view.items.map((item, index) => <React.Fragment key={index}>{renderCellModel({ view: item }, model)}</React.Fragment>)}
-        </div>
-      );
-    case "custom": {
-      const rendered = model.renderCustomCell(cell.view.rendererKey, cell.view.props);
-      if (rendered) {
-        return rendered;
-      }
-      return <TableTextCell text={inspectText} />;
-    }
-  }
-}
+type ColumnLayout = { column: ConfigColumns; width: number; align: "start" | "center" | "end"; stickyLeft?: number };
 
 type TableDataRowCellsProps = {
   absoluteIndex: number;
@@ -544,10 +476,8 @@ type TableDataRowCellsProps = {
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
   indexColumnWidth?: number;
   defaultIndexColumnWidth: number;
-  visibleColumnsInfo: ConfigColumns[];
-  hiddenColumnsInfo: ConfigColumns[];
-  isMobile: boolean;
-  renderMoreCell: (row: TablePageRow) => ReactNode;
+  columnLayout: ColumnLayout[];
+  pinPrefix: boolean;
   onRowDetailsToggle: (rowId: TableRowId) => void;
   onSelectionToggle: (id: TableRowSelectionId, rowIdx: number, shiftKey: boolean) => void;
 };
@@ -568,10 +498,8 @@ const TableDataRowCells = React.memo(function TableDataRowCells({
   indexCellRenderer,
   indexColumnWidth,
   defaultIndexColumnWidth,
-  visibleColumnsInfo,
-  hiddenColumnsInfo,
-  isMobile,
-  renderMoreCell,
+  columnLayout,
+  pinPrefix,
   onRowDetailsToggle,
   onSelectionToggle,
 }: TableDataRowCellsProps) {
@@ -589,17 +517,19 @@ const TableDataRowCells = React.memo(function TableDataRowCells({
     rowClassName?.(rawRow, absoluteIndex),
   );
 
+  const pinnedBackground = isSelected ? "bg-blue-100 dark:bg-blue-950" : isHighlighted ? "bg-blue-100 dark:bg-blue-700" : expanded ? "bg-[color-mix(in_oklab,var(--color-primary)_15%,var(--color-background))]" : absoluteIndex % 2 === 0 ? "bg-muted" : "bg-background";
+  const pinClass = cn("sticky z-[2] shadow-[1px_0_var(--color-border)]", pinnedBackground);
   return (
     <>
       {rowDetailsEnabled ? (
-        <td className={cn("border-b border-border align-top", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs", currentRowClassName)} style={{ width: rowDetailsToggleWidth }}>
+        <td className={cn("border-b border-border align-middle", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs", currentRowClassName, pinPrefix && pinClass)} style={{ width: rowDetailsToggleWidth, ...(pinPrefix ? {left: 0} : {}) }}>
           <RowDetailsToggleButton rowId={row.id} expanded={expanded} compact={isCompact} onToggle={onRowDetailsToggle} />
         </td>
       ) : null}
       {showIndexColumn ? (
         <td
-          className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName, isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
-          style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
+          className={cn("border-b border-border align-middle tabular-nums", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName, isCheckboxOnlyIndexColumn ? "px-0" : undefined, pinPrefix && pinClass)}
+          style={{ width: indexColumnWidth ?? defaultIndexColumnWidth, ...(pinPrefix ? {left: rowDetailsEnabled ? rowDetailsToggleWidth : 0} : {}) }}
         >
           {indexCellRenderer ? indexCellRenderer({ row: rawRow, rowIdx: absoluteIndex, rowNumber }) : rowSelection ? (
             <SelectionIndexCell
@@ -612,22 +542,19 @@ const TableDataRowCells = React.memo(function TableDataRowCells({
           ) : rowNumber}
         </td>
       ) : null}
-      {visibleColumnsInfo.map((column) => {
+      {columnLayout.map(({column, width, stickyLeft}) => {
         const columnKey = model.getColumnKey(column);
         const cell = row.cells[columnKey];
         return (
           <td
             key={`${row.id}-${columnKey}`}
-            className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName, column.cellClassName)}
-            style={column.width ? { width: column.width } : undefined}
+            className={cn("border-b border-border align-middle", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs", currentRowClassName, alignmentClass(cellAlignment(cell, column)), column.cellClassName, stickyLeft != null && pinClass)}
+            style={{ width, ...(stickyLeft != null ? {left: stickyLeft} : {}) }}
           >
-            {cell ? renderCellModel(cell, model) : <span className="text-muted-foreground">-</span>}
+            {cell ? <GridCell cell={cell} column={column} model={model} rowId={row.id} subjectKey={typeof row.id + ":" + row.id + ":" + columnKey} rowExpanded={expanded} displayWidth={width} /> : <span className="text-muted-foreground">—</span>}
           </td>
         );
       })}
-      {isMobile && hiddenColumnsInfo.length > 0 ? (
-        <td className={cn("border-b border-border align-top", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", currentRowClassName)}>{renderMoreCell(row)}</td>
-      ) : null}
     </>
   );
 }, areTableDataRowCellsPropsEqual);
@@ -647,17 +574,16 @@ function areTableDataRowCellsPropsEqual(previous: TableDataRowCellsProps, next: 
     && previous.indexCellRenderer === next.indexCellRenderer
     && previous.indexColumnWidth === next.indexColumnWidth
     && previous.defaultIndexColumnWidth === next.defaultIndexColumnWidth
-    && previous.visibleColumnsInfo === next.visibleColumnsInfo
-    && previous.hiddenColumnsInfo === next.hiddenColumnsInfo
-    && previous.isMobile === next.isMobile
-    && previous.renderMoreCell === next.renderMoreCell
+    && previous.model === next.model
+    && previous.columnLayout === next.columnLayout
+    && previous.pinPrefix === next.pinPrefix
     && previous.onRowDetailsToggle === next.onRowDetailsToggle
     && previous.onSelectionToggle === next.onSelectionToggle;
 }
 
 export function DataTable({
   table,
-  model,
+  model: incomingModel,
   sort,
   tableHeight,
   density = "default",
@@ -683,6 +609,9 @@ export function DataTable({
   setSort,
   onColumnsReorderCommitted,
   onSnapshotChange,
+  filters,
+  matchingRowIds,
+  matchingSelectionIds,
 }: {
   table: React.RefObject<DataTableHandle | null>;
   model: TableRenderModel;
@@ -711,25 +640,47 @@ export function DataTable({
   setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void;
   onColumnsReorderCommitted?: (sourceColumnId: string, targetColumnId: string, nextColumns: ConfigColumns[]) => void;
   onSnapshotChange?: (snapshot: DataTableStateSnapshot) => void;
+  filters?: Record<string, string>;
+  matchingRowIds?: readonly TableRowId[];
+  /** Present only when selection of the complete applied match is available. */
+  matchingSelectionIds?: readonly TableRowId[];
 }) {
-  const [viewportWidth, setViewportWidth] = useState<number>(() => typeof window === "undefined" ? 1024 : window.innerWidth);
-  const [bootstrap, setBootstrap] = useState<TableBootstrapResult | null>(null);
+  const [coarsePointer, setCoarsePointer] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches);
+  const [bootstrapEntry, setBootstrapEntry] = useState<{ provider: TableDataProvider; value: TableBootstrapResult } | null>(null);
+  const bootstrap = bootstrapEntry?.provider === incomingModel.provider ? bootstrapEntry.value : null;
+  const [resolvedFrame, setResolvedFrame] = useState<{
+    model: TableRenderModel;
+    scopeKey: string;
+    sort: TableSortOrder;
+    windowStart: number;
+    rowsByIndex: Map<number, TablePageRow>;
+    filteredRowCount: number;
+    filteredRowIds: TableRowId[];
+  } | null>(null);
+  // While replacing a provider, the previous page may remain only as a whole
+  // frame, including its raw row lookup and schema (never under new headings).
+  const canPreserveProviderFrame = preserveRowsDuringModelUpdates && resolvedFrame != null
+    && resolvedFrame.model.columnsInfo.length === incomingModel.columnsInfo.length
+    && resolvedFrame.model.columnsInfo.every((column, i) => {
+      const next = incomingModel.columnsInfo[i];
+      return resolvedFrame.model.getColumnKey(column) === incomingModel.getColumnKey(next)
+        && column.index === next.index && column.title === next.title;
+    });
+  const model = canPreserveProviderFrame && resolvedFrame && resolvedFrame.model.provider !== incomingModel.provider ? resolvedFrame.model : incomingModel;
   const [controllerState, setControllerState] = useState<TableControllerState | null>(null);
-  const [loadedRowsByIndex, setLoadedRowsByIndex] = useState<Map<number, TablePageRow>>(() => new Map());
-  const [filteredRowCount, setFilteredRowCount] = useState(0);
-  const [filteredRowIds, setFilteredRowIds] = useState<TableRowId[]>([]);
+  const loadedRowsByIndex = resolvedFrame?.rowsByIndex ?? EMPTY_LOADED_ROWS;
+  const filteredRowCount = resolvedFrame?.filteredRowCount ?? 0;
+  const filteredRowIds = resolvedFrame?.filteredRowIds ?? EMPTY_FILTERED_ROW_IDS;
   const [bootstrapStatus, setBootstrapStatus] = useState<AsyncStatus>("idle");
   const [queryStatus, setQueryStatus] = useState<AsyncStatus>("idle");
-  const [hasResolvedQuery, setHasResolvedQuery] = useState(false);
   const [draggedColumnKey, setDraggedColumnKey] = useState<string | null>(null);
-  const [lastSelectedRowIdx, setLastSelectedRowIdx] = useState<number | null>(null);
+  const [lastSelectedRowId, setLastSelectedRowId] = useState<TableRowSelectionId | null>(null);
   const [rowDetailsById, setRowDetailsById] = useState<Map<TableRowId, LoadedRowDetailsEntry>>(() => new Map());
-  const requestedSort = useMemo(() => toRequestedSort(sort, model), [model, sort]);
+  const requestedSort = useMemo(() => toRequestedSort(sort, incomingModel), [incomingModel, sort]);
   const selectedRowIds = useMemo(() => rowSelection ? Array.from(rowSelection.selectedIds) as TableRowId[] : undefined, [rowSelection]);
-  const isMobile = viewportWidth < 768;
   const isCompact = density === "compact";
-  const rowHeight = isCompact ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT;
-  const rowDetailsToggleWidth = isCompact ? COMPACT_ROW_DETAILS_TOGGLE_WIDTH : DEFAULT_ROW_DETAILS_TOGGLE_WIDTH;
+  const rowHeight = coarsePointer ? 40 : isCompact ? COMPACT_ROW_HEIGHT : DEFAULT_ROW_HEIGHT;
+  const rowDetailsToggleWidth = coarsePointer ? 38 : isCompact ? COMPACT_ROW_DETAILS_TOGGLE_WIDTH : DEFAULT_ROW_DETAILS_TOGGLE_WIDTH;
   const shortTableRowThresholdValue = shortTableRowThreshold ?? SHORT_TABLE_ROW_THRESHOLD;
   const effectiveShortTableRowThreshold = Number.isFinite(shortTableRowThresholdValue)
     ? Math.max(0, Math.trunc(shortTableRowThresholdValue))
@@ -738,16 +689,17 @@ export function DataTable({
   const rowDetailsLoadEnabled = rowDetailsEnabled && rowDetailsMode === "provider";
   const virtualizationOverscan = virtualizationTuning?.overscan ?? WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN;
   const virtualizationIncreaseViewportBy = virtualizationTuning?.increaseViewportBy ?? WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT;
-  const { visibleColumnsInfo, hiddenColumnsInfo } = useMemo(() => getVisibleColumnsInfo(model.columnsInfo, isMobile), [isMobile, model.columnsInfo]);
+  const visibleColumnsInfo = model.columnsInfo;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const modelRef = useRef(model);
+  const virtualScrollerRef = useRef<HTMLElement | Window | null>(null);
+  const setVirtualScroller = useCallback((node: HTMLElement | Window | null) => { virtualScrollerRef.current = node; }, []);
+  const [containerWidth, setContainerWidth] = useState<number | null>(null);
+  const incomingModelRef = useRef(incomingModel);
   const bootstrapRef = useRef<TableBootstrapResult | null>(null);
   const controllerStateRef = useRef<TableControllerState | null>(null);
   const pageQueryStateRef = useRef<TableQueryState | null>(null);
   const filteredRowCountRef = useRef(0);
   const rowDetailsByIdRef = useRef<Map<TableRowId, LoadedRowDetailsEntry>>(new Map());
-  const loadedRawRowByIdRef = useRef<Map<TableRowId, JSONValue[]>>(new Map());
-  const hasResolvedQueryRef = useRef(false);
   const lastRenderedRowsRef = useRef<readonly JSONValue[][]>([]);
   const lastVisibleSelectableRowIdsRef = useRef<readonly TableRowSelectionId[]>([]);
   const expandedRowIdsRef = useRef<readonly TableRowId[]>(EMPTY_EXPANDED_ROW_IDS);
@@ -755,18 +707,12 @@ export function DataTable({
   const virtualRowRuntimeRef = useRef<VirtualRowRuntime | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return undefined;
-    }
-
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    if (typeof matchMedia === "undefined") return;
+    const media = matchMedia("(pointer: coarse)");
+    const update = () => setCoarsePointer(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
   }, []);
-
-  useEffect(() => {
-    modelRef.current = model;
-  }, [model]);
 
   useEffect(() => {
     bootstrapRef.current = bootstrap;
@@ -779,10 +725,6 @@ export function DataTable({
   useEffect(() => {
     filteredRowCountRef.current = filteredRowCount;
   }, [filteredRowCount]);
-
-  useEffect(() => {
-    hasResolvedQueryRef.current = hasResolvedQuery;
-  }, [hasResolvedQuery]);
 
   useEffect(() => {
     rowDetailsByIdRef.current = rowDetailsById;
@@ -798,29 +740,16 @@ export function DataTable({
     },
   }), []);
 
-  useEffect(() => {
-    if (preserveRowsDuringModelUpdates && hasResolvedQueryRef.current) {
-      setQueryStatus("loading");
-      return;
-    }
-
-    setHasResolvedQuery(false);
-    setQueryStatus("idle");
-    setFilteredRowCount(0);
-    setFilteredRowIds([]);
-    loadedRawRowByIdRef.current = new Map();
-    setLoadedRowsByIndex(new Map());
-  }, [model.provider, preserveRowsDuringModelUpdates]);
 
   useEffect(() => {
     let cancelled = false;
     setBootstrapStatus("loading");
-    void model.provider.bootstrap().then((nextBootstrap) => {
+    void incomingModel.provider.bootstrap().then((nextBootstrap) => {
       if (cancelled) {
         return;
       }
 
-      setBootstrap(nextBootstrap);
+      setBootstrapEntry({ provider: incomingModel.provider, value: nextBootstrap });
       setBootstrapStatus("ready");
       setControllerState((current) => current
         ? reconcileTableController(nextBootstrap, { ...current, sort: requestedSort })
@@ -841,7 +770,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, requestedSort]);
+  }, [incomingModel.provider, requestedSort]);
 
   useEffect(() => {
     if (!bootstrap) {
@@ -862,24 +791,40 @@ export function DataTable({
       }));
   }, [bootstrap, requestedSort]);
 
-  const pageQueryControllerState = controllerState;
+  // Apply toolbar changes through the same controller transition as a grid
+  // filter; compatible filters survive schema refresh, and changed matches
+  // restart the viewport rather than showing an arbitrary stale page.
+  const pageQueryControllerState = useMemo(() => {
+    if (!bootstrap || !controllerState || !filters) return controllerState;
+    let next = controllerState;
+    for (const key of new Set([...Object.keys(controllerState.filters), ...Object.keys(filters)])) {
+      next = setTableFilter(bootstrap, next, key, filters[key] ?? "");
+    }
+    return next;
+  }, [bootstrap, controllerState, filters]);
+  useLayoutEffect(() => {
+    if (pageQueryControllerState && pageQueryControllerState !== controllerState) {
+      setControllerState(pageQueryControllerState);
+      if (rootRef.current) rootRef.current.scrollTop = 0;
+      if (virtualScrollerRef.current instanceof HTMLElement) virtualScrollerRef.current.scrollTop = 0;
+    }
+  }, [controllerState, pageQueryControllerState]);
 
   const pageQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
     controllerState: pageQueryControllerState,
-  }), [bootstrap, pageQueryControllerState]);
+    matchingRowIds,
+  }), [bootstrap, pageQueryControllerState, matchingRowIds]);
   const snapshotQueryState = useMemo<TableQueryState | null>(() => createTableQueryState({
     bootstrap,
-    controllerState,
+    controllerState: pageQueryControllerState,
     selectedRowIds,
-  }), [bootstrap, controllerState, selectedRowIds]);
+    matchingRowIds,
+  }), [bootstrap, pageQueryControllerState, selectedRowIds, matchingRowIds]);
   const pageQueryStateKey = useMemo(() => createTablePageQueryKey(pageQueryState), [pageQueryState]);
   const rowCacheScopeKey = useMemo(() => createTableRowCacheScopeKey(pageQueryState), [pageQueryState]);
 
-  useEffect(() => {
-    loadedRawRowByIdRef.current = new Map();
-    setLoadedRowsByIndex(new Map());
-  }, [rowCacheScopeKey]);
+  const resultMatchesQuery = resolvedFrame?.model.provider === incomingModel.provider && resolvedFrame.scopeKey === rowCacheScopeKey;
 
   useEffect(() => {
     if (rowDetailsLoadEnabled) {
@@ -890,11 +835,15 @@ export function DataTable({
     if (rowDetailsByIdRef.current.size > 0) {
       setRowDetailsById(new Map());
     }
-  }, [rowCacheScopeKey, rowDetailsLoadEnabled]);
+  }, [incomingModel.provider, rowCacheScopeKey, rowDetailsLoadEnabled]);
 
   useEffect(() => {
     pageQueryStateRef.current = pageQueryState;
   }, [pageQueryState]);
+
+  useEffect(() => {
+    incomingModelRef.current = incomingModel;
+  }, [incomingModel]);
 
   useEffect(() => {
     const currentPageQueryState = pageQueryStateRef.current;
@@ -904,49 +853,37 @@ export function DataTable({
 
     let cancelled = false;
     setQueryStatus("loading");
-    void model.provider.query(currentPageQueryState).then((result) => {
+    const queryModel = incomingModelRef.current;
+    void queryModel.provider.query(currentPageQueryState).then((result) => {
       if (cancelled) {
         return;
       }
 
-      setFilteredRowCount(result.filteredRowCount);
-      setFilteredRowIds((current) => {
-        if (!result.filteredRowIds) {
-          return current;
+      const viewportStart = result.windowStart ?? currentPageQueryState.viewport?.start ?? 0;
+      setResolvedFrame(previous => {
+        const sameFrame = previous?.model.provider === queryModel.provider
+          && previous.scopeKey === rowCacheScopeKey;
+        const rowsByIndex = new Map<number, TablePageRow>();
+        if (sameFrame) {
+          // Retain adjacent buffered windows, not every row ever scrolled past.
+          const span = Math.max(result.rows.length, INITIAL_VIEWPORT.end);
+          previous.rowsByIndex.forEach((row, index) => {
+            if (index >= viewportStart - span && index < viewportStart + 2 * span) rowsByIndex.set(index, row);
+          });
         }
-
-        return areSelectionIdsEqual(current, result.filteredRowIds) ? current : result.filteredRowIds;
+        result.rows.forEach((row, index) => rowsByIndex.set(viewportStart + index, row));
+        const priorIds = previous?.filteredRowIds ?? EMPTY_FILTERED_ROW_IDS;
+        const ids = result.filteredRowIds ?? (sameFrame ? priorIds : EMPTY_FILTERED_ROW_IDS);
+        return {
+          model: queryModel,
+          scopeKey: rowCacheScopeKey,
+          sort: currentPageQueryState.sort,
+          windowStart: viewportStart,
+          rowsByIndex,
+          filteredRowCount: result.filteredRowCount,
+          filteredRowIds: areSelectionIdsEqual(priorIds, ids) ? priorIds : ids,
+        };
       });
-      setLoadedRowsByIndex((current) => {
-        const viewportStart = currentPageQueryState.viewport?.start ?? 0;
-        let changed = false;
-        const next = new Map(current);
-        const nextRawRowsById = new Map(loadedRawRowByIdRef.current);
-
-        result.rows.forEach((row, index) => {
-          const absoluteIndex = viewportStart + index;
-          const existing = next.get(absoluteIndex);
-          const rawRow = modelRef.current.getRawRowById(row.id);
-          if (existing?.id === row.id && rawRow && nextRawRowsById.get(row.id) === rawRow) {
-            return;
-          }
-
-          if (existing !== row) {
-            next.set(absoluteIndex, row);
-            if (rawRow) {
-              nextRawRowsById.set(row.id, rawRow);
-            }
-            changed = true;
-          }
-        });
-
-        if (changed) {
-          loadedRawRowByIdRef.current = nextRawRowsById;
-        }
-
-        return changed ? next : current;
-      });
-      setHasResolvedQuery(true);
       setQueryStatus("ready");
     }).catch(() => {
       if (cancelled) {
@@ -959,7 +896,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [model.provider, pageQueryStateKey]);
+  }, [incomingModel.provider, pageQueryStateKey, rowCacheScopeKey]);
 
   useEffect(() => {
     const currentPageQueryState = pageQueryStateRef.current;
@@ -967,7 +904,7 @@ export function DataTable({
       return;
     }
 
-    if (queryStatus !== "ready") {
+    if (!resultMatchesQuery || queryStatus !== "ready") {
       return;
     }
 
@@ -976,21 +913,23 @@ export function DataTable({
     }
 
     let cancelled = false;
-    void model.provider.getFilteredRowIds(currentPageQueryState).then((ids) => {
+    void incomingModel.provider.getFilteredRowIds(currentPageQueryState).then((ids) => {
       if (cancelled) {
         return;
       }
 
-      setFilteredRowIds((current) => areSelectionIdsEqual(current, ids) ? current : ids);
+      setResolvedFrame(current => current?.model.provider === incomingModel.provider && current.scopeKey === rowCacheScopeKey && !areSelectionIdsEqual(current.filteredRowIds, ids)
+        ? { ...current, filteredRowIds: ids }
+        : current);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [filteredRowCount, filteredRowIds.length, model.provider, onRowsRendered, onSnapshotChange, pageQueryStateKey, queryStatus, rowSelection?.onVisibleIdsChange]);
+  }, [filteredRowCount, filteredRowIds.length, incomingModel.provider, resultMatchesQuery, onRowsRendered, onSnapshotChange, pageQueryStateKey, queryStatus, rowCacheScopeKey, rowSelection?.onVisibleIdsChange]);
 
   useEffect(() => {
-    if (!onRowsRendered) {
+    if (!resultMatchesQuery || !onRowsRendered) {
       return;
     }
 
@@ -1003,10 +942,10 @@ export function DataTable({
 
     lastRenderedRowsRef.current = renderedRows;
     onRowsRendered(renderedRows);
-  }, [filteredRowIds, model, onRowsRendered]);
+  }, [filteredRowIds, model, onRowsRendered, resultMatchesQuery]);
 
   useEffect(() => {
-    if (!rowSelection?.onVisibleIdsChange) {
+    if (!resultMatchesQuery || !rowSelection?.onVisibleIdsChange) {
       return;
     }
 
@@ -1017,10 +956,11 @@ export function DataTable({
 
     lastVisibleSelectableRowIdsRef.current = visibleSelectableRowIds;
     rowSelection.onVisibleIdsChange(visibleSelectableRowIds);
-  }, [filteredRowIds, rowSelection]);
+  }, [filteredRowIds, rowSelection, resultMatchesQuery]);
 
-  useEffect(() => {
-    if (!snapshotQueryState || !onSnapshotChange) {
+  // Publish the export snapshot before paint, alongside the resolved rows/headers.
+  useLayoutEffect(() => {
+    if (!resultMatchesQuery || !snapshotQueryState || !onSnapshotChange) {
       return;
     }
 
@@ -1029,7 +969,7 @@ export function DataTable({
       queryState: snapshotQueryState,
       filteredRowIds,
     });
-  }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState]);
+  }, [filteredRowIds, model.provider, onSnapshotChange, snapshotQueryState, resultMatchesQuery]);
 
   const controllerExpandedRowIds = controllerState?.expandedRowIds;
   const expandedRowIds = controlledExpandedRowIds ?? controllerExpandedRowIds ?? EMPTY_EXPANDED_ROW_IDS;
@@ -1055,7 +995,7 @@ export function DataTable({
   const loadedExpandedRowIdsKey = useMemo(() => loadedExpandedRowIds.join("\u0000"), [loadedExpandedRowIds]);
 
   useEffect(() => {
-    if (!rowDetailsLoadEnabled || !pageQueryState) {
+    if (!resultMatchesQuery || !rowDetailsLoadEnabled || !pageQueryState) {
       return;
     }
 
@@ -1112,7 +1052,7 @@ export function DataTable({
     return () => {
       cancelled = true;
     };
-  }, [loadedExpandedRowIds, loadedExpandedRowIdsKey, model.provider, pageQueryState, rowCacheScopeKey, rowDetailsLoadEnabled]);
+  }, [loadedExpandedRowIds, loadedExpandedRowIdsKey, model.provider, pageQueryState, resultMatchesQuery, rowCacheScopeKey, rowDetailsLoadEnabled]);
 
   const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
     const currentBootstrap = bootstrapRef.current;
@@ -1150,9 +1090,12 @@ export function DataTable({
     const shouldSelect = !rowSelection.selectedIds.has(id);
     const nextSelectedIds = new Set(rowSelection.selectedIds);
 
-    if (shiftKey && lastSelectedRowIdx !== null && filteredRowIds.length > 0) {
-      const start = Math.max(0, Math.min(lastSelectedRowIdx, rowIdx));
-      const end = Math.min(filteredRowIds.length - 1, Math.max(lastSelectedRowIdx, rowIdx));
+    // Re-resolve the semantic anchor after sorting or filtering.
+    const anchorIndex = lastSelectedRowId === null ? -1 : filteredRowIds.indexOf(lastSelectedRowId);
+    const currentIndex = filteredRowIds[rowIdx] === id ? rowIdx : filteredRowIds.indexOf(id);
+    if (shiftKey && anchorIndex >= 0 && currentIndex >= 0) {
+      const start = Math.min(anchorIndex, currentIndex);
+      const end = Math.max(anchorIndex, currentIndex);
       const rangeIds = filteredRowIds.slice(start, end + 1);
       rangeIds.forEach((rangeId) => {
         if (shouldSelect) {
@@ -1168,8 +1111,8 @@ export function DataTable({
     }
 
     rowSelection.onSelectedIdsChange(nextSelectedIds);
-    setLastSelectedRowIdx(rowIdx);
-  }, [filteredRowIds, lastSelectedRowIdx, rowSelection]);
+    setLastSelectedRowId(id);
+  }, [filteredRowIds, lastSelectedRowId, rowSelection]);
 
   const handleSortToggle = useCallback((columnKey: string) => {
     const currentBootstrap = bootstrapRef.current;
@@ -1180,8 +1123,8 @@ export function DataTable({
 
     const nextState = toggleTableSort(currentBootstrap, currentState, columnKey);
     setControllerState(nextState);
-    setSort(toSortState(nextState.sort, model));
-  }, [model, setSort]);
+    setSort(toSortState(nextState.sort, incomingModel));
+  }, [incomingModel, setSort]);
 
   const handleRowDetailsToggle = useCallback((rowId: TableRowId) => {
     const controlledExpansionChange = onExpandedRowIdsChangeRef.current;
@@ -1233,16 +1176,14 @@ export function DataTable({
     handleHeaderDragEnd();
   }, [draggedColumnKey, handleColumnReorder, handleHeaderDragEnd]);
 
-  const visibleViewportStart = pageQueryState?.viewport?.start ?? 0;
+  const visibleViewportStart = resolvedFrame?.windowStart ?? pageQueryState?.viewport?.start ?? 0;
+  const eligibleForFullTable = !tableHeight && !preferVirtualized && visibleViewportStart === 0
+    && filteredRowCount <= effectiveShortTableRowThreshold;
   const loadedRows = useMemo(
-    () => Array.from({ length: filteredRowCount }, (_, index) => loadedRowsByIndex.get(index)).filter((row): row is TablePageRow => Boolean(row)),
-    [filteredRowCount, loadedRowsByIndex],
+    () => eligibleForFullTable ? Array.from({ length: filteredRowCount }, (_, index) => loadedRowsByIndex.get(index)).filter((row): row is TablePageRow => Boolean(row)) : [],
+    [eligibleForFullTable, filteredRowCount, loadedRowsByIndex],
   );
-  const canRenderFullTable = !tableHeight
-    && !preferVirtualized
-    && visibleViewportStart === 0
-    && filteredRowCount <= effectiveShortTableRowThreshold
-    && loadedRows.length === filteredRowCount;
+  const canRenderFullTable = eligibleForFullTable && loadedRows.length === filteredRowCount;
   const defaultHeight = tableHeight ? "100%" : DEFAULT_TABLE_MAX_HEIGHT;
   const tableWrapperStyle = useMemo(() => {
     if (!tableHeight) {
@@ -1255,57 +1196,67 @@ export function DataTable({
     };
   }, [canRenderFullTable, tableHeight]);
   const isCheckboxOnlyIndexColumn = Boolean(rowSelection && rowSelection.showRowNumber === false && !indexCellRenderer);
-  const defaultIndexColumnWidth = isCheckboxOnlyIndexColumn ? (isCompact ? 24 : 28) : (isCompact ? 32 : 36);
+  const defaultIndexColumnWidth = coarsePointer ? 38 : isCheckboxOnlyIndexColumn ? (isCompact ? 24 : 28) : (isCompact ? 32 : 36);
+  const prefixWidth = (rowDetailsEnabled ? rowDetailsToggleWidth : 0) + (showIndexColumn ? indexColumnWidth ?? defaultIndexColumnWidth : 0);
+  const narrowComparison = containerWidth != null && containerWidth < 480;
+  const naturalColumns = useMemo(() => {
+    const sample = Array.from(loadedRowsByIndex.values()).slice(0, 12);
+    return visibleColumnsInfo.map((column): ColumnLayout => {
+      const key = model.getColumnKey(column);
+      const cell = sample.map(row => row.cells[key]).find(cell => cell && cell.view.kind !== "empty");
+      const align = cellAlignment(cell, column);
+      const naturalWidth = gridColumnWidth(column, column.type === "mixed" ? "start" : align);
+      return {column, width: narrowComparison && column.narrowWidth ? Math.min(naturalWidth, column.narrowWidth) : naturalWidth, align};
+    });
+  }, [loadedRowsByIndex, model, visibleColumnsInfo, narrowComparison]);
+  // Keep a readable identity and a useful adjacent comparison; unpin rather
+  // than clipping names down to an arbitrary fraction of a small container.
+  const firstWidth = naturalColumns[0]?.width ?? 0;
+  const adjacentWidth = naturalColumns[1]?.width ?? 0;
+  const pinPrefix = !!visibleColumnsInfo[0]?.pinIdentity && (containerWidth == null || prefixWidth + firstWidth + adjacentWidth <= containerWidth);
+  const columnLayout = useMemo(() => naturalColumns.map((entry, index): ColumnLayout => ({
+    ...entry, stickyLeft: pinPrefix && index === 0 ? prefixWidth : undefined,
+  })), [naturalColumns, pinPrefix, prefixWidth]);
+  const minimumTableWidth = prefixWidth + columnLayout.reduce((sum, entry) => sum + entry.width, 0);
   const totalColumnCount = (rowDetailsEnabled ? 1 : 0)
     + (showIndexColumn ? 1 : 0)
-    + visibleColumnsInfo.length
-    + (isMobile && hiddenColumnsInfo.length > 0 ? 1 : 0);
+    + visibleColumnsInfo.length;
 
-  const renderMoreCell = useCallback((row: TablePageRow) => {
-    if (hiddenColumnsInfo.length === 0) {
-      return null;
-    }
-
-    return (
-      <details className="text-[10px]">
-        <summary className="cursor-pointer select-none">More</summary>
-        <div className="mt-1 max-h-36 overflow-auto rounded border border-border bg-background p-1">
-          {hiddenColumnsInfo.map((hiddenColumn) => {
-            const cell = row.cells[model.getColumnKey(hiddenColumn)];
-            return (
-              <div key={`${model.getColumnKey(hiddenColumn)}-${row.id}`} className="mb-1">
-                <span className="font-semibold">{hiddenColumn.title}:</span>{" "}
-                <span>{cell ? renderCellModel(cell, model) : "-"}</span>
-              </div>
-            );
-          })}
-        </div>
-      </details>
-    );
-  }, [hiddenColumnsInfo, model]);
-
+  const anyMatchingSelected = matchingSelectionIds?.some(id => rowSelection?.selectedIds.has(id)) ?? false;
+  const allMatchingSelected = !!matchingSelectionIds?.length && matchingSelectionIds.every(id => rowSelection?.selectedIds.has(id));
+  const toggleMatching = useCallback(() => {
+    if (!rowSelection || !matchingSelectionIds?.length) return;
+    const next = new Set(rowSelection.selectedIds);
+    matchingSelectionIds.forEach(id => allMatchingSelected ? next.delete(id) : next.add(id));
+    rowSelection.onSelectedIdsChange(next);
+  }, [rowSelection, matchingSelectionIds, allMatchingSelected]);
+  const matchingLabel = `${allMatchingSelected ? "Deselect" : "Select"} ${matchingSelectionIds?.length ?? 0} matching`;
   const renderHeader = useCallback(() => (
     <tr>
       {rowDetailsEnabled ? (
         <th
-          style={{ width: rowDetailsToggleWidth }}
-          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs")}
+          style={{ width: rowDetailsToggleWidth, ...(pinPrefix ? {left: 0} : {}) }}
+          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", pinPrefix && "sticky z-20", isCompact ? "px-0.5 py-0.5 text-[11px]" : "px-1 py-1 text-xs")}
         >
           <span className="sr-only">Details</span>
         </th>
       ) : null}
       {showIndexColumn ? (
         <th
-          style={{ width: indexColumnWidth ?? defaultIndexColumnWidth }}
-          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
+          style={{ width: indexColumnWidth ?? defaultIndexColumnWidth, ...(pinPrefix ? {left: rowDetailsEnabled ? rowDetailsToggleWidth : 0} : {}) }}
+          className={cn("border-b border-border bg-muted text-left font-medium text-foreground", pinPrefix && "sticky z-20", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs", isCheckboxOnlyIndexColumn ? "px-0" : undefined)}
         >
-          {isCheckboxOnlyIndexColumn ? "" : "#"}
+          {isCheckboxOnlyIndexColumn && matchingSelectionIds != null ? <button type="button" aria-label={matchingLabel} title={matchingLabel} aria-pressed={allMatchingSelected ? true : anyMatchingSelected ? "mixed" : false} disabled={!matchingSelectionIds.length}
+            className="flex w-full items-center justify-center rounded-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-8" onClick={toggleMatching}>
+            <span className={cn("flex size-4 items-center justify-center rounded-sm border border-input", anyMatchingSelected && "border-primary bg-primary text-primary-foreground", "[@media(pointer:coarse)]:size-5")}>{allMatchingSelected ? <Check size={13} /> : anyMatchingSelected ? <Minus size={13} /> : null}</span>
+          </button> : isCheckboxOnlyIndexColumn ? "" : "#"}
         </th>
       ) : null}
-      {visibleColumnsInfo.map((column) => {
+      {columnLayout.map(({column, width, align, stickyLeft}) => {
         const columnKey = model.getColumnKey(column);
-        const isSorted = controllerState?.sort?.key === columnKey;
-        const sortIndicator = isSorted ? (controllerState?.sort?.dir === "asc" ? "↑" : "↓") : "";
+        const sorts = getSortItems(resolvedFrame?.sort);
+        const priority = sorts.findIndex(item => item.key === columnKey);
+        const sortIndicator = priority < 0 ? "" : (sorts[priority].dir === "asc" ? "↑" : "↓") + (sorts.length > 1 ? priority + 1 : "");
         return (
           <TableHeaderColumnCell
             key={columnKey}
@@ -1313,7 +1264,11 @@ export function DataTable({
             columnKey={columnKey}
             isCompact={isCompact}
             isDragged={draggedColumnKey === columnKey}
+            width={width}
+            align={align}
+            stickyLeft={stickyLeft}
             sortIndicator={sortIndicator}
+            narrow={narrowComparison}
             onHeaderDragStart={handleHeaderDragStart}
             onHeaderDragEnd={handleHeaderDragEnd}
             onHeaderDrop={handleHeaderDrop}
@@ -1321,11 +1276,8 @@ export function DataTable({
           />
         );
       })}
-      {isMobile && hiddenColumnsInfo.length > 0 ? (
-        <th className={cn("border-b border-border bg-muted text-left font-medium text-foreground", isCompact ? "px-1 py-0.5 text-[11px]" : "px-2 py-1 text-xs")}>More</th>
-      ) : null}
     </tr>
-  ), [controllerState?.sort?.dir, controllerState?.sort?.key, defaultIndexColumnWidth, draggedColumnKey, handleHeaderDragEnd, handleHeaderDragStart, handleHeaderDrop, handleSortToggle, hiddenColumnsInfo.length, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, isMobile, model, rowDetailsEnabled, rowDetailsToggleWidth, showIndexColumn, visibleColumnsInfo]);
+  ), [narrowComparison, matchingSelectionIds, matchingLabel, anyMatchingSelected, allMatchingSelected, toggleMatching, resolvedFrame?.sort, defaultIndexColumnWidth, draggedColumnKey, handleHeaderDragEnd, handleHeaderDragStart, handleHeaderDrop, handleSortToggle, columnLayout, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, pinPrefix, model, rowDetailsEnabled, rowDetailsToggleWidth, showIndexColumn]);
 
   const renderRowCells = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
     const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
@@ -1354,15 +1306,13 @@ export function DataTable({
         indexCellRenderer={indexCellRenderer}
         indexColumnWidth={indexColumnWidth}
         defaultIndexColumnWidth={defaultIndexColumnWidth}
-        visibleColumnsInfo={visibleColumnsInfo}
-        hiddenColumnsInfo={hiddenColumnsInfo}
-        isMobile={isMobile}
-        renderMoreCell={renderMoreCell}
+        columnLayout={columnLayout}
+        pinPrefix={pinPrefix}
         onRowDetailsToggle={handleRowDetailsToggle}
         onSelectionToggle={handleSelectionToggle}
       />
     );
-  }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, hiddenColumnsInfo, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, isMobile, loadedRowsByIndex, model, renderMoreCell, rowClassName, rowDetailsEnabled, rowDetailsToggleWidth, rowSelection, searchSet, showIndexColumn, totalColumnCount, visibleColumnsInfo]);
+  }, [defaultIndexColumnWidth, expandedRowIdSet, handleRowDetailsToggle, handleSelectionToggle, columnLayout, indexCellRenderer, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, pinPrefix, loadedRowsByIndex, model, rowClassName, rowDetailsEnabled, rowDetailsToggleWidth, rowSelection, searchSet, showIndexColumn, totalColumnCount]);
 
   const getRowContainerClass = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
     const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
@@ -1418,13 +1368,12 @@ export function DataTable({
             sourceRowIndex,
             details,
             visibleColumnsInfo,
-            hiddenColumnsInfo,
             model,
           })}
         </td>
       </tr>
     );
-  }, [expandedRowIdSet, hiddenColumnsInfo, isCompact, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowDetailsLoadEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
+  }, [expandedRowIdSet, isCompact, model, renderRowDetails, rowDetailsById, rowDetailsEnabled, rowDetailsLoadEnabled, rowCacheScopeKey, totalColumnCount, visibleColumnsInfo]);
 
   const fixedItemHeight = !rowDetailsEnabled || (expandedRowIds.length === 0 && (virtualizationTuning?.useFixedRowHeightWhenCollapsed ?? true))
     ? rowHeight
@@ -1475,11 +1424,22 @@ export function DataTable({
     }),
   }), []);
 
-  const renderVirtualRowCells = useCallback((absoluteIndex: number) => renderRowCells(absoluteIndex), [renderRowCells]);
+  // Expanded details can change independently of a cached row tuple (e.g. pinning a Blitz declaration).
+  // Refresh mounted virtual rows without changing their identity or remounting the table.
+  const renderVirtualRowCells = useCallback((absoluteIndex: number) => renderRowCells(absoluteIndex), [renderRowCells, renderVirtualExpandedRow]);
 
   const hasLoadError = bootstrapStatus === "error" || queryStatus === "error";
-  const canShowPreservedRows = preserveRowsDuringModelUpdates && hasResolvedQuery && loadedRowsByIndex.size > 0;
-  const isInitialLoading = !hasLoadError && (!bootstrap || !pageQueryState || (!canShowPreservedRows && (bootstrapStatus !== "ready" || !hasResolvedQuery)));
+  const canShowPreservedRows = resolvedFrame != null && (canPreserveProviderFrame || resolvedFrame.model.provider === incomingModel.provider);
+  const isInitialLoading = !hasLoadError && !canShowPreservedRows && (!bootstrap || !pageQueryState || bootstrapStatus !== "ready" || !resultMatchesQuery);
+
+  const hasRows = filteredRowCount > 0;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setContainerWidth(entry.contentRect.width));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [isInitialLoading, hasLoadError, hasRows]);
 
   if (isInitialLoading) {
     return (
@@ -1505,15 +1465,19 @@ export function DataTable({
     );
   }
 
+  // A definite preferred width lets shrink-to-fit ancestors size this contained
+  // grid. max-w-full caps it to the available space for scrolling.
   return (
     <div
       ref={rootRef}
       className={cn(
-        "min-h-0 rounded-md border border-border bg-background",
+        "@container/table min-h-0 min-w-0 max-w-full rounded-md border border-border bg-background",
         canRenderFullTable ? "overflow-auto" : "overflow-hidden",
         tableHeight ? "h-full" : undefined,
       )}
-      style={tableWrapperStyle}
+      style={{...tableWrapperStyle, width: minimumTableWidth + 2, "--grid-min-width": minimumTableWidth + "px"} as CSSProperties & {"--grid-min-width": string}}
+      tabIndex={canRenderFullTable ? 0 : undefined}
+      aria-label={canRenderFullTable ? "Table scroll area" : undefined}
     >
       {canRenderFullTable ? (
         <VirtuosoTable>
@@ -1521,7 +1485,7 @@ export function DataTable({
           <tbody>
             {loadedRows.map((row, rowIndex) => (
               <React.Fragment key={row.id}>
-                <tr {...getRowContainerProps(rowIndex, row)} className={getRowContainerClass(rowIndex, row)} style={getRowContainerStyle(rowIndex, row)}>{renderRowCells(rowIndex, row)}</tr>
+                <tr {...getRowContainerProps(rowIndex, row)} className={getRowContainerClass(rowIndex, row)} style={{height: rowHeight, ...getRowContainerStyle(rowIndex, row)}}>{renderRowCells(rowIndex, row)}</tr>
                 {renderExpandedRow(row, rowIndex)}
               </React.Fragment>
             ))}
@@ -1529,6 +1493,7 @@ export function DataTable({
         </VirtuosoTable>
       ) : (
         <TableVirtuoso
+          scrollerRef={setVirtualScroller}
           style={{ height: defaultHeight }}
           totalCount={filteredRowCount}
           fixedItemHeight={fixedItemHeight}

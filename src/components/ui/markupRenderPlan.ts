@@ -1,3 +1,4 @@
+import { bulkTransferSummary } from "@/components/cmd/bulkTransferResult";
 import type { ShowDialogFn } from "@/lib/dialog";
 import type { WebGraph } from "@/lib/apitypes";
 import type { ButtonInfoCmd, ButtonInfoHref } from "@/lib/internaltypes";
@@ -92,11 +93,13 @@ export type MarkupRenderContext = {
 export type PlannedEmbedField = {
 	key: string;
 	inline?: boolean;
+	valueLines: number;
 	name: PlannedMarkupContent;
 	value: PlannedMarkupContent;
 };
 
 export type PlannedEmbed = {
+	duplicateTradeMaps?: { low: string; high: string };
 	key: string;
 	source: Embed;
 	title: PlannedMarkupContent;
@@ -273,9 +276,58 @@ export function planEmbedFields(fields: Field[] | undefined, context?: MarkupRen
 	return fields.map((field, index) => ({
 		key: `${index}-${field.name}`,
 		inline: field.inline,
+		valueLines: (field.value?.match(/\r\n|\r|\n/g)?.length ?? 0) + 1,
 		name: planMarkupContent(field.name, context),
 		value: planMarkupContent(field.value, context),
 	}));
+}
+
+// TradeCommands.GlobalTradeAverage and tradePrice repeat the formatted prices.
+// Keep ordinary markup unless the complete source-shaped fields match the maps.
+const tradeResources = ["credits", "food", "coal", "oil", "uranium", "lead", "iron",
+	"bauxite", "gasoline", "munitions", "steel", "aluminum"] as const;
+
+function canonicalTradePrice(text: string): string | undefined {
+	if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?|\.\d{2})$/.test(text)) return undefined;
+	const [integer, fraction = ""] = text.replace(/,/g, "").split(".");
+	const whole = integer.replace(/^0+/, "") || "0";
+	const decimal = fraction.replace(/0+$/, "");
+	return whole + (decimal ? "." + decimal : "");
+}
+
+function tradePriceMap(text: string): Map<string, string> | undefined {
+	const result = new Map<string, string>();
+	if (text === "{}") return result;
+	for (const entry of text.slice(1, -1).split(/,\s*(?=[A-Z]+=)/)) {
+		const match = /^([A-Z]+)=(.+)$/.exec(entry);
+		if (!match) return undefined;
+		const key = match[1].toLowerCase();
+		const price = canonicalTradePrice(match[2]);
+		if (!(tradeResources as readonly string[]).includes(key) || price === undefined || result.has(key)) return undefined;
+		result.set(key, price);
+	}
+	return result;
+}
+
+function matchingTradePriceMaps(embed: Embed): { low: string; high: string } | undefined {
+	const average = /^Global Trade Average [^\r\n]+$/.test(embed.title);
+	if (!average && embed.title !== "Trade Price") return undefined;
+	const raw = /^low: `(\{[^{}\r\n]*\})`\r?\nhigh: `(\{[^{}\r\n]*\})`(?:\r?\n)?$/.exec(embed.description ?? "");
+	if (!raw || embed.fields?.length !== 3 ||
+		!embed.fields.every((field, i) => field.inline === true && field.name === ["Resource", "Low", "High"][i])) return undefined;
+	const [rows, lows, highs] = embed.fields.map(field => field.value.split(/\r?\n/));
+	if ([rows, lows, highs].some(column => column.length !== tradeResources.length)) return undefined;
+	const low = tradePriceMap(raw[1]), high = tradePriceMap(raw[2]);
+	if (!low || !high) return undefined;
+	for (const [i, key] of tradeResources.entries()) {
+		// Average links are the server's resource-specific market handoff.
+		if (rows[i] !== (average ? "[" + key + "](https://tinyurl.com/qmm5ue7?resource1=" + key + ")" : key)) return undefined;
+		for (const [map, cells] of [[low, lows], [high, highs]] as const) {
+			// A missing price cell is not a zero. Leave that form untouched.
+			if (canonicalTradePrice(cells[i]) !== (map.get(key) ?? "0")) return undefined;
+		}
+	}
+	return { low: raw[1], high: raw[2] };
 }
 
 export function planDiscordMessage(json: DiscordEmbed, showDialog?: ShowDialogFn): PlannedDiscordMessage {
@@ -290,10 +342,12 @@ export function planDiscordMessage(json: DiscordEmbed, showDialog?: ShowDialogFn
 	}
 
 	return {
-		content: planMarkupContent(json.content, context),
+		content: planMarkupContent(typeof json.content === "string" && json.files?.["transfer-results.csv"]
+			? bulkTransferSummary(json.content, json.files["transfer-results.csv"]) : json.content, context),
 		embeds: embeds.map((embed, index) => ({
 			key: `${json.id}-embed-${index}`,
 			source: embed,
+			duplicateTradeMaps: matchingTradePriceMaps(embed),
 			title: planMarkupContent(embed.title ?? "", context),
 			description: planMarkupContent(embed.description ?? "", context),
 			fields: planEmbedFields(embed.fields, context),

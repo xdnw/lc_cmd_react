@@ -32,6 +32,13 @@ export const DIALOG_CLOSE_BUTTON_CLASS_NAME = cn(
     "border-destructive/35 bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground",
 );
 
+// A focused editor can shrink/recenter its dialog on blur. Keep the pointer
+// press on the chrome button until its normal click; keyboard focus and
+// activation remain unchanged (and dragging away still cancels the click).
+export function preserveDialogChromeFocus(event: React.MouseEvent<HTMLButtonElement>): void {
+    if (event.button === 0) event.preventDefault();
+}
+
 const Dialog = DialogPrimitive.Root;
 
 const DialogTrigger = DialogPrimitive.Trigger;
@@ -215,7 +222,7 @@ const DialogContent = React.forwardRef<
                     <div className="absolute right-0.5 top-0.5 flex items-center gap-1">
                         {headerActions}
                         {showCloseButton && (
-                            <DialogPrimitive.Close ref={closeButtonRef} className={DIALOG_CLOSE_BUTTON_CLASS_NAME}>
+                            <DialogPrimitive.Close ref={closeButtonRef} className={DIALOG_CLOSE_BUTTON_CLASS_NAME} onMouseDown={preserveDialogChromeFocus}>
                                 <X className="h-4 w-4" />
                                 <span className="sr-only">Close</span>
                             </DialogPrimitive.Close>

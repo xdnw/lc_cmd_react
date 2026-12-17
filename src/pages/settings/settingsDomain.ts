@@ -52,6 +52,7 @@ const GUILD_SETTING_COLUMN_SCHEMA = [
     defineSettingColumn({ key: "isChannelType", placeholder: { cmd: "ischanneltype" } }),
     defineSettingColumn({ key: "isAllowed", placeholder: { cmd: "allowed", args: { throwException: "false" } } }),
     defineSettingColumn({ key: "availabilityReason", placeholder: { cmd: "allowed", args: { throwException: "true" } }, includeInViewTable: false }),
+    defineSettingColumn({ key: "effectiveRaw", placeholder: { cmd: "getvalueraw", args: { checkDelegate: "true" } }, includeInViewTable: false }),
 ] as const;
 
 type SettingColumnKey = (typeof GUILD_SETTING_COLUMN_SCHEMA)[number]["key"];
@@ -116,11 +117,11 @@ function buildTableCellErrorLookup(errors?: readonly WebTableError[]): TableCell
     const lookup: TableCellErrorLookup = new Map();
 
     for (const error of errors ?? []) {
-        if (typeof error.row !== "number" || typeof error.col !== "number") {
+        if (typeof error.col !== "number") {
             continue;
         }
 
-        const key = getCellErrorKey(error.row, error.col);
+        const key = getCellErrorKey(error.row ?? -1, error.col);
         const existing = lookup.get(key);
         if (existing) {
             existing.push(error.msg);
@@ -198,7 +199,8 @@ function readCellErrorMessage(
     rowIndex: number,
     key: SettingColumnKey,
 ): string | undefined {
-    const messages = cellErrors.get(getCellErrorKey(rowIndex, getColumnIndex(key)));
+    const columnIndex = getColumnIndex(key);
+    const messages = [...(cellErrors.get(getCellErrorKey(rowIndex, columnIndex)) ?? []), ...(cellErrors.get(getCellErrorKey(-1, columnIndex)) ?? [])];
     if (!messages || messages.length === 0) {
         return undefined;
     }
@@ -250,6 +252,16 @@ export function getGuildSettingKeyByOrdinal(ordinal: number): SettingKey | null 
     return ORDERED_GUILD_SETTING_KEYS[ordinal] ?? null;
 }
 
+// GuildSetting.allowed emits this exact prerequisite form. Other errors keep
+// their original text; no inferred eligibility or fabricated repair targets.
+export function getRequiredSettingKey(reason: string | undefined): SettingKey | null {
+    if (!reason || reason.trim().includes("\n")) return null;
+    const match = /^You must first enable `([A-Z0-9_]+)`(?:\s+\(see:.*\))?$/i.exec(reason.trim());
+    if (!match) return null;
+    const key = match[1].toUpperCase();
+    return getGuildSettingOrdinal(key) === null ? null : key as SettingKey;
+}
+
 export type SettingMetadata = {
     argType: string;
     category: GuildSettingCategory;
@@ -262,6 +274,8 @@ export type SettingValue = {
     displayText: string;
     rawText: string;
     hasValue: boolean;
+    inherited?: { displayText: string; rawText: string };
+    unreadable?: boolean;
 };
 
 export type SettingFlags = {
@@ -389,14 +403,14 @@ export function hasVisibleSettingsSubgroup(subgroup: string | null | undefined):
     return normalized.length > 0 && normalized.toUpperCase() !== "NONE";
 }
 
-export const SETTINGS_CATEGORY_ITEM_HEIGHT = 52;
-export const SETTINGS_SUBGROUP_ITEM_HEIGHT = 42;
-export const SETTINGS_ROW_ITEM_HEIGHT = 118;
+export const SETTINGS_CATEGORY_ITEM_HEIGHT = 40;
+export const SETTINGS_SUBGROUP_ITEM_HEIGHT = 28;
+export const SETTINGS_ROW_ITEM_HEIGHT = 56;
 
 function compareSettingRowsByCategory(left: SettingRow, right: SettingRow): number {
-    return left.metadata.category.localeCompare(right.metadata.category)
-        || left.metadata.subgroup.localeCompare(right.metadata.subgroup)
-        || left.settingKey.localeCompare(right.settingKey);
+    return compareCategories(left.metadata.category, right.metadata.category)
+        || compareSubgroups(left.metadata.category, left.metadata.subgroup, right.metadata.subgroup)
+        || compareGroupSettings(left, right);
 }
 
 function compareSettingRowsByName(left: SettingRow, right: SettingRow): number {
@@ -406,7 +420,7 @@ function compareSettingRowsByName(left: SettingRow, right: SettingRow): number {
 }
 
 function normalizeSettingsQuery(query: string): string {
-    return query.trim().toLowerCase();
+    return query.trim().toLowerCase().replace(/[_\s]+/g, " ");
 }
 
 function getSettingsFlagFilterMatch(mode: SettingsFlagFilter, value: boolean): boolean {
@@ -420,38 +434,15 @@ function getSettingsFlagFilterMatch(mode: SettingsFlagFilter, value: boolean): b
     }
 }
 
-function getSettingSearchRank(row: SettingRow, normalizedQuery: string): number {
-    if (!normalizedQuery) {
-        return 0;
-    }
-
-    const prefixCandidates = [
-        row.settingKey,
-        row.metadata.category,
-        row.metadata.subgroup,
-    ].map((value) => value.toLowerCase());
-
-    if (prefixCandidates.some((value) => value.startsWith(normalizedQuery))) {
-        return 0;
-    }
-
-    const keyText = row.settingKey.toLowerCase();
-    if (keyText.includes(normalizedQuery)) {
-        return 1;
-    }
-
-    const metadataText = [
-        row.metadata.argType,
-        row.metadata.helpShort,
-        row.value.displayText,
-        row.value.rawText,
-    ].join("\n").toLowerCase();
-
-    if (metadataText.includes(normalizedQuery)) {
-        return 2;
-    }
-
-    return Number.POSITIVE_INFINITY;
+function getSettingSearchRank(row: SettingRow, query: string): number {
+    if (!query) return 0;
+    const identity = [row.settingKey, getSettingTitle(row.settingKey)].map(normalizeSettingsQuery);
+    if (identity.some(text => text === query)) return 0;
+    if (identity.some(text => text.startsWith(query))) return 1;
+    const words = query.split(" ");
+    if (identity.some(text => words.every(word => text.includes(word)))) return 2;
+    const group = normalizeSettingsQuery([getSettingCategoryTitle(row.metadata.category), getSettingSubgroupTitle(row.metadata.subgroup), row.metadata.category, row.metadata.subgroup].join(" "));
+    return words.every(word => group.includes(word)) ? 3 : 4;
 }
 
 export function createDefaultSettingsBrowserState(
@@ -459,7 +450,7 @@ export function createDefaultSettingsBrowserState(
 ): SettingsBrowserState {
     return {
         query: overrides?.query ?? "",
-        availability: overrides?.availability ?? "available",
+        availability: overrides?.availability ?? "all",
         invalid: overrides?.invalid ?? "all",
         unsupported: overrides?.unsupported ?? "all",
         hasValue: overrides?.hasValue ?? "all",
@@ -497,7 +488,7 @@ export function countActiveSettingsBrowserFilters(state: SettingsBrowserState): 
         count += 1;
     }
 
-    if (state.availability !== "available") {
+    if (state.availability !== "all") {
         count += 1;
     }
 
@@ -524,16 +515,80 @@ export function countActiveSettingsBrowserFilters(state: SettingsBrowserState): 
     return count;
 }
 
+export const DEFENSE_CHANNEL_SETTING = "DEFENSE_WAR_CHANNEL";
+
+const CATEGORY_TITLES: Record<string, string> = {
+    DEFAULT: "Alliance & server", FOREIGN_AFFAIRS: "Foreign affairs", WAR_ALERTS: "War alerts",
+    WAR_ROOM: "War rooms", BEIGE_ALERTS: "Beige alerts", ORBIS_ALERTS: "World alerts",
+    RECRUIT: "Recruitment", INTERVIEW: "Interviews & onboarding", BANK_ACCESS: "Bank access",
+    BANK_CONVERSION: "Bank conversions", BANK_OFFSHORE: "Offshore banking", BANK_GRANTS: "Grants",
+    BANK_INFO: "Bank information", TAX: "Taxes", AUDIT: "Member audits", AUTO_ROLE: "Automatic roles",
+    SELF_ROLE: "Self-assigned roles", REWARD: "Rewards", BOUNTY: "Bounties", TRADE: "Trade",
+    ARTIFICIAL_INTELLIGENCE: "AI",
+};
+const SETTING_TITLES: Record<string, string> = {
+    ALLIANCE_ID: "Registered alliances",
+    DEFENSE_WAR_CHANNEL: "Defensive war alerts",
+    RECRUIT_MESSAGE_SUBJECT: "Recruitment message subject",
+    RECRUIT_MESSAGE_CONTENT: "Recruitment message",
+    RECRUIT_MESSAGE_OUTPUT: "Recruitment output channel",
+    RECRUIT_MESSAGE_DELAY: "Recruitment delay",
+    MAIL_NEW_APPLICANTS: "Mail new applicants",
+    MAIL_NEW_APPLICANTS_SUBJECT: "Applicant mail subject",
+    MAIL_NEW_APPLICANTS_TEXT: "Applicant mail message",
+};
+const SETTING_ACRONYMS = new Set(["API", "ID", "AA", "DM", "MMR", "IA", "AI", "FA", "URL", "GPT"]);
+function friendlyIdentifier(key: string): string {
+    return key.split("_").map((part, index) => SETTING_ACRONYMS.has(part) ? part : index === 0
+        ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+        : part.toLowerCase()).join(" ");
+}
+export function getSettingTitle(key: string): string {
+    return SETTING_TITLES[key] ?? friendlyIdentifier(key);
+}
+export function getSettingCategoryTitle(category: string): string {
+    return CATEGORY_TITLES[category] ?? friendlyIdentifier(category);
+}
+export function getSettingSubgroupTitle(subgroup: string): string {
+    return ({ NATION_CREATION: "New nations", ALLIANCE_APPLICATION: "New applicants" } as Record<string, string>)[subgroup] ?? friendlyIdentifier(subgroup);
+}
+const CATEGORY_ORDER = ["DEFAULT", "WAR_ALERTS", "RECRUIT", "INTERVIEW"];
+const RECRUIT_ORDER = ["RECRUIT_MESSAGE_SUBJECT", "RECRUIT_MESSAGE_CONTENT", "RECRUIT_MESSAGE_OUTPUT", "RECRUIT_MESSAGE_DELAY", "MAIL_NEW_APPLICANTS", "MAIL_NEW_APPLICANTS_SUBJECT", "MAIL_NEW_APPLICANTS_TEXT"];
+function priority(order: readonly string[], key: string): number {
+    const index = order.indexOf(key);
+    return index < 0 ? order.length : index;
+}
+function compareCategories(left: string, right: string): number {
+    return priority(CATEGORY_ORDER, left) - priority(CATEGORY_ORDER, right)
+        || getSettingCategoryTitle(left).localeCompare(getSettingCategoryTitle(right));
+}
+function compareSubgroups(category: string, left: string, right: string): number {
+    if (category === "RECRUIT") {
+        const order = ["NATION_CREATION", "ALLIANCE_APPLICATION"];
+        return priority(order, left) - priority(order, right) || left.localeCompare(right);
+    }
+    return left.localeCompare(right);
+}
+function compareGroupSettings(left: SettingRow, right: SettingRow): number {
+    const order = left.metadata.category === "RECRUIT" && right.metadata.category === "RECRUIT"
+        ? priority(RECRUIT_ORDER, left.settingKey) - priority(RECRUIT_ORDER, right.settingKey) : 0;
+    return order || left.settingKey.localeCompare(right.settingKey);
+}
+
 export function getSettingSearchableText(row: SettingRow): string {
     return [
         row.settingKey,
+        getSettingTitle(row.settingKey),
         row.metadata.argType,
         row.metadata.category,
         row.metadata.subgroup,
+        getSettingCategoryTitle(row.metadata.category),
+        getSettingSubgroupTitle(row.metadata.subgroup),
         row.metadata.helpShort,
         row.metadata.helpFull,
         row.value.displayText,
         row.value.rawText,
+        row.value.inherited?.displayText,
         row.flags.invalid ? "invalid" : "",
         row.flags.isAllowed ? "available" : "unavailable",
         row.editor.inputSupport.supported ? "" : "unsupported",
@@ -542,13 +597,14 @@ export function getSettingSearchableText(row: SettingRow): string {
     ]
         .filter(Boolean)
         .join("\n")
-        .toLowerCase();
+        .toLowerCase().replace(/_/g, " ");
 }
 
 export function matchesSettingsBrowserFilters(row: SettingRow, state: SettingsBrowserState): boolean {
     const normalizedQuery = normalizeSettingsQuery(state.query);
-    if (normalizedQuery && !getSettingSearchableText(row).includes(normalizedQuery)) {
-        return false;
+    if (normalizedQuery) {
+        const searchable = getSettingSearchableText(row);
+        if (!normalizedQuery.split(" ").every(word => searchable.includes(word))) return false;
     }
 
     if (state.availability === "available" && !row.flags.isAllowed) {
@@ -567,6 +623,7 @@ export function matchesSettingsBrowserFilters(row: SettingRow, state: SettingsBr
         return false;
     }
 
+    if (state.hasValue !== "all" && row.value.unreadable) return false;
     if (!getSettingsFlagFilterMatch(state.hasValue, row.value.hasValue)) {
         return false;
     }
@@ -615,7 +672,7 @@ export function getSettingsBrowserCounts(rows: SettingRow[]): SettingsBrowserCou
         invalidRows,
         unsupportedRows,
         hasValueRows,
-        unsetRows: rows.length - hasValueRows,
+        unsetRows: rows.filter(row => !row.value.unreadable && !row.value.hasValue).length,
         channelTypeRows,
     };
 }
@@ -644,7 +701,13 @@ export function deriveSettingsBrowserRows(
 
     return {
         rows: sortedRows,
-        flattenedItems: flattenSettingsRows(sortedRows),
+        flattenedItems: normalizedQuery || state.sort === "name"
+            ? sortedRows.map(row => ({
+                key: `setting-${row.settingKey}`, kind: "setting" as const,
+                category: row.metadata.category, subgroup: row.metadata.subgroup,
+                subgroupSettingCount: 1, subgroupPosition: "only" as const, row,
+            }))
+            : flattenSettingsRows(sortedRows),
         counts: {
             ...counts,
             visibleRows: sortedRows.length,
@@ -716,16 +779,25 @@ function buildSettingMetadata(
 function buildSettingValue(
     rawRow: readonly JSONValue[],
     backendRenderers: BackendRendererList,
+    cellErrors: TableCellErrorLookup,
+    rowIndex: number,
 ): SettingValue {
     const valueStringCell = getRawColumnValue(rawRow, "valueString");
     const valueRawCell = getRawColumnValue(rawRow, "valueRaw");
     const displayText = readTextColumn(rawRow, "valueString", backendRenderers);
     const rawText = toText(valueRawCell);
 
+    // The readable getter uses the parsed effective value even with checkDelegate:false.
+    // The raw local/effective cells determine whether a local override exists.
+    const effectiveRaw = getRawColumnValue(rawRow, "effectiveRaw");
+    const unreadable = Boolean(readCellErrorMessage(cellErrors, rowIndex, "valueRaw") || (valueRawCell == null && effectiveRaw == null && readCellErrorMessage(cellErrors, rowIndex, "valueString")));
+    const inherited = !unreadable && valueRawCell == null && effectiveRaw != null;
     return {
-        displayText,
+        displayText: inherited ? "" : displayText,
         rawText,
-        hasValue: valueRawCell != null || valueStringCell != null,
+        hasValue: !unreadable && !inherited && (valueRawCell != null || valueStringCell != null),
+        inherited: inherited ? { displayText: displayText || toText(effectiveRaw), rawText: toText(effectiveRaw) } : undefined,
+        unreadable,
     };
 }
 
@@ -752,13 +824,28 @@ function buildSettingRow(
     }
 
     const metadata = buildSettingMetadata(rawRow, backendRenderers);
-    const value = buildSettingValue(rawRow, backendRenderers);
+    const value = buildSettingValue(rawRow, backendRenderers, cellErrors, rowIndex);
     const flags: SettingFlags = {
-        invalid: readBooleanColumn(rawRow, "invalid", parseErrors),
+        invalid: !value.unreadable && readBooleanColumn(rawRow, "invalid", parseErrors),
         isChannelType: readBooleanColumn(rawRow, "isChannelType", parseErrors),
         isAllowed: readBooleanColumn(rawRow, "isAllowed", parseErrors),
         availabilityReason: readAvailabilityReason(rawRow, backendRenderers, cellErrors, rowIndex),
     };
+
+    // `allowed` checks guild prerequisites, not the caller. Every GuildSetting
+    // setter requires ADMIN (overrides may require additional target permissions).
+    // A failed protected value read does not establish edit authority or a known current value.
+    if (value.unreadable) {
+        flags.isAllowed = false;
+        flags.availabilityReason = readCellErrorMessage(cellErrors, rowIndex, "valueRaw") || readCellErrorMessage(cellErrors, rowIndex, "valueString");
+    }
+
+    // The API key is deliberately redacted by getValueRaw. The generic SSE
+    // editor serializes arguments into a URL, so never capture a key here.
+    if (settingKeyText === "API_KEY" && flags.isAllowed) {
+        flags.isAllowed = false;
+        flags.availabilityReason = "Set or replace the API key in Discord using /settings_default registerapikey.";
+    }
 
     const breakdown = metadata.argType ? getTypeBreakdown(CM, metadata.argType) : null;
     const inputSupport = breakdown
@@ -773,7 +860,9 @@ function buildSettingRow(
         editor: {
             breakdown,
             inputSupport,
-            initialValue: value.rawText || value.displayText,
+            initialValue: settingKeyText === "API_KEY" ? "" : settingKeyText === "RECRUIT_MESSAGE_DELAY" && /^\d+$/.test(value.rawText)
+                ? `timediff:${value.rawText}` // stored milliseconds, not an unqualified temporal number
+                : value.rawText || value.displayText,
         },
         rowParseErrors: parseErrors,
         rawRow: [...rawRow],
@@ -849,14 +938,14 @@ export function groupRowsByCategory(rows: SettingRow[]): SettingsCategoryVM[] {
     }
 
     return Array.from(categoryMap.entries())
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => compareCategories(left, right))
         .map(([category, subgroupMap]) => ({
             category,
             subgroups: Array.from(subgroupMap.entries())
-                .sort(([left], [right]) => left.localeCompare(right))
+                .sort(([left], [right]) => compareSubgroups(category, left, right))
                 .map(([subgroup, subgroupRows]) => ({
                     subgroup,
-                    rows: subgroupRows.sort((left, right) => left.settingKey.localeCompare(right.settingKey)),
+                    rows: subgroupRows.sort(compareGroupSettings),
                 })),
         }));
 }

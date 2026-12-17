@@ -1,0 +1,24 @@
+/* Keep the source draft mounted so Back restores it; while the build editor
+   or a nested command is active, show only that activity's controls. */
+[data-command-form-content]:has(> [data-command-result] [data-command-continuation-active]) > [data-command-draft] {
+    display: none;
+}
+
+/* Build-specific working width; do not widen unrelated command dialogs. */
+@media (min-width: 640px) {
+    [role="dialog"]:has([data-build-workspace]:not([data-state="inactive"] *)) {
+        max-width: min(960px, calc(100vw - 2rem));
+    }
+}
+.build-counts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 0.5rem 1rem;
+    align-items: start;
+}
+.build-counts [data-count-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 2.5rem 2.5rem;
+    align-items: baseline;
+    gap: 0.5rem;
+}

@@ -3,7 +3,9 @@ import { formatDecimal } from "@/lib/utils";
 
 import type {
   BlitzNationRow,
+  BlitzExistingWar,
   BlitzPairLockout,
+  BlitzWarReplayState,
 } from "./blitzApi";
 import type { BlitzEffectiveNationMathView } from "./blitzNationMath";
 
@@ -26,6 +28,8 @@ export type DirectedWarFact = {
   warId?: number;
   manualWarId?: string;
   assignmentSourceOrdinal?: number;
+  initialAttackTypeOrdinal?: number;
+  traceWar?: BlitzWarReplayState;
 };
 
 export type LegalEdgeBlockReason =
@@ -34,40 +38,26 @@ export type LegalEdgeBlockReason =
   | "target-vm"
   | "target-beige"
   | "declarer-inactive"
-  | "target-inactive"
   | "active-war-pair"
+  | "planned-war-pair"
   | "recent-war-pair"
   | "declarer-no-offensive-slot"
   | "target-no-defensive-slot"
   | "side-mode";
 
-export type LocalLegalEdges = {
-  legalOffensiveByDeclarer: Map<number, Set<number>>;
-  legalDefensiveByTarget: Map<number, Set<number>>;
-  blockReasonsByKey: Map<string, LegalEdgeBlockReason[]>;
+export type LegalOpponentCounts = { outgoing: number; incoming: number; either: number };
+
+export type LocalLegality = {
+  countsByNationId: ReadonlyMap<number, LegalOpponentCounts>;
+  isLegal: (declarerId: number, targetId: number) => boolean;
+  reasons: (declarerId: number, targetId: number) => LegalEdgeBlockReason[] | undefined;
 };
 
-// Per-directed-pair cache reused across calls so unchanged pairs skip the
-// `evaluatePairLegality` allocation. Hand a stable cache object in via
-// `computeLocalLegalEdges({ cache })`; the function mutates entries in
-// place. For a 200×200 population, editing one nation only invalidates the
-// O(N) pairs that touch it; the remaining O(N²) pairs reuse cached reasons.
-type LegalEdgeCacheEntry = {
-  declarerView: BlitzEffectiveNationMathView;
-  targetView: BlitzEffectiveNationMathView;
-  declarerSlotsRemaining: number;
-  targetSlotsRemaining: number;
-  pairLockoutActive: boolean | null;
-  sideModeOrdinal: number;
-  rules: BlitzMilitaryRules;
-  reasons: LegalEdgeBlockReason[];
+export const EMPTY_LOCAL_LEGALITY: LocalLegality = {
+  countsByNationId: new Map(),
+  isLegal: () => false,
+  reasons: () => undefined,
 };
-export type LocalLegalEdgesCache = {
-  entries: Map<string, LegalEdgeCacheEntry>;
-};
-export function createLocalLegalEdgesCache(): LocalLegalEdgesCache {
-  return { entries: new Map() };
-}
 
 export type BlitzNationLabel = Pick<BlitzNationRow, "nationName" | "allianceId" | "allianceName">;
 
@@ -83,7 +73,7 @@ export function formatNationLabel(nationId: number, labelById: Map<number, Blitz
 }
 
 export function isInWarRange(declarerScore: number, targetScore: number, rules: BlitzMilitaryRules): boolean {
-  if (declarerScore <= 0 || targetScore <= 0) {
+  if (!validScore(declarerScore) || !validScore(targetScore)) {
     return false;
   }
   return targetScore >= declarerScore * rules.warRangeMin && targetScore <= declarerScore * rules.warRangeMax;
@@ -95,63 +85,143 @@ function isPairLegalForSideMode(sideModeOrdinal: number, declarerOnAttackerSide:
   return true;
 }
 
-function recordLegal(map: Map<number, Set<number>>, key: number, value: number): void {
-  const bucket = map.get(key) ?? new Set<number>();
-  bucket.add(value);
-  map.set(key, bucket);
+function validScore(score: number): boolean {
+  return Number.isFinite(score) && score > 0;
 }
 
-function evaluatePairLegality(options: {
-  declarer: BlitzNationRow;
-  target: BlitzNationRow;
-  declarerEffective: BlitzEffectiveNationMathView;
-  targetEffective: BlitzEffectiveNationMathView;
-  declarerOnAttackerSide: boolean;
-  rules: BlitzMilitaryRules;
-  sideModeOrdinal: number;
-  declarerSlotsRemaining: number;
-  targetSlotsRemaining: number;
-  pairLockoutActive: boolean | null;
-}): LegalEdgeBlockReason[] {
-  const reasons: LegalEdgeBlockReason[] = [];
-  if (!isPairLegalForSideMode(options.sideModeOrdinal, options.declarerOnAttackerSide)) {
-    reasons.push("side-mode");
+type NationEligibility = {
+  id: number;
+  side: 0 | 1;
+  score: number;
+  outgoingBlocks: LegalEdgeBlockReason[];
+  incomingBlocks: LegalEdgeBlockReason[];
+};
+
+/** Independent nation constraints, shared by range counts and detailed pair validation. */
+function nationEligibility(
+  row: BlitzNationRow,
+  effective: BlitzEffectiveNationMathView,
+  side: 0 | 1,
+  sideModeOrdinal: number,
+  slots: DraftSlotUse,
+): NationEligibility {
+  const vm = (effective.vmTurns ?? 0) > 0;
+  const outgoingBlocks: LegalEdgeBlockReason[] = [];
+  const incomingBlocks: LegalEdgeBlockReason[] = [];
+  if (!isPairLegalForSideMode(sideModeOrdinal, side === 0)) outgoingBlocks.push("side-mode");
+  if (vm) {
+    outgoingBlocks.push("declarer-vm");
+    incomingBlocks.push("target-vm");
   }
-  if (!isInWarRange(options.declarerEffective.effectiveScore, options.targetEffective.effectiveScore, options.rules)) {
-    reasons.push("outside-score-range");
-  }
-  if ((options.declarerEffective.vmTurns ?? 0) > 0) {
-    reasons.push("declarer-vm");
-  }
-  if ((options.targetEffective.vmTurns ?? 0) > 0) {
-    reasons.push("target-vm");
-  }
-  // P&W rule: beige nations may DECLARE freely; only the target's beige
-  // state blocks the edge. Declarer beige is intentionally not in this list.
-  if ((options.targetEffective.beigeTurns ?? 0) > 0) {
-    reasons.push("target-beige");
-  }
-  if (options.declarerEffective.activeOrdinal === 1) {
-    reasons.push("declarer-inactive");
-  }
-  if (options.targetEffective.activeOrdinal === 1) {
-    reasons.push("target-inactive");
-  }
-  if (options.pairLockoutActive === true) {
-    reasons.push("active-war-pair");
-  } else if (options.pairLockoutActive === false) {
-    reasons.push("recent-war-pair");
-  }
-  if (options.declarerSlotsRemaining <= 0) {
-    reasons.push("declarer-no-offensive-slot");
-  }
-  if (options.targetSlotsRemaining <= 0) {
-    reasons.push("target-no-defensive-slot");
-  }
-  return reasons;
+  if ((effective.beigeTurns ?? 0) > 0) incomingBlocks.push("target-beige");
+  if (effective.activeOrdinal === 1) outgoingBlocks.push("declarer-inactive");
+  if (slots.offensive <= 0) outgoingBlocks.push("declarer-no-offensive-slot");
+  if (slots.defensive <= 0) incomingBlocks.push("target-no-defensive-slot");
+  return { id: row.nationId, side, score: effective.effectiveScore, outgoingBlocks, incomingBlocks };
 }
 
-export function computeLocalLegalEdges(options: {
+/** Adjust the backend's opening free-slot lanes only for wars still present in
+ * that response and newly excluded in the local draft. A new response has
+ * already applied its exclusions, so no slot can be released twice. */
+export function applyLocalWarExclusions(
+  rows: BlitzNationRow[],
+  existingWars: readonly BlitzExistingWar[],
+  excludedWarIds: ReadonlySet<number>,
+  defensiveSlotCap: number,
+): BlitzNationRow[] {
+  if (!excludedWarIds.size) return rows;
+  const released = new Map<number, DraftSlotUse>();
+  const retained = new Map<number, DraftSlotUse>();
+  for (const war of existingWars) {
+    const counts = excludedWarIds.has(war.warId) ? released : retained;
+    bumpDraftSlot(counts, war.attackerNationId, "offensive");
+    bumpDraftSlot(counts, war.defenderNationId, "defensive");
+  }
+  return rows.map(row => {
+    const slots = released.get(row.nationId);
+    const stillOccupied = retained.get(row.nationId) ?? ZERO_DRAFT_SLOTS;
+    return slots ? {
+      ...row,
+      freeOffensiveSlots: Math.max(0, Math.min(row.maxOffensiveSlots - stillOccupied.offensive, row.freeOffensiveSlots + slots.offensive)),
+      freeDefensiveSlots: Math.max(0, Math.min(defensiveSlotCap - stillOccupied.defensive, row.freeDefensiveSlots + slots.defensive)),
+    } : row;
+  });
+}
+
+/** Active locks are reciprocally removed only for a returned war explicitly
+ * excluded from the scenario. Historical locks and unmodeled active wars stay. */
+export function applyLocalPairExclusions(
+  lockouts: BlitzPairLockout[],
+  existingWars: readonly BlitzExistingWar[],
+  excludedWarIds: ReadonlySet<number>,
+): BlitzPairLockout[] {
+  if (!excludedWarIds.size) return lockouts;
+  const removed = new Set<string>();
+  const retained = new Set<string>();
+  for (const war of existingWars) {
+    const store = excludedWarIds.has(war.warId) ? removed : retained;
+    store.add(directedWarKey(war.attackerNationId, war.defenderNationId));
+    store.add(directedWarKey(war.defenderNationId, war.attackerNationId));
+  }
+  return lockouts.filter(lock => {
+    const key = directedWarKey(lock.declarerNationId, lock.targetNationId);
+    return !lock.active || !removed.has(key) || retained.has(key);
+  });
+}
+
+export type DraftSlotUse = { offensive: number; defensive: number };
+const ZERO_DRAFT_SLOTS: DraftSlotUse = { offensive: 0, defensive: 0 };
+
+function bumpDraftSlot(map: Map<number, DraftSlotUse>, nationId: number, key: keyof DraftSlotUse) {
+  const bucket = map.get(nationId) ?? { offensive: 0, defensive: 0 };
+  bucket[key] += 1;
+  map.set(nationId, bucket);
+}
+
+/** New opening declarations only; existing wars are already in free-slot lanes. */
+export function indexDraftSlots(facts: readonly DirectedWarFact[]): Map<number, DraftSlotUse> {
+  const result = new Map<number, DraftSlotUse>();
+  for (const fact of facts) {
+    if (fact.source !== "assignment" && fact.source !== "manual") continue;
+    bumpDraftSlot(result, fact.declarerNationId, "offensive");
+    bumpDraftSlot(result, fact.targetNationId, "defensive");
+  }
+  return result;
+}
+
+export function remainingDraftSlots(row: BlitzNationRow | undefined, used: DraftSlotUse = ZERO_DRAFT_SLOTS): DraftSlotUse {
+  if (!row) return ZERO_DRAFT_SLOTS;
+  return {
+    offensive: Math.max(0, row.freeOffensiveSlots - used.offensive),
+    defensive: Math.max(0, row.freeDefensiveSlots - used.defensive),
+  };
+}
+
+type ScorePools = {
+  outgoing: number[];
+  incoming: number[];
+  both: number[];
+};
+
+function firstIndex(scores: readonly number[], predicate: (score: number) => boolean): number {
+  let low = 0;
+  let high = scores.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (predicate(scores[mid])) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/**
+ * A single immutable draft eligibility index, not an all-pairs graph. Compute
+ * exact counts from sorted role-eligible scores, then correct the sparse
+ * exceptional pairs (cooldowns/active and planned pairs).
+ * Build O(N log N + W + L), space O(N + W + L). Each direct pair is O(1);
+ * a focused roster visits only the opposing rows it needs.
+ */
+export function indexLocalLegality(options: {
   attackerRows: readonly BlitzNationRow[];
   defenderRows: readonly BlitzNationRow[];
   effectiveNationById: Map<number, BlitzEffectiveNationMathView>;
@@ -160,114 +230,114 @@ export function computeLocalLegalEdges(options: {
   rules: BlitzMilitaryRules;
   sideModeOrdinal: number;
   passthroughEffective: (row: BlitzNationRow) => BlitzEffectiveNationMathView;
-  cache?: LocalLegalEdgesCache;
-}): LocalLegalEdges {
-  const legalOffensiveByDeclarer = new Map<number, Set<number>>();
-  const legalDefensiveByTarget = new Map<number, Set<number>>();
-  const blockReasonsByKey = new Map<string, LegalEdgeBlockReason[]>();
-  const cacheEntries = options.cache?.entries;
-  const seenKeys = cacheEntries ? new Set<string>() : null;
+}): LocalLegality {
+  const { rules } = options;
+  const nodes = new Map<number, NationEligibility>();
+  const pools: [ScorePools, ScorePools] = [
+    { outgoing: [], incoming: [], both: [] },
+    { outgoing: [], incoming: [], both: [] },
+  ];
+  const slotUse = indexDraftSlots(options.warFacts);
+  const addRows = (rows: readonly BlitzNationRow[], side: 0 | 1) => {
+    for (const row of rows) {
+      const node = nationEligibility(row,
+        options.effectiveNationById.get(row.nationId) ?? options.passthroughEffective(row),
+        side, options.sideModeOrdinal, remainingDraftSlots(row, slotUse.get(row.nationId)));
+      nodes.set(node.id, node);
+      if (!validScore(node.score)) continue;
+      const outgoing = !node.outgoingBlocks.length;
+      const incoming = !node.incomingBlocks.length;
+      if (outgoing) pools[side].outgoing.push(node.score);
+      if (incoming) pools[side].incoming.push(node.score);
+      if (outgoing && incoming) pools[side].both.push(node.score);
+    }
+  };
+  addRows(options.attackerRows, 0);
+  addRows(options.defenderRows, 1);
+  for (const pool of pools)
+    for (const scores of [pool.outgoing, pool.incoming, pool.both]) scores.sort((a, b) => a - b);
 
-  const effectiveFor = (row: BlitzNationRow): BlitzEffectiveNationMathView =>
-    options.effectiveNationById.get(row.nationId) ?? options.passthroughEffective(row);
-
-  const pairLockoutByKey = new Map<string, BlitzPairLockout>();
-  options.pairLockouts.forEach((lockout) => {
-    pairLockoutByKey.set(directedWarKey(lockout.declarerNationId, lockout.targetNationId), lockout);
-  });
-
-  // Slot accounting matches `countDraftSlotUse` in BlitzNationTable so the
-  // hover legality and the off|def column count from the same source of
-  // truth.
-  const draftSlotUseByNationId = new Map<number, { offensive: number; defensive: number }>();
-  options.warFacts.forEach((fact) => {
-    if (fact.source === "existing") return;
-    const declarerBucket = draftSlotUseByNationId.get(fact.declarerNationId) ?? { offensive: 0, defensive: 0 };
-    declarerBucket.offensive += 1;
-    draftSlotUseByNationId.set(fact.declarerNationId, declarerBucket);
-    const targetBucket = draftSlotUseByNationId.get(fact.targetNationId) ?? { offensive: 0, defensive: 0 };
-    targetBucket.defensive += 1;
-    draftSlotUseByNationId.set(fact.targetNationId, targetBucket);
-  });
-
-  const slotsRemaining = (row: BlitzNationRow): { offensive: number; defensive: number } => {
-    const used = draftSlotUseByNationId.get(row.nationId) ?? { offensive: 0, defensive: 0 };
-    return {
-      offensive: Math.max(0, row.freeOffensiveSlots - used.offensive),
-      defensive: Math.max(0, row.freeDefensiveSlots - used.defensive),
-    };
+  const lockouts = new Map<string, boolean>();
+  const plannedPairs = new Set<string>();
+  const exceptionalNeighbors = new Map<number, Set<number>>();
+  const notePair = (a: number, b: number) => {
+    for (const [id, other] of [[a, b], [b, a]]) {
+      const neighbors = exceptionalNeighbors.get(id) ?? new Set<number>();
+      neighbors.add(other);
+      exceptionalNeighbors.set(id, neighbors);
+    }
+  };
+  for (const lock of options.pairLockouts) {
+    lockouts.set(directedWarKey(lock.declarerNationId, lock.targetNationId), lock.active);
+    notePair(lock.declarerNationId, lock.targetNationId);
+  }
+  for (const fact of options.warFacts) {
+    if (fact.source !== "assignment" && fact.source !== "manual") continue;
+    const a = fact.declarerNationId;
+    const b = fact.targetNationId;
+    // A new war reserves the pair in both directions.
+    plannedPairs.add(directedWarKey(a, b));
+    plannedPairs.add(directedWarKey(b, a));
+    notePair(a, b);
+  }
+  const rawLegal = (a: NationEligibility | undefined, b: NationEligibility | undefined) =>
+    !!a && !!b && a.side !== b.side && !a.outgoingBlocks.length && !b.incomingBlocks.length
+    && isInWarRange(a.score, b.score, rules);
+  const blocked = (a: number, b: number) => {
+    const key = directedWarKey(a, b);
+    return lockouts.has(key) || plannedPairs.has(key);
+  };
+  const isLegal = (a: number, b: number) => rawLegal(nodes.get(a), nodes.get(b)) && !blocked(a, b);
+  const reasons = (a: number, b: number): LegalEdgeBlockReason[] | undefined => {
+    const declarer = nodes.get(a);
+    const target = nodes.get(b);
+    if (!declarer || !target || declarer.side === target.side) return undefined;
+    const result = [...declarer.outgoingBlocks, ...target.incomingBlocks];
+    if (!isInWarRange(declarer.score, target.score, rules)) result.push("outside-score-range");
+    const key = directedWarKey(a, b);
+    if (plannedPairs.has(key)) result.push("planned-war-pair");
+    const active = lockouts.get(key);
+    if (active === true) result.push("active-war-pair");
+    else if (active === false) result.push("recent-war-pair");
+    return result;
   };
 
-  const evaluate = (declarer: BlitzNationRow, target: BlitzNationRow, declarerOnAttackerSide: boolean): void => {
-    const key = directedWarKey(declarer.nationId, target.nationId);
-    if (blockReasonsByKey.has(key)) return;
-    const declarerEffective = effectiveFor(declarer);
-    const targetEffective = effectiveFor(target);
-    const declarerSlots = slotsRemaining(declarer);
-    const targetSlots = slotsRemaining(target);
-    const pairLockoutActive = pairLockoutByKey.get(key)?.active ?? null;
-
-    let reasons: LegalEdgeBlockReason[] | undefined;
-    const cached = cacheEntries?.get(key);
-    if (
-      cached
-      && cached.declarerView === declarerEffective
-      && cached.targetView === targetEffective
-      && cached.declarerSlotsRemaining === declarerSlots.offensive
-      && cached.targetSlotsRemaining === targetSlots.defensive
-      && cached.pairLockoutActive === pairLockoutActive
-      && cached.sideModeOrdinal === options.sideModeOrdinal
-      && cached.rules === options.rules
-    ) {
-      reasons = cached.reasons;
-    } else {
-      reasons = evaluatePairLegality({
-        declarer,
-        target,
-        declarerEffective,
-        targetEffective,
-        declarerOnAttackerSide,
-        rules: options.rules,
-        sideModeOrdinal: options.sideModeOrdinal,
-        declarerSlotsRemaining: declarerSlots.offensive,
-        targetSlotsRemaining: targetSlots.defensive,
-        pairLockoutActive,
-      });
-      cacheEntries?.set(key, {
-        declarerView: declarerEffective,
-        targetView: targetEffective,
-        declarerSlotsRemaining: declarerSlots.offensive,
-        targetSlotsRemaining: targetSlots.defensive,
-        pairLockoutActive,
-        sideModeOrdinal: options.sideModeOrdinal,
-        rules: options.rules,
-        reasons,
-      });
-    }
-    seenKeys?.add(key);
-
-    if (reasons.length === 0) {
-      recordLegal(legalOffensiveByDeclarer, declarer.nationId, target.nationId);
-      recordLegal(legalDefensiveByTarget, target.nationId, declarer.nationId);
-    }
-    blockReasonsByKey.set(key, reasons);
-  };
-
-  options.attackerRows.forEach((attacker) => {
-    options.defenderRows.forEach((defender) => {
-      evaluate(attacker, defender, true);
-      evaluate(defender, attacker, false);
-    });
-  });
-
-  // Drop cache entries for pairs that no longer exist (population changes).
-  if (cacheEntries && seenKeys) {
-    for (const key of Array.from(cacheEntries.keys())) {
-      if (!seenKeys.has(key)) cacheEntries.delete(key);
+  const countsByNationId = new Map<number, LegalOpponentCounts>();
+  for (const node of nodes.values()) {
+    const count = { outgoing: 0, incoming: 0, either: 0 };
+    countsByNationId.set(node.id, count);
+    if (!validScore(node.score)) continue;
+    const other = pools[1 - node.side];
+    const outgoing = !node.outgoingBlocks.length;
+    const incoming = !node.incomingBlocks.length;
+    const lowerForward = node.score * rules.warRangeMin;
+    const upperForward = node.score * rules.warRangeMax;
+    // Use the exact forward inequalities in reverse queries (rather than
+    // division), including a score exactly on a floating-point boundary.
+    if (outgoing) count.outgoing = Math.max(0,
+      firstIndex(other.incoming, s => s > upperForward)
+      - firstIndex(other.incoming, s => s >= lowerForward));
+    if (incoming) count.incoming = Math.max(0,
+      firstIndex(other.outgoing, s => s * rules.warRangeMin > node.score)
+      - firstIndex(other.outgoing, s => s * rules.warRangeMax >= node.score));
+    const overlap = outgoing && incoming ? Math.max(0,
+      firstIndex(other.both, s => s > upperForward || s * rules.warRangeMin > node.score)
+      - firstIndex(other.both, s => s >= lowerForward && s * rules.warRangeMax >= node.score)) : 0;
+    count.either = count.outgoing + count.incoming - overlap;
+    // A directed lock may still allow its inverse. Subtract the union only
+    // when neither direction survives, not once for each blocked direction.
+    for (const otherId of exceptionalNeighbors.get(node.id) ?? []) {
+      const opponent = nodes.get(otherId);
+      const rawOut = rawLegal(node, opponent);
+      const rawIn = rawLegal(opponent, node);
+      const legalOut = rawOut && !blocked(node.id, otherId);
+      const legalIn = rawIn && !blocked(otherId, node.id);
+      if (rawOut && !legalOut) count.outgoing--;
+      if (rawIn && !legalIn) count.incoming--;
+      if ((rawOut || rawIn) && !legalOut && !legalIn) count.either--;
     }
   }
-
-  return { legalOffensiveByDeclarer, legalDefensiveByTarget, blockReasonsByKey };
+  return { countsByNationId, isLegal, reasons };
 }
 
 const LOCAL_BLOCK_REASON_LABELS: Record<LegalEdgeBlockReason, string> = {
@@ -276,8 +346,8 @@ const LOCAL_BLOCK_REASON_LABELS: Record<LegalEdgeBlockReason, string> = {
   "target-vm": "target in vacation mode",
   "target-beige": "target on beige",
   "declarer-inactive": "declarer forced inactive",
-  "target-inactive": "target forced inactive",
   "active-war-pair": "active war on same opponent pair",
+  "planned-war-pair": "same pair already assigned",
   "recent-war-pair": "war on same opponent pair within the lockout window",
   "declarer-no-offensive-slot": "declarer has no free offensive slot",
   "target-no-defensive-slot": "target has no free defensive slot",
@@ -317,10 +387,6 @@ export function formatLocalBlockReason(
     case "declarer-inactive":
       return declarer
         ? `${formatNationLabel(declarer.nationId, lookupByNationId)} is forced inactive`
-        : LOCAL_BLOCK_REASON_LABELS[reason];
-    case "target-inactive":
-      return target
-        ? `${formatNationLabel(target.nationId, lookupByNationId)} is forced inactive`
         : LOCAL_BLOCK_REASON_LABELS[reason];
     case "active-war-pair":
       return declarer && target
@@ -371,19 +437,4 @@ export function buildOpponentLookupFromFacts(facts: readonly DirectedWarFact[]):
     nationId,
     Array.from(opponents).sort((left, right) => left - right),
   ]));
-}
-
-export function countDraftSlotUse(facts: readonly DirectedWarFact[], nationId: number): { offensive: number; defensive: number } {
-  return facts.reduce((counts, fact) => {
-    if (fact.source === "existing") {
-      return counts;
-    }
-    if (fact.declarerNationId === nationId) {
-      counts.offensive += 1;
-    }
-    if (fact.targetNationId === nationId) {
-      counts.defensive += 1;
-    }
-    return counts;
-  }, { offensive: 0, defensive: 0 });
 }

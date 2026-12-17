@@ -218,11 +218,11 @@ describe("RoleManagementPage sidebar", () => {
 
         const labels = config.items.map((item) => item.label);
         expect(labels).toContain("Role aliases");
-        expect(labels).toContain("Autorole");
+        expect(labels).toContain("Automatic roles");
         expect(labels).toContain("Alliance, city, and tax roles");
-        expect(labels).toContain("AUTO_ROLE settings");
-        expect(labels).toContain("Single member");
-        expect(labels).toContain("Whole guild");
+        expect(labels).toContain("Automatic role settings");
+        expect(screen.getByRole("option", { name: "Single member" })).toBeTruthy();
+        expect(screen.getByRole("option", { name: "Whole server" })).toBeTruthy();
         expect(labels).toContain("Alliance roles");
         expect(labels).toContain("City roles");
         expect(labels).toContain("Tax roles");
@@ -230,20 +230,21 @@ describe("RoleManagementPage sidebar", () => {
         expect(labels).toContain("AUTOROLE_ALLIANCES");
         expect(labels).not.toContain("AUTOROLE_TOP_X");
 
-        const settingsSection = config.items.find((item) => item.label === "AUTO_ROLE settings");
+        const settingsSection = config.items.find((item) => item.label === "Automatic role settings");
         const visibleSettingItem = config.items.find((item) => item.label === "AUTOROLE_ALLIANCES");
         expect(settingsSection?.level).toBe(0);
         expect(visibleSettingItem?.level).toBe(1);
         expect(visibleSettingItem?.status).toBe("disabled");
     });
 
-    it("renders role alias descriptions as secondary text", () => {
+    it("keeps alias descriptions available on demand instead of repeating them in the list", () => {
         render(
             <MemoryRouter initialEntries={["/server/roles"]}>
                 <RoleManagementPage />
             </MemoryRouter>,
         );
 
-        expect(screen.getByText(LOCUTUS_ROLE_DESCRIPTIONS[0])).not.toBeNull();
+        expect(screen.queryByText(LOCUTUS_ROLE_DESCRIPTIONS[0])).toBeNull();
+        expect(screen.getByRole("button", { name: "REGISTERED help" })).toBeTruthy();
     });
 });

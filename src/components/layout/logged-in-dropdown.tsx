@@ -32,11 +32,11 @@ export default function LoggedInDropdown() {
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem>
+                <DropdownMenuItem asChild>
                     <ContextPreservingLink className="w-full" to="/guild_select">{session.guild ?
                         <SwitchGuild session={session} /> : "Select Guild"}</ContextPreservingLink>
                 </DropdownMenuItem>
-                <DropdownMenuItem>
+                <DropdownMenuItem asChild>
                     <ContextPreservingLink to="/logout" className="w-full">
                         Logout</ContextPreservingLink>
                 </DropdownMenuItem>

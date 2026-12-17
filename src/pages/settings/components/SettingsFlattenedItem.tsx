@@ -1,10 +1,13 @@
 import type { FlattenedSettingsItem, SettingRow } from "../settingsDomain";
+import type { ChannelChoice } from "../defenseChannelChoices";
 import SettingsCategorySection, { SettingsCategoryHeader, SettingsSubgroupHeader } from "./SettingsCategorySection";
 
 export default function SettingsFlattenedItem({
     item,
     showCategorySeparator,
     isHighlighted,
+    showGroupContext = false,
+    channelDirectory,
     onEdit,
     onShowHelp,
     onRefreshSetting,
@@ -12,6 +15,8 @@ export default function SettingsFlattenedItem({
     item: FlattenedSettingsItem;
     showCategorySeparator: boolean;
     isHighlighted: boolean;
+    showGroupContext?: boolean;
+    channelDirectory?: readonly ChannelChoice[];
     onEdit: (row: SettingRow) => void;
     onShowHelp: (row: SettingRow) => void;
     onRefreshSetting: (settingKey: string) => void;
@@ -39,6 +44,8 @@ export default function SettingsFlattenedItem({
                         row={item.row}
                         subgroupPosition={item.subgroupPosition}
                         isHighlighted={isHighlighted}
+                        showGroupContext={showGroupContext}
+                        channelDirectory={channelDirectory}
                         onEdit={onEdit}
                         onShowHelp={onShowHelp}
                         onRefreshSetting={onRefreshSetting}

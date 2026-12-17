@@ -13,7 +13,7 @@ function getRadio(name: string) {
 }
 
 describe("ArgInput boolean serialization", () => {
-  it("omits false output for optional binary booleans", () => {
+  it("distinguishes default from explicit false for optional binary booleans", () => {
     const setOutputValue = vi.fn();
 
     render(
@@ -30,6 +30,8 @@ describe("ArgInput boolean serialization", () => {
     expect(setOutputValue).toHaveBeenLastCalledWith("enabled", "True");
 
     fireEvent.click(getRadio("False"));
+    expect(setOutputValue).toHaveBeenLastCalledWith("enabled", "False");
+    fireEvent.click(getRadio("Default"));
     expect(setOutputValue).toHaveBeenLastCalledWith("enabled", "");
   });
 

@@ -12,12 +12,14 @@
       "node"
     ]
   },
+  "files": ["src/lib/commands.ts"],
   "include": [
     "vite.config.ts",
     "vitest.config.ts",
     "env.*.ts",
     "scripts/**/*.ts",
-    "scripts/**/*.cjs"
+    "scripts/**/*.cjs",
+    "lab/**/*.ts"
   ],
   "exclude": [
     "node_modules",

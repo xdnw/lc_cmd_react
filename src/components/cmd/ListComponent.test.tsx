@@ -319,6 +319,60 @@ describe("ListComponent keyboard contract", () => {
     expect(input.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("repositions the open picker on anchor and panel resize, and releases its observer on close", async () => {
+    const disconnect = vi.fn();
+    const observe = vi.fn();
+    let triggerResize = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        triggerResize = () => callback([], this as unknown as ResizeObserver);
+      }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    let anchorTop = 100;
+    let anchorHeight = 32;
+    let panelHeight = 100;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-command-popup-open")) return new DOMRect(20, anchorTop, 250, anchorHeight);
+      if (this.getAttribute("role") === "listbox") return new DOMRect(20, 0, 250, panelHeight);
+      return originalRect.call(this);
+    });
+    try {
+      const { unmount } = render(<ListComponent argName="nations" options={buildOptions(5)}
+        isMulti initialValue="" setOutputValue={vi.fn()} />);
+      const input = screen.getByRole("combobox");
+      fireEvent.focus(input);
+      const popup = screen.getByRole("listbox");
+      expect(popup.style.top).toBe("136px");
+      expect(observe).toHaveBeenCalledWith(input.closest("[data-command-popup-open]"));
+      expect(observe).toHaveBeenCalledWith(popup);
+
+      // A chip row wraps without any viewport resize or scroll.
+      anchorHeight = 60;
+      triggerResize();
+      await waitFor(() => expect(popup.style.top).toBe("164px"));
+      expect(input.getAttribute("aria-expanded")).toBe("true");
+
+      // Near the bottom the popup opens above, and a short filtered
+      // result must remain attached to the field rather than floating away.
+      anchorTop = window.innerHeight - 80;
+      triggerResize();
+      await waitFor(() => expect(popup.style.top).toBe(`${anchorTop - 104}px`));
+      panelHeight = 32;
+      triggerResize();
+      await waitFor(() => expect(popup.style.top).toBe(`${anchorTop - 36}px`));
+
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(disconnect).toHaveBeenCalled();
+      unmount();
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("blurs the input when Escape is pressed after the popup is already closed", async () => {
     const setOutputValue = vi.fn();
 

@@ -16,10 +16,10 @@ export type TableSelectionOption = {
 
 export type TableCellView =
     | { kind: "empty" }
-    | { kind: "text"; text: string; tone?: "default" | "muted" | "danger"; monospace?: boolean }
-    | { kind: "number"; text: string; value: number; tone?: "default" | "muted" | "danger" }
-    | { kind: "money"; text: string; value: number; tone?: "default" | "muted" | "danger" }
-    | { kind: "date"; text: string; value: number | null }
+    | { kind: "text"; text: string; narrowText?: string; tone?: "default" | "muted" | "danger"; monospace?: boolean }
+    | { kind: "number"; text: string; narrowText?: string; value: number; tone?: "default" | "muted" | "danger" }
+    | { kind: "money"; text: string; narrowText?: string; value: number; tone?: "default" | "muted" | "danger" }
+    | { kind: "date"; text: string; narrowText?: string; value: number | null }
     | { kind: "boolean"; value: boolean; trueLabel?: string; falseLabel?: string }
     | { kind: "badge"; text: string; tone?: "default" | "success" | "warning" | "danger" }
     | { kind: "link"; text: string; href: string; external?: boolean }
@@ -31,6 +31,8 @@ export type TableCellView =
           args?: TableCellActionArgs;
           disabled?: boolean;
           title?: string;
+          /** This action explicitly toggles the owning row’s detail region. */
+          controlsRowDetails?: boolean;
       }
     | { kind: "stack"; items: TableCellView[] }
     | { kind: "custom"; rendererKey: string; props: Record<string, JSONValue> };
@@ -86,6 +88,17 @@ export type TableSort = {
     dir: "asc" | "desc";
 };
 
+/** Ordered precedence; a single key retains the existing public representation. */
+export type TableSortOrder = TableSort | TableSort[] | null;
+
+export function getSortItems(sort: TableSortOrder | undefined): TableSort[] {
+    return sort == null ? [] : Array.isArray(sort) ? sort : [sort];
+}
+
+export function toSortOrder(items: TableSort[]): TableSortOrder {
+    return items.length === 0 ? null : items.length === 1 ? items[0] : items;
+}
+
 export type TableViewState = {
     sort: Array<{ columnKey: TableColumnKey; dir: "asc" | "desc" }>;
     order?: TableColumnKey[];
@@ -118,8 +131,10 @@ export type TableViewport = {
 };
 
 export type TableQueryState = {
-    sort: TableSort | null;
+    sort: TableSortOrder;
     filters: Record<string, string>;
+    /** Optional view restriction within the committed provider population; empty means no matches. */
+    matchingRowIds?: readonly TableRowId[];
     pageIndex: number;
     pageSize: TablePageSize;
     visibleColumnKeys: TableColumnKey[];
@@ -135,7 +150,7 @@ export type TableControllerState = TableQueryState & {
 
 export type TableBootstrapResult = {
     columns: TableColumnDefinition[];
-    defaultSort: TableSort | null;
+    defaultSort: TableSortOrder;
     defaultVisibleColumnKeys: TableColumnKey[];
     rowCount: number;
 };
@@ -158,6 +173,8 @@ export type TablePageResult = {
     filteredRowCount: number;
     allFilteredRowsSelected: boolean;
     filteredRowIds?: TableRowId[];
+    /** Actual returned position after clamping/fallback, not the requested viewport. */
+    windowStart?: number;
     rows: TablePageRow[];
     summaryByColumnKey: TableSummaryByColumnKey;
 };
@@ -166,6 +183,10 @@ export type TableExportResult = {
     columns: string[];
     rows: TableExportCell[][];
 };
+
+export class TableSelectionUnavailableError extends Error {
+    constructor() { super("Some selected records are unavailable. Review selection."); }
+}
 
 export interface TableDataProvider {
     bootstrap(): Promise<TableBootstrapResult>;
@@ -176,7 +197,7 @@ export interface TableDataProvider {
         state: TableQueryState,
     ): Promise<TablePageRow | null>;
     getFilteredRowIds(state: TableQueryState): Promise<TableRowId[]>;
-    exportRows(state: TableQueryState): Promise<TableExportResult>;
+    exportRows(state: TableQueryState, exactRowIds?: readonly TableRowId[]): Promise<TableExportResult>;
 }
 
 function defaultTextForView(view: TableCellView): string {

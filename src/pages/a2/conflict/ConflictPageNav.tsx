@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { tabItemClassName, tabStripClassName } from "@/components/ui/tabs";
 import { Link, useLocation } from "react-router-dom";
 
 const pages = [
@@ -10,15 +10,13 @@ export default function ConflictPageNav() {
     const location = useLocation();
 
     return (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <nav aria-label="Conflict views" className={`${tabStripClassName} mb-2 w-full`}>
             {pages.map((page) => {
                 const active = location.pathname === page.path;
                 return (
-                    <Button key={page.path} asChild variant={active ? "default" : "outline"} size="sm">
-                        <Link to={page.path}>{page.label}</Link>
-                    </Button>
+                    <Link key={page.path} to={page.path} aria-current={active ? "page" : undefined} className={tabItemClassName(active)}>{page.label}</Link>
                 );
             })}
-        </div>
+        </nav>
     );
 }

@@ -1,6 +1,6 @@
 export const REGEX_PATTERN = {
     NUMBER_LIST: "^\\d+(?:[\\s,]+\\d+)*$",
-    SPREADSHEET: "^(sheet:[A-Za-z0-9]+(?:,\\d+)?|https://docs\\.google\\.com/spreadsheets/d/[A-Za-z0-9_-]+/edit(?:#gid=\\d+)?)(?:\\?.*)?$",
+    SPREADSHEET: "^(?:sheet:[A-Za-z0-9_-]+(?:[,;:#][^\\r\\n]+)?|https://docs\\.google\\.com/spreadsheets/d/[A-Za-z0-9_-]+/edit(?:\\?[^#\\s]*)?(?:#(?:gid=\\d+|tab=[A-Za-z0-9_-]+))?)$",
     GOOGLE_DOC: "^(?:(?:doc|document):[A-Za-z0-9_-]+|https://docs\\.google\\.com/document/d/[A-Za-z0-9_-]+/edit)(?:\\?.*)?$",
     WAR: "^(?:\\d+|https://politicsandwar.com/nation/war/timeline/war=\\d+)$",
     CHANNEL: "^(https://discord\\.com/channels/\\d+/\\d+/\\d+)$",

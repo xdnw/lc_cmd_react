@@ -131,8 +131,8 @@ function renderResolvedArgInput(resolution: ArgInputResolution, props: ArgProps 
         allowCustomOption={options.custom} preloadOptions={forceMountAll || prewarm} />;
 
     case "boolean":
-      if (resolution.booleanMode === "tri-state") {
-        return <TriStateInput argName={argName} initialValue={currentValue} setOutputValue={setOutputValue} compact={compact} />;
+      if (resolution.booleanMode === "tri-state" || props.isOptional) {
+        return <TriStateInput argName={argName} initialValue={currentValue} setOutputValue={setOutputValue} compact={compact} optionalBinary={resolution.booleanMode !== "tri-state"} />;
       }
       return <BooleanInput argName={argName} initialValue={currentValue} setOutputValue={setOutputValue} />;
 
@@ -223,6 +223,7 @@ const ArgInput = memo(function ArgInput({ argName, breakdown, min, max, initialV
     compact,
     forceMountAll,
     prewarm,
+    isOptional,
   });
 });
 

@@ -231,6 +231,7 @@ export interface WebSession {
     user_name?: string;
     user_icon?: string;
     user_valid?: boolean;
+    privacy_opt_out?: boolean | null;
     nation?: number;
     nation_name?: string;
     alliance?: number;
@@ -287,6 +288,7 @@ export interface WebTarget {
     active_ms: number;
     color_id: number;
     beige_turns: number;
+    vm_turns: number;
     off: number;
     def: number;
     score: number;
@@ -714,6 +716,7 @@ export interface TaskDetails {
 export interface ConflictAlliances {
     alliance_names: { [index: string]: string };
     conflict_alliances: { [index: string]: number[][] };
+    participant_windows?: { [conflictId: string]: { [allianceId: string]: { startTurn: number | null; endTurn: number | null } } };
 }
 
 export interface ConflictPosts {
@@ -731,6 +734,8 @@ export interface WebConflictStartDetection {
 }
 
 export interface WebVirtualConflict {
+    participantWindows?: { [index: string]: { startTurn: number | null; endTurn: number | null } };
+    revision?: string;
     id: string;
     name: string;
     category: string;
@@ -744,6 +749,7 @@ export interface WebVirtualConflict {
 }
 
 export interface VirtualConflictMeta {
+    revision?: string;
     nationId: number;
     uuid: string;
     dateModified: number;
@@ -751,6 +757,34 @@ export interface VirtualConflictMeta {
 
 export interface WebTreatyChanges {
     treaty_changes: WebTreatyChange[];
+}
+
+export interface WebGrantRequest {
+    id: number;
+    requesterId: number;
+    requesterName: string;
+    receiverId: number;
+    /** NationOrAllianceOrGuild type: 1 nation, 2 alliance, 3 guild. */
+    receiverType: number;
+    receiverName: string;
+    goal: string;
+    reason: string;
+    estimatedAmount?: number[] | null;
+    amountLabel?: string | null;
+    createdAt: number;
+    status: string;
+    resolvedAt: number;
+    resolvedBy: string;
+    resolution?: string | null;
+    canApprove: boolean;
+    canReject: boolean;
+    canRejectSelf: boolean;
+    discordUrl?: string | null;
+}
+
+export interface WebGrantRequests {
+    requests: WebGrantRequest[];
+    nextBefore?: number | null;
 }
 
 export interface WebCurrentTreaties {

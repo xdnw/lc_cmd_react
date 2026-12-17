@@ -17,12 +17,14 @@ export type RankingHydrationRequest = {
 export type RankingHydrationLookup = {
   nationNamesById: Map<number, string>;
   allianceNamesByNationId: Map<number, string>;
+  allianceIdsByNationId: Map<number, number>;
   allianceNamesById: Map<number, string>;
 };
 
 export const EMPTY_RANKING_HYDRATION_LOOKUP: RankingHydrationLookup = {
   nationNamesById: new Map<number, string>(),
   allianceNamesByNationId: new Map<number, string>(),
+  allianceIdsByNationId: new Map<number, number>(),
   allianceNamesById: new Map<number, string>(),
 };
 
@@ -30,23 +32,20 @@ function normalizeRankingIds(ids: readonly number[]): number[] {
   const unique = new Set<number>();
 
   ids.forEach((id) => {
-    if (!Number.isFinite(id) || id <= 0) {
-      return;
-    }
-
-    unique.add(Math.trunc(id));
+    const parsed = parseEntityId(id);
+    if (parsed != null) unique.add(parsed);
   });
 
   return Array.from(unique).sort((left, right) => left - right);
 }
 
 function parseEntityId(value: unknown): number | null {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const parsed = typeof value === "number" || typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     return null;
   }
 
-  return Math.trunc(parsed);
+  return parsed;
 }
 
 function parseEntityName(value: unknown): string | null {
@@ -97,6 +96,7 @@ export function parseRankingHydrationTable(keyType: RankingEntityType, table?: W
   const lookup: RankingHydrationLookup = {
     nationNamesById: new Map<number, string>(),
     allianceNamesByNationId: new Map<number, string>(),
+    allianceIdsByNationId: new Map<number, number>(),
     allianceNamesById: new Map<number, string>(),
   };
 
@@ -107,13 +107,15 @@ export function parseRankingHydrationTable(keyType: RankingEntityType, table?: W
 
     const id = parseEntityId(row[0]);
     const name = parseEntityName(row[1]);
-    if (id == null || !name) {
+    if (id == null) {
       return;
     }
 
     if (keyType === "NATION") {
-      lookup.nationNamesById.set(id, name);
+      if (name) lookup.nationNamesById.set(id, name);
 
+      const allianceId = parseEntityId(row[2]);
+      if (allianceId != null) lookup.allianceIdsByNationId.set(id, allianceId);
       const allianceName = parseEntityName(row[3]);
       if (allianceName) {
         lookup.allianceNamesByNationId.set(id, allianceName);
@@ -121,7 +123,7 @@ export function parseRankingHydrationTable(keyType: RankingEntityType, table?: W
       return;
     }
 
-    lookup.allianceNamesById.set(id, name);
+    if (name) lookup.allianceNamesById.set(id, name);
   });
 
   return lookup;

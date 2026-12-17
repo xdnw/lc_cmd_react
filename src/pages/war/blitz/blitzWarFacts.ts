@@ -29,6 +29,7 @@ export function buildDirectedWarFacts(options: {
     });
   });
 
+  const fixedByPair = new Map(options.manualWars.map(war => [directedWarKey(Number(war.declarerNationId), Number(war.targetNationId)), war]));
   options.assignments.forEach((assignment) => {
     addWarFact(result, {
       key: directedWarKey(assignment.declarerNationId, assignment.targetNationId),
@@ -37,6 +38,8 @@ export function buildDirectedWarFacts(options: {
       targetNationId: assignment.targetNationId,
       warTypeOrdinal: assignment.warTypeOrdinal,
       assignmentSourceOrdinal: assignment.sourceOrdinal,
+      initialAttackTypeOrdinal: assignment.initialAttackTypeOrdinal,
+      manualWarId: fixedByPair.get(directedWarKey(assignment.declarerNationId, assignment.targetNationId))?.id,
     });
   });
 
@@ -66,10 +69,34 @@ export function buildDirectedWarFacts(options: {
   return Array.from(result.values());
 }
 
+/** The opening shown by buildDirectedWarFacts, never existing/trace wars.
+ * Preserve server attack/type metadata where present; manual-only rows have no suggested attack. */
+export function reviewedOpeningAssignments(
+  facts: readonly DirectedWarFact[],
+  assignments: readonly BlitzAssignedWar[],
+): BlitzAssignedWar[] {
+  const byPair = new Map(assignments.map(war => [directedWarKey(war.declarerNationId, war.targetNationId), war]));
+  return facts.flatMap(fact => {
+    if (fact.source === "assignment") {
+      const assignment = byPair.get(fact.key);
+      return assignment ? [assignment] : [];
+    }
+    if (fact.source !== "manual") return [];
+    return [{
+      declarerNationId: fact.declarerNationId,
+      targetNationId: fact.targetNationId,
+      warTypeOrdinal: fact.warTypeOrdinal,
+      sourceOrdinal: 0,
+      initialAttackTypeOrdinal: -1,
+    }];
+  });
+}
+
 export function buildTraceDirectedWarFacts(wars: readonly BlitzWarReplayState[]): DirectedWarFact[] {
   return wars.map((war) => ({
     key: directedWarKey(war.declarerNationId, war.targetNationId),
     source: "trace",
+    traceWar: war,
     declarerNationId: war.declarerNationId,
     targetNationId: war.targetNationId,
     warTypeOrdinal: war.warTypeOrdinal,

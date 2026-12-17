@@ -1,51 +1,51 @@
 import { useSession } from "@/components/api/SessionContext";
+import { useDialog } from "@/components/layout/DialogContext";
+import CommandDialogForm from "@/components/cmd/CommandDialogForm";
+import type { WebTable } from "@/lib/apitypes";
+import type { QueryResult } from "@/lib/BulkQuery";
 import { Button } from "@/components/ui/button";
+import { RENDERERS } from "@/components/ui/renderers";
 import { PERMISSION, TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import type { JSONValue } from "@/lib/internaltypes";
-import type { ClientColumnOverlay, ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
-import { createTableCellModel } from "@/pages/custom_table/grid/types";
-import BulkActionsToolbar from "@/pages/custom_table/actions/BulkActionsToolbar";
+import type { ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
+import type { ColumnRendererInput } from "@/pages/custom_table/legacyRendererNormalization";
 import { StaticTable } from "@/pages/custom_table/StaticTable";
 import { usePermission } from "@/utils/PermUtil";
 import { serializeIdSet, useIdSelection } from "@/utils/useIdSelection";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConflictPageNav from "./ConflictPageNav";
 import ConflictActionsDialogButton from "./ConflictActionsDialogButton";
-import {
-    CONFLICT_EDIT_PERMISSION_PATH,
-    CONFLICT_SYNC_PERMISSION_PATH,
-    createConflictBulkActions,
-    createConflictRowActions,
-    type ConflictBulkAction,
-    type ConflictRowAction,
-} from "./conflictActions";
+import { CONFLICT_COMMANDS } from "./conflictActions";
+import { featuredConflictPermissionOptions } from "./featuredConflictPermission";
 import {
     conflictColumnRenderers,
     conflictPlaceholderColumns,
+    featuredConflictTableArgs,
+    featuredMembershipTableArgs,
     createConflictRow,
     getConflictRawValue,
-    isConflictRow,
     toConflictId,
-    type ConflictRow,
 } from "./conflictTableSchema";
-import { compareConflictsByEndDateDesc, isConflictActionFrontendUngated } from "./conflictsPageRules";
+import { compareConflictsByEndDateDesc, isOpenEndedTurn } from "./conflictsPageRules";
 import { useConflictAutoOpen } from "./useConflictAutoOpen";
 
-const syncPermissionKey = CONFLICT_SYNC_PERMISSION_PATH.join(" ");
-const editPermissionKey = CONFLICT_EDIT_PERMISSION_PATH.join(" ");
-const syncPermQuery = { command: syncPermissionKey };
-const editPermQuery = { command: editPermissionKey };
-const conflictTableQueryArgs = {
-    type: "Conflict",
-    selection_str: "*",
-    columns: conflictPlaceholderColumns.array(),
-} as const;
-const CONFLICT_ACTIONS_RENDERER_KEY = "conflict-actions";
+const createPermQuery = { command: CONFLICT_COMMANDS.createConflict.join(" ") };
+const conflictTableQueryArgs = featuredConflictTableArgs;
+
+function PublishSelectionForm({ ids, onReadback }: { ids: string; onReadback: () => void }) {
+    const [completed, setCompleted] = useState(false);
+    return <CommandDialogForm commandPath={CONFLICT_COMMANDS.syncWebsite} initialValues={{ conflicts: ids }}
+        filterArguments={arg => arg.name !== "conflicts"}
+        visibleOptionalArguments={["upload_graph", "reinitialize_wars", "reinitialize_graphs"]}
+        draftError={values => String(values.conflicts).split(",").sort().join(",") !== ids.split(",").sort().join(",") ? "Selected conflicts changed." : undefined}
+        showCommandTitle={false} runLabel="Publish selected" runDisabled={completed} onReadback={() => { setCompleted(true); onReadback(); }} />;
+}
 
 export default function Conflicts() {
     const queryClient = useQueryClient();
+    const { showDialog } = useDialog();
 
     // Prefetch permissions during render so they enter the bulk queue in the
     // same synchronous context as LoadTable's useSuspenseQuery fetch.
@@ -54,73 +54,55 @@ export default function Conflicts() {
     const { session } = useSession();
     const isLoggedIn = Boolean(session?.user_valid || session?.nation_valid || session?.registered);
     if (isLoggedIn) {
-        void queryClient.prefetchQuery(bulkQueryOptions(PERMISSION.endpoint, syncPermQuery));
-        void queryClient.prefetchQuery(bulkQueryOptions(PERMISSION.endpoint, editPermQuery));
+        void queryClient.prefetchQuery(featuredConflictPermissionOptions());
+        void queryClient.prefetchQuery(bulkQueryOptions(PERMISSION.endpoint, createPermQuery));
     }
 
-    const { permission: syncPermission, isFetching: syncPermissionFetching, error: syncPermissionError } = usePermission(CONFLICT_SYNC_PERMISSION_PATH, { showDialogOnError: false, enabled: isLoggedIn });
-    const { permission: editPermission, isFetching: editPermissionFetching, error: editPermissionError } = usePermission(CONFLICT_EDIT_PERMISSION_PATH, { showDialogOnError: false, enabled: isLoggedIn });
+    const managementPermission = useQuery({ ...featuredConflictPermissionOptions(), enabled: isLoggedIn });
+    const { permission: createPermission, error: editPermissionError } = usePermission(CONFLICT_COMMANDS.createConflict, { showDialogOnError: false, enabled: isLoggedIn });
 
     const selected = useIdSelection<number>();
-    const [reloadToken, setReloadToken] = useState(0);
     const [renderedRowIds, setRenderedRowIds] = useState<number[]>([]);
+    const [mine, setMine] = useState(false);
+    const myAlliance = session?.alliance ?? 0;
+    const membershipArgs = featuredMembershipTableArgs(myAlliance);
+    const membership = useQuery({ ...bulkQueryOptions(TABLE.endpoint, membershipArgs), enabled: mine && myAlliance > 0 });
+    const mineIds = useMemo(() => new Set((membership.data?.data?.cells?.slice(1) ?? [])
+        .filter(row => row[1] === true || row[1] === 1 || String(row[1]).toLowerCase() === "true")
+        .map(row => Number(row[0]))), [membership.data]);
+    const setFilter = (next: boolean) => { selected.clear(); setMine(next); };
     const conflictOpenersRef = useRef(new Map<number, () => void>());
-    const selectedIdsRef = useRef(selected.selectedIds);
     const columnsInfoRef = useRef<ConfigColumns[] | undefined>(undefined);
     const { targetConflictId, autoOpenIfAvailable } = useConflictAutoOpen();
 
-    useEffect(() => {
-        selectedIdsRef.current = selected.selectedIds;
-    }, [selected.selectedIds]);
-
-    const canSync = isLoggedIn && (syncPermissionFetching || Boolean(syncPermission?.success));
-    const canEdit = isLoggedIn && (editPermissionFetching || Boolean(editPermission?.success));
+    const canSync = isLoggedIn && !managementPermission.error && managementPermission.data?.data?.success === true;
+    const canCreate = isLoggedIn && Boolean(createPermission?.success);
 
     const refreshTable = useCallback(async () => {
-        await queryClient.invalidateQueries({ queryKey: [TABLE.endpoint.name, conflictTableQueryArgs], exact: true });
-        setReloadToken((value) => value + 1);
-    }, [queryClient]);
-
-    const onActionSuccess = useCallback(async () => {
-        await refreshTable();
-    }, [refreshTable]);
+        await Promise.all([queryClient.invalidateQueries({ queryKey: [TABLE.endpoint.name, conflictTableQueryArgs], exact: true }),
+            ...(myAlliance ? [queryClient.invalidateQueries({ queryKey: [TABLE.endpoint.name, featuredMembershipTableArgs(myAlliance)], exact: true })] : [])]);
+    }, [queryClient, myAlliance]);
 
     const getColumnsInfo = useCallback(() => {
         return columnsInfoRef.current;
-    }, []);
-
-    const getSelectedIds = useCallback(() => {
-        return selectedIdsRef.current;
     }, []);
 
     const selectAllVisible = useCallback(() => {
         selected.addMany(renderedRowIds);
     }, [renderedRowIds, selected]);
 
-    const resolveActionPermission = useCallback((action: ConflictRowAction | ConflictBulkAction) => {
-        if (isConflictActionFrontendUngated(action.id)) {
-            return true;
-        }
-
-        if (!action.permission) return true;
-
-        const key = action.permission.join(" ");
-        if (key === syncPermissionKey) return canSync;
-        if (key === editPermissionKey) return canEdit;
-        return false;
-    }, [canEdit, canSync]);
-
-    const canRunTableAction = useCallback((action: ConflictRowAction | ConflictBulkAction) => {
-        return resolveActionPermission(action);
-    }, [resolveActionPermission]);
-
-    const bulkActions = useMemo(() => {
-        return createConflictBulkActions();
-    }, []);
-
-    const rowActions = useMemo(() => {
-        return createConflictRowActions();
-    }, []);
+    const openCreate = () => showDialog("Create featured conflict", <CommandDialogForm commandPath={CONFLICT_COMMANDS.createConflict}
+        initialValues={{}} runLabel="Create conflict" showCommandTitle={false} onReadback={() => void refreshTable()} />);
+    const openBulkPublish = () => {
+        const table = queryClient.getQueryData<QueryResult<WebTable>>([TABLE.endpoint.name, conflictTableQueryArgs])?.data;
+        const chosen = (table?.cells.slice(1) as JSONValue[][] | undefined)?.map(createConflictRow).filter(row => selected.selectedIds.has(row.id)) ?? [];
+        if (!chosen.length || chosen.length !== selected.count) return;
+        const ids = serializeIdSet(new Set(chosen.map(row => row.id)));
+        showDialog("Publish selected conflicts", <>
+            <ul className="mb-2 space-y-1 text-sm">{chosen.map(row => <li key={row.id}>{row.name} <span className="text-muted-foreground">#{row.id}</span></li>)}</ul>
+            <PublishSelectionForm ids={ids} onReadback={() => void refreshTable()} />
+        </>);
+    };
 
     const registerConflictOpener = useCallback((id: number, open: (() => void) | null) => {
         const openers = conflictOpenersRef.current;
@@ -145,60 +127,24 @@ export default function Conflicts() {
         }
     }, [autoOpenIfAvailable, targetConflictId]);
 
-    const clientColumns = useMemo<ClientColumnOverlay[]>(() => {
-        const actionsColumn: ClientColumnOverlay = {
-            id: "actions",
-            title: "Conflict",
-            position: "start",
-            hideOnMobile: false,
-            sortable: false,
-            exportable: false,
-            editable: false,
-            draggable: false,
-            value: (row) => createConflictRow(row),
-            cell: (value) => createTableCellModel({
-                view: isConflictRow(value) && value.id >= 0
-                    ? {
-                        kind: "custom",
-                        rendererKey: CONFLICT_ACTIONS_RENDERER_KEY,
-                        props: { row: value },
-                    }
-                    : { kind: "empty" },
-                exportText: isConflictRow(value) ? value.name : "",
-                inspectText: isConflictRow(value) ? value.name : "",
-                copyText: isConflictRow(value) ? value.name : "",
-            }),
-            customCellRenderers: {
-                [CONFLICT_ACTIONS_RENDERER_KEY]: ({ row }) => {
-                    if (!isConflictRow(row) || row.id < 0) {
-                        return "-";
-                    }
-
-                    return (
-                        <div className="flex items-center gap-1 justify-end sm:justify-start">
-                            <ConflictActionsDialogButton
-                                row={row}
-                                rowLabel={row.name}
-                                getSelectedIds={getSelectedIds}
-                                actions={rowActions}
-                                canRunAction={canRunTableAction}
-                                canEdit={canEdit}
-                                onActionSuccess={onActionSuccess}
-                                getColumnsInfo={getColumnsInfo}
-                                onOpenReady={registerConflictOpener}
-                            />
-                        </div>
-                    );
-                },
+    const columnRenderers = useMemo<Record<string, ColumnRendererInput>>(() => ({
+        ...conflictColumnRenderers,
+        getname: {
+            display: (value, context) => {
+                if (!context?.row) return String(value ?? "");
+                const row = createConflictRow(context.row);
+                return row.id < 0 ? String(value ?? "") : <ConflictActionsDialogButton row={row}
+                    getColumnsInfo={getColumnsInfo} onOpenReady={registerConflictOpener} />;
             },
-        };
-
-        return [actionsColumn];
-    }, [canEdit, canRunTableAction, getColumnsInfo, getSelectedIds, onActionSuccess, registerConflictOpener, rowActions]);
+        },
+        getendturn: {
+            display: (value) => isOpenEndedTurn(Number(value)) ? "Ongoing" : RENDERERS.turn_to_date.display(Number(value) - 1),
+        },
+    }), [getColumnsInfo, registerConflictOpener]);
 
     const transformRows = useCallback((rows: JSONValue[][]) => {
-        return [...rows].sort(compareConflictsByEndDateDesc);
-    }, []);
+        return rows.filter(row => !mine || !myAlliance || mineIds.has(Number(getConflictRawValue(row, "id")))).sort(compareConflictsByEndDateDesc);
+    }, [mine, myAlliance, mineIds]);
 
     const onColumnsLoaded = useCallback((columns: ConfigColumns[]) => {
         columnsInfoRef.current = columns;
@@ -210,12 +156,13 @@ export default function Conflicts() {
 
     useEffect(() => {
         if (!targetConflictId) return;
+        if (mine) { setMine(false); selected.clear(); return; }
         autoOpenIfAvailable((targetId) => {
             const id = toConflictId(targetId);
             if (id === null) return undefined;
             return conflictOpenersRef.current.get(id);
         });
-    }, [autoOpenIfAvailable, targetConflictId]);
+    }, [autoOpenIfAvailable, targetConflictId, mine, selected.clear]);
 
     const rowSelection = useMemo<TableRowSelection>(() => ({
         selectedIds: selected.selectedIds,
@@ -239,10 +186,10 @@ export default function Conflicts() {
         }
 
         const errors: string[] = [];
-        if (syncPermissionError) errors.push(`Sync permission unavailable: ${syncPermissionError}`);
-        if (editPermissionError) errors.push(`Edit permission unavailable: ${editPermissionError}`);
+        if (managementPermission.error) errors.push(`Conflict management unavailable: ${managementPermission.error.message}`);
+        if (editPermissionError && !createPermission) errors.push(`Create permission unavailable: ${editPermissionError}`);
         return errors;
-    }, [editPermissionError, isLoggedIn, syncPermissionError]);
+    }, [createPermission, editPermissionError, isLoggedIn, managementPermission.error]);
 
     return (
         <>
@@ -256,31 +203,27 @@ export default function Conflicts() {
                 </div>
             )}
 
-            <BulkActionsToolbar<ConflictRow, number, ConflictBulkAction>
-                title="Conflicts"
-                selectedIds={selected.selectedIds}
-                actions={bulkActions}
-                canRunAction={canRunTableAction}
-                onActionSuccess={onActionSuccess}
-                actionLayout="stacked"
-            />
-
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={selectAllVisible} disabled={renderedRowIds.length === 0}>
-                    Select visible
-                </Button>
-                <Button variant="outline" size="sm" onClick={selected.clear} disabled={selected.count === 0}>
-                    Clear selected
-                </Button>
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                <h1 className="text-xl font-semibold mr-2">Featured conflicts</h1>
+                {myAlliance > 0 && <div className="flex gap-0.5">
+                    <Button variant="filter" size="sm" aria-pressed={!mine} onClick={() => setFilter(false)}>All</Button>
+                    <Button variant="filter" size="sm" aria-pressed={mine} onClick={() => setFilter(true)}>My alliance</Button>
+                </div>}
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                    {canCreate && <Button variant="outline" size="sm" onClick={openCreate}>Create conflict</Button>}
+                    {canSync && <Button variant="outline" size="sm" disabled={selected.count === 0 || (mine && (membership.isFetching || !!membership.error))} onClick={openBulkPublish}>Publish selected{selected.count ? ` (${selected.count})` : ""}</Button>}
+                    <Button variant="ghost" size="sm" onClick={selectAllVisible} disabled={renderedRowIds.length === 0 || (mine && membership.isFetching)}>Select visible</Button>
+                    {selected.count > 0 && <Button variant="ghost" size="sm" onClick={selected.clear}>Clear selection</Button>}
+                </div>
             </div>
+            {mine && membership.isFetching && <p role="status" className="text-sm text-muted-foreground">Loading alliance participation…</p>}
+            {mine && membership.error && <p role="alert" className="text-sm text-destructive">Could not load alliance participation. <Button variant="outline" size="sm" onClick={() => void membership.refetch()}>Retry</Button></p>}
 
             <StaticTable
-                key={`conflicts-${reloadToken}`}
                 type="Conflict"
                 selection={{ "": "*" }}
                 columns={conflictPlaceholderColumns.aliasedArray()}
-                columnRenderers={conflictColumnRenderers}
-                clientColumns={clientColumns}
+                columnRenderers={columnRenderers}
                 transformRows={transformRows}
                 indexColumnWidth={64}
                 onColumnsLoaded={onColumnsLoaded}

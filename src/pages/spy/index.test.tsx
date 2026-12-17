@@ -101,8 +101,9 @@ describe("SpySection settings button", () => {
 
   it("opens the spy target command by default", () => {
     renderSpyPage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    const button = screen.getByRole("button", { name: /open spy settings/i });
+    const button = screen.getByRole("button", { name: /open spies settings/i });
     const initialValues = readButtonInitialValues(button);
 
     expect(button.getAttribute("data-command-path")).toBe("spy find target");
@@ -115,8 +116,9 @@ describe("SpySection settings button", () => {
 
   it("switches the settings button to spy find intel on the intel tab", async () => {
     renderSpyPage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    fireEvent.click(screen.getByRole("tab", { name: /^intel$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^intel$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open intel settings/i })).toBeTruthy();
@@ -135,8 +137,9 @@ describe("SpySection settings button", () => {
 
   it("does not inject selector targets into intel command defaults", async () => {
     renderSpyPage("/spy/demo-nation?selector=~allies");
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    fireEvent.click(screen.getByRole("tab", { name: /^intel$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^intel$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /open intel settings/i })).toBeTruthy();
@@ -151,18 +154,19 @@ describe("SpySection settings button", () => {
     expect(initialValues.targets).toBeUndefined();
   });
 
-  it("shows selector guidance only for intel because the option does not use selector filters", async () => {
+  it("shows target scope only for searches which use it", async () => {
     renderSpyPage();
+    fireEvent.click(screen.getByRole("button", { name: /refine search/i }));
 
-    expect(screen.queryByText(/this option ignores selector filters/i)).toBeNull();
+    expect(screen.getByText("Target scope")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: /^intel$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^intel$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/this option ignores selector filters/i)).toBeTruthy();
+      expect(screen.queryByText("Target scope")).toBeNull();
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: /^spy$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^spies$/i }));
 
     await waitFor(() => {
       expect(screen.queryByText(/this option ignores selector filters/i)).toBeNull();

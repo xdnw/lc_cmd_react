@@ -514,12 +514,15 @@ async function inspectDefaultState(type: string, example: string, breakdown: Typ
       return { status: "fail", detail: parsed.error };
     }
 
-    const values = getInputs(container).map((input) => input.value);
+    const city = container.querySelector<HTMLInputElement>("[data-citybuild-field='city']");
     const expectedCity = formatCityBuildCityId(parsed.cityId);
-    const removeButtons = Array.from(container.querySelectorAll("button")).filter((button) => button.textContent?.trim() === "Remove");
-    return values[0] === expectedCity && removeButtons.length === parsed.modifiers.length
-      ? { status: "pass", detail: `Default parsed city ${expectedCity || "(none)"} and ${parsed.modifiers.length} modifier entr${parsed.modifiers.length === 1 ? "y" : "ies"}.` }
-      : { status: "fail", detail: `Expected city ${expectedCity || "(empty)"} with ${parsed.modifiers.length} modifier entr${parsed.modifiers.length === 1 ? "y" : "ies"}, got city ${values[0] || "(empty)"} and ${removeButtons.length} modifier rows.` };
+    const all = container.querySelector<HTMLButtonElement>("[data-build-show-all=true]");
+    if (all?.textContent?.trim() === "All improvements") fireEvent.click(all);
+    const valuesMatch = parsed.modifiers.every(({ key, value }) =>
+        container.querySelector<HTMLInputElement>(`[data-build-count="${key}"]`)?.value === value);
+    return (city?.value ?? "") === expectedCity && valuesMatch
+      ? { status: "pass", detail: `Default parsed city ${expectedCity || "(none)"} and ${parsed.modifiers.length} grouped build values.` }
+      : { status: "fail", detail: "Expected the city reference and parsed build counts to be preserved." };
   }
 
   if (controlKind === "city-ranges") {

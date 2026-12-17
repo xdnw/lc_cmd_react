@@ -58,7 +58,6 @@ export default function CommandDialogButton({
         description={description}
         runLabel={runLabel}
         actionsLayout={actionsLayout}
-        showResultDialog
       />,
       dialogOptions,
     );

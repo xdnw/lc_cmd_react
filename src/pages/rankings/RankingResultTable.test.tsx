@@ -14,11 +14,13 @@ vi.mock("./rankingHydration", () => ({
   parseRankingHydrationTable: () => ({
     nationNamesById: new Map<number, string>(),
     allianceNamesByNationId: new Map<number, string>(),
+    allianceIdsByNationId: new Map<number, number>(),
     allianceNamesById: new Map<number, string>(),
   }),
   EMPTY_RANKING_HYDRATION_LOOKUP: {
     nationNamesById: new Map<number, string>(),
     allianceNamesByNationId: new Map<number, string>(),
+    allianceIdsByNationId: new Map<number, number>(),
     allianceNamesById: new Map<number, string>(),
   },
 }));
@@ -163,15 +165,6 @@ function renderSubject(result: RankingResult, queryClient = createQueryClient())
       <RankingResultTable
         endpointLabel="Ranking"
         endpointDescription="Rank nations by something useful"
-        endpointArgs={{
-          known: {
-            name: "known",
-            arg: {
-              desc: "Date to start from",
-              type: "long[Timestamp]",
-            },
-          },
-        }}
         result={result}
         args={{ known: "1" }}
       />
@@ -189,7 +182,7 @@ describe("RankingResultTable interactions", () => {
     renderSubject(createBaseResult({ asOfMs: "1767652918000" as unknown as number }));
 
     expect(screen.getByRole("heading", { name: "Ranking" })).toBeTruthy();
-    expect(screen.getByText(/Updated /i)).toBeTruthy();
+    expect(screen.getByText(/As of /i)).toBeTruthy();
     expect(screen.queryByText(/Kind:/i)).toBeNull();
     expect(screen.queryByText(/As Of:/i)).toBeNull();
   });
@@ -200,7 +193,6 @@ describe("RankingResultTable interactions", () => {
         <RankingResultTable
           endpointLabel="Ranking"
           endpointDescription="Rank nations by something useful"
-          endpointArgs={{}}
           showTitle={false}
           showDescription={false}
           result={createBaseResult({ asOfMs: "1767652918000" as unknown as number })}
@@ -211,7 +203,7 @@ describe("RankingResultTable interactions", () => {
 
     expect(screen.queryByRole("heading", { name: "Ranking" })).toBeNull();
     expect(screen.queryByText("Rank nations by something useful")).toBeNull();
-    expect(screen.getByText(/Updated /i)).toBeTruthy();
+    expect(screen.getByText(/As of /i)).toBeTruthy();
   });
 
   it("serializes selected nation ids and alliance ids using shared copy-selection wiring", () => {
@@ -247,10 +239,10 @@ describe("RankingResultTable interactions", () => {
     const queryClient = createQueryClient();
     const { rerender } = renderSubject(result, queryClient);
 
-    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Ranking|Amount|Price Per Unit");
+    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Rank|Ranking|Amount|Price Per Unit|Alliance");
 
     fireEvent.click(screen.getByRole("button", { name: /hide amount/i }));
-    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Ranking|Price Per Unit");
+    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Rank|Ranking|Price Per Unit|Alliance");
     expect(screen.getByTestId("columns-titles").textContent).not.toContain("Price Per UnitAmount");
 
     rerender(
@@ -267,7 +259,70 @@ describe("RankingResultTable interactions", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /reset columns/i }));
-    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Ranking|Amount|Price Per Unit");
+    expect(screen.getByTestId("columns-titles").textContent).toContain("Nation|Rank|Ranking|Amount|Price Per Unit|Alliance");
+  });
+
+  it("retains checked identities across an actual source reorder, clears a changed population", () => {
+    const client = createQueryClient();
+    const { rerender } = renderSubject(createBaseResult(), client);
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    const update = (result: RankingResult, args = { known: "1" }) => rerender(
+      <QueryClientProvider client={client}><RankingResultTable endpointLabel="Ranking" result={result} args={args} /></QueryClientProvider>,
+    );
+    update(createBaseResult({ keyIds: [2, 1], valueColumns: [{ kind: "PRIMARY", format: "NUMBER", values: [20, 10] }] }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:2");
+    update(createBaseResult({ keyIds: [2, 3] }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:");
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    update(createBaseResult({ keyIds: [2, 3], keyType: "ALLIANCE" }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected alliances:");
+  });
+
+  it("clears grouped selection when the contributing population changes despite identical alliance IDs", () => {
+    const client = createQueryClient();
+    const result = createBaseResult({ keyType: "ALLIANCE" });
+    const subject = (nations: string) => <QueryClientProvider client={client}>
+      <RankingResultTable endpointLabel="Ranking" result={result} args={{nations}} />
+    </QueryClientProvider>;
+    const {rerender} = render(subject("1,2"));
+    fireEvent.click(screen.getByRole("button", {name: "toggle 2"}));
+    rerender(subject("2,1"));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected alliances:AA:2");
+    rerender(subject("1,3"));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected alliances:");
+  });
+
+  it("keeps war-cost checks on metric changes and coalition reorder, but not changed roles or restrictions", () => {
+    const client = createQueryClient();
+    const result = createBaseResult({ kind: "WAR_COST" });
+    const subject = (args: Record<string, string>) => <QueryClientProvider client={client}>
+      <RankingResultTable endpointLabel="War cost" result={result} args={args} />
+    </QueryClientProvider>;
+    const original = { coalition1: "nation:1,nation:2", coalition2: "AA:5", allowed_alliances: "AA:4,AA:5", stat: "VALUE" };
+    const { rerender } = render(subject(original));
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    rerender(subject({ ...original, coalition1: "nation:2, nation:1", stat: "INFRA" }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:2");
+    rerender(subject({ ...original, coalition2: "AA:6" }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:");
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    rerender(subject({ ...original, coalition2: "AA:6", allowed_alliances: "AA:4" }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:");
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    rerender(subject({ ...original, coalition2: "AA:6", allowed_alliances: "AA:4", onlyRankCoalition1: "True" }));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected nations:");
+  });
+
+  it("clears grouped production checks when a new snapshot represents a different contributing population", () => {
+    const client = createQueryClient();
+    const result = createBaseResult({ kind: "PRODUCTION", keyType: "ALLIANCE" });
+    const subject = (snapshotDate: string) => <QueryClientProvider client={client}>
+      <RankingResultTable endpointLabel="Production" result={result} args={{ nationList: "AA:5", snapshotDate }} />
+    </QueryClientProvider>;
+    const { rerender } = render(subject("timestamp:1767652918000"));
+    fireEvent.click(screen.getByRole("button", { name: "toggle 2" }));
+    rerender(subject("timestamp:1767739318000"));
+    expect(screen.getByTestId("selected-copy").textContent).toBe("Copy selected alliances:");
   });
 
   it("keeps highlighted rows highlighted after shared-table reorder", () => {

@@ -12,6 +12,7 @@ import {
     flattenSettingsRows,
     getGuildSettingKeyByOrdinal,
     getGuildSettingOrdinal,
+    getRequiredSettingKey,
     hasVisibleSettingsSubgroup,
     normalizeGuildSettingRows,
     parseSettingsPageSearchParams,
@@ -181,7 +182,7 @@ describe("hasVisibleSettingsSubgroup", () => {
 });
 
 describe("deriveSettingsBrowserRows", () => {
-    it("defaults to available-only category ordering", () => {
+    it("includes the whole catalog by default, including blocked settings", () => {
         const rows: SettingRow[] = [
             createSettingRow({ settingKey: "beta", category: "Admin", subgroup: "Limits" }),
             createSettingRow({ settingKey: "alpha", category: "Admin", subgroup: "Limits", isAllowed: false }),
@@ -190,10 +191,11 @@ describe("deriveSettingsBrowserRows", () => {
 
         const result = deriveSettingsBrowserRows(rows, createDefaultSettingsBrowserState());
 
-        expect(result.rows.map((row) => row.settingKey)).toEqual(["beta", "gamma"]);
+        expect(result.rows.map((row) => row.settingKey)).toEqual(["alpha", "beta", "gamma"]);
         expect(result.counts.totalRows).toBe(3);
-        expect(result.counts.visibleRows).toBe(2);
+        expect(result.counts.visibleRows).toBe(3);
         expect(result.counts.unavailableRows).toBe(1);
+        expect(deriveSettingsBrowserRows(rows, createDefaultSettingsBrowserState({ availability: "available" })).rows.map(row => row.settingKey)).toEqual(["beta", "gamma"]);
     });
 
     it("filters and sorts by search relevance when requested", () => {
@@ -211,6 +213,19 @@ describe("deriveSettingsBrowserRows", () => {
 
         expect(result.rows.map((row) => row.settingKey)).toEqual(["alerts.channel", "audit.log"]);
         expect(result.counts.visibleRows).toBe(2);
+    });
+
+    it("renders exact-key and mixed intent matches in relevance order, without regrouping", () => {
+        const rows = [
+            createSettingRow({ settingKey: "ALLIANCE_ID", category: "DEFAULT", subgroup: "NONE", helpShort: "Recruitment message settings" }),
+            createSettingRow({ settingKey: "RECRUIT_MESSAGE_CONTENT", category: "RECRUIT", subgroup: "NATION_CREATION", isAllowed: false }),
+            createSettingRow({ settingKey: "RECRUIT_MESSAGE_SUBJECT", category: "RECRUIT", subgroup: "NATION_CREATION" }),
+        ];
+        const exact = deriveSettingsBrowserRows(rows, createDefaultSettingsBrowserState({ query: "RECRUIT_MESSAGE_CONTENT", sort: "relevance" }));
+        expect(exact.flattenedItems.map(item => item.key)).toEqual(["setting-RECRUIT_MESSAGE_CONTENT"]);
+        const intent = deriveSettingsBrowserRows(rows, createDefaultSettingsBrowserState({ query: "message recruitment", sort: "relevance" }));
+        expect(intent.flattenedItems.map(item => item.key)).toEqual(["setting-RECRUIT_MESSAGE_SUBJECT", "setting-RECRUIT_MESSAGE_CONTENT", "setting-ALLIANCE_ID"]);
+        expect(intent.flattenedItems.map(item => item.kind)).toEqual(["setting", "setting", "setting"]);
     });
 
     it("supports state filters for invalid, unsupported, and unset rows", () => {
@@ -275,7 +290,7 @@ describe("normalizeGuildSettingRows", () => {
         const result = normalizeGuildSettingRows({
             cells: [
                 [],
-                ["AUTONICK", "text", "DEFAULT", "NONE", "Help text", "nick", "nick", false, false, false, null],
+                ["AUTONICK", "text", "DEFAULT", "NONE", "Help text", "nick", "nick", false, false, false, null, "nick"],
             ],
             renderers: [],
             errors: [{ row: 0, col: 10, msg: "Requires current guild to be the root server" }],
@@ -310,6 +325,7 @@ describe("normalizeGuildSettingRows", () => {
                     false,
                     true,
                     null,
+                    binaryPayload,
                 ],
             ],
             renderers: [],
@@ -324,7 +340,7 @@ describe("normalizeGuildSettingRows", () => {
         const result = normalizeGuildSettingRows({
             cells: [
                 [],
-                ["AUTONICK", "text", "DEFAULT", "NONE", "Help text", "nick", "nick", false, false, true, null],
+                ["AUTONICK", "text", "DEFAULT", "NONE", "Help text", "nick", "nick", false, false, true, null, "nick"],
             ],
             renderers: [undefined, undefined, "enum:DefinitelyMissingRendererOption", "enum:DefinitelyMissingRendererOption"],
         } as never);
@@ -344,5 +360,56 @@ describe("estimateSettingsItemHeight", () => {
         expect(estimateSettingsItemHeight(flattened[0])).toBe(SETTINGS_CATEGORY_ITEM_HEIGHT);
         expect(estimateSettingsItemHeight(flattened[1])).toBe(SETTINGS_SUBGROUP_ITEM_HEIGHT);
         expect(estimateSettingsItemHeight(flattened[2])).toBe(SETTINGS_ROW_ITEM_HEIGHT);
+    });
+});
+
+describe("local vs effective settings", () => {
+    it("keeps an inherited display value separate from local editing and clearing", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["DEFENSE_WAR_CHANNEL","TextChannel","DEFAULT","NONE","War alerts","<#900000000000000301>",null,false,true,true,null,"<#900000000000000301>"]] }).rows[0];
+        expect(row.value.hasValue).toBe(false);
+        expect(row.value.inherited?.rawText).toBe("<#900000000000000301>");
+        expect(row.editor.initialValue).toBe("");
+    });
+
+    it("retains a local invalid value rather than treating it as inherited", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["DEFENSE_WAR_CHANNEL","TextChannel","DEFAULT","NONE","War alerts","<#900000000000000302>","<#900000000000000302>",true,true,true,null,"<#900000000000000302>"]] }).rows[0];
+        expect(row.value.hasValue).toBe(true);
+        expect(row.value.inherited).toBeUndefined();
+        expect(row.flags.invalid).toBe(true);
+    });
+
+    it("does not offer setup writes without the ADMIN value read permission", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["ALLIANCE_ID","Set<Integer>","DEFAULT","NONE","Alliance",null,null,null,false,true,null,null]], errors: [{col:6,msg:"Missing ADMIN role"}] }).rows[0];
+        expect(row.value.unreadable).toBe(true);
+        expect(row.flags.isAllowed).toBe(false);
+        expect(row.flags.availabilityReason).toContain("ADMIN");
+    });
+});
+
+describe("real recruitment prerequisites and credential-safe settings", () => {
+    it("recognizes a single actual missing-setting requirement without inferring other blockers", () => {
+        expect(getRequiredSettingKey("You must first enable `RECRUIT_MESSAGE_OUTPUT` (see: /settings_recruit recruit_message_output)")).toBe("RECRUIT_MESSAGE_OUTPUT");
+        expect(getRequiredSettingKey("You must first enable `UNKNOWN_KEY`")).toBeNull();
+        expect(getRequiredSettingKey("You must first enable `RECRUIT_MESSAGE_OUTPUT`\nMissing required role IA")).toBeNull();
+    });
+    it("edits the stored recruitment delay in milliseconds, not bare numeric time", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["RECRUIT_MESSAGE_DELAY", "Long[Timediff]", "RECRUIT", "NATION_CREATION", "Delay", "5m", "300000", false, false, true, null, "300000"]] }).rows[0];
+        expect(row.value.rawText).toBe("300000");
+        expect(row.value.displayText).toBe("5m");
+        expect(row.editor.initialValue).toBe("timediff:300000");
+        expect(normalizeArgInitialValue(row.editor.breakdown!, row.editor.initialValue)).toBe("timediff:300000");
+    });
+    it("does not capture a credential or reuse its readable label as a secret", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["API_KEY", "List<String>", "DEFAULT", "NONE", "API key", "Officer", null, false, false, true, null, null]] }).rows[0];
+        expect(row.value.hasValue).toBe(true);
+        expect(row.value.displayText).toBe("Officer");
+        expect(row.editor.initialValue).toBe("");
+        expect(row.flags.isAllowed).toBe(false);
+        expect(row.flags.availabilityReason).toContain("Discord");
+    });
+    it("does not offer generic edits after an ADMIN-gated value read is denied", () => {
+        const row = normalizeGuildSettingRows({ cells: [[], ["AUTONICK","text","AUTO_ROLE","NONE","Nickname",null,null,null,false,true,null,null]], errors: [{col:6,msg:"Missing ADMIN role"}] }).rows[0];
+        expect(row.flags.isAllowed).toBe(false);
+        expect(row.flags.availabilityReason).toContain("ADMIN");
     });
 });

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DropdownActionButton } from "./dropdown-action-button";
@@ -34,8 +35,9 @@ describe("DropdownActionButton", () => {
       </DropdownActionButton>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Declaration actions" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Defensive declarations" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Declaration actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Defensive declarations" }));
 
     expect(onDefaultAction).not.toHaveBeenCalled();
     expect(onSecondaryAction).toHaveBeenCalledTimes(1);

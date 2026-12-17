@@ -1,6 +1,6 @@
-import { RAID, UNPROTECTED } from "@/lib/endpoints";
+import { BOUNTY, RAID, TREASURE, UNPROTECTED } from "@/lib/endpoints";
 import WarFinderPage, { type WarFinderOption, type WarFinderPageConfig } from "@/pages/war_finder/WarFinderPage";
-import { RAID_FINDER_COMMAND, UNPROTECTED_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
+import { BOUNTY_FINDER_COMMAND, RAID_FINDER_COMMAND, TREASURE_FINDER_COMMAND, UNPROTECTED_FINDER_COMMAND } from "@/pages/war_finder/warFinderCommandConfigs";
 
 const RAID_OPTIONS = {
     app_7d: {
@@ -12,18 +12,18 @@ const RAID_OPTIONS = {
             nations: "*,#position<=1",
             num_results: "25",
         },
-        description: "Attackable applicants and nones inactive for 7d"
+        description: "Applicants and unaffiliated nations inactive at least 7 days."
     },
     members: {
         endpoint: RAID,
         commandPath: RAID_FINDER_COMMAND.commandPath,
         commandArgAliases: RAID_FINDER_COMMAND.commandArgAliases,
-        label: "Members",
+        label: "All inactive",
         defaultValues: {
             nations: "*",
             num_results: "25"
         },
-        description: "All attackable nations inactive for 7d"
+        description: "All nations inactive at least 7 days."
     },
     beige: {
         endpoint: RAID,
@@ -35,7 +35,7 @@ const RAID_OPTIONS = {
             num_results: "25",
             beige_turns: "24"
         },
-        description: "All nations inactive for 7d, including on beige"
+        description: "Inactive nations, including those leaving beige within 24 turns."
     },
     ground: {
         endpoint: RAID,
@@ -80,20 +80,35 @@ const RAID_OPTIONS = {
         endpoint: UNPROTECTED,
         commandPath: UNPROTECTED_FINDER_COMMAND.commandPath,
         commandArgAliases: UNPROTECTED_FINDER_COMMAND.commandArgAliases,
-        label: "Unprotected",
+        label: "Counter threat",
         defaultValues: {
             nations: "*",
             num_results: "25",
-            ignoreODP: "true",
             includeAllies: "true",
-            maxRelativeCounterStrength: "90"
+            maxRelativeCounterStrength: "1.2"
         },
-        description: "Nations least likely to defend or have counters"
-    }
+        description: "Targets ranked by relative military and prospective counter threat."
+    },
+    treasure: {
+        endpoint: TREASURE,
+        ...TREASURE_FINDER_COMMAND,
+        label: "Treasures",
+        description: "Nations holding treasures within your war range.",
+        defaultValues: { numResults: "5" },
+        usesSelector: false,
+    },
+    bounty: {
+        endpoint: BOUNTY,
+        ...BOUNTY_FINDER_COMMAND,
+        label: "Bounties",
+        description: "Nations with bounties within your war range.",
+        defaultValues: { numResults: "5" },
+        usesSelector: false,
+    },
 } satisfies Record<string, WarFinderOption>;
 
 const RAID_PAGE_CONFIG = {
-    title: "War / Raiding",
+    title: "Raid targets",
     basePath: "/raid",
     selectorDefault: "*",
     emptyStateMessage: "Select a nation first to enable raid searches.",

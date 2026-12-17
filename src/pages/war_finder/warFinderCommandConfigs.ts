@@ -25,6 +25,8 @@ export const RAID_FINDER_COMMAND = {
         time_inactive: "activeTimeCutoff",
         weak_ground: "weakground",
         beige_turns: "beigeTurns",
+        vm_turns: "vmTurns",
+        ignore_dnr: "ignoreDNR",
     },
 } satisfies WarFinderCommandConfig;
 
@@ -32,6 +34,7 @@ export const UNPROTECTED_FINDER_COMMAND = {
     commandPath: ["war", "find", "unprotected"] as const,
     commandArgAliases: {
         nation: "nationsToBlitzWith",
+        ignore_dnr: "ignoreDNR",
         nations: "targets",
         num_results: "numResults",
     },
@@ -43,4 +46,13 @@ export const SPY_FINDER_COMMAND = {
 
 export const SPY_INTEL_FINDER_COMMAND = {
     commandPath: ["spy", "find", "intel"] as const,
+} satisfies WarFinderCommandConfig;
+
+
+export const TREASURE_FINDER_COMMAND = {
+    commandPath: ["war", "find", "treasure"] as const,
+} satisfies WarFinderCommandConfig;
+
+export const BOUNTY_FINDER_COMMAND = {
+    commandPath: ["war", "find", "bounty"] as const,
 } satisfies WarFinderCommandConfig;

@@ -93,7 +93,7 @@ export default function BulkActionsToolbar<
                             classes="!ms-0"
                             disabled={disabled}
                             showResultDialog={true}
-                            onSuccess={onSuccessByActionId.get(action.id)}
+                            onReadback={onSuccessByActionId.get(action.id)}
                         />
                     );
                 })}

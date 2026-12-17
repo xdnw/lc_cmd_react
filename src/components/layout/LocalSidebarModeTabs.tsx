@@ -23,7 +23,7 @@ export default function LocalSidebarModeTabs({
 
     return (
         <div className="space-y-1">
-            <Tabs value={mode} onValueChange={handleValueChange}>
+            <Tabs value={mode} onValueChange={handleValueChange} className={mode === "local" ? "max-lg:hidden" : undefined}>
                 <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="local">{localLabel}</TabsTrigger>
                     <TabsTrigger value="main">App nav</TabsTrigger>

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 import {
-  assignments as decodeAssignments,
+  type BlitzAssignedWar,
   plannerNationRows,
   type BlitzMilitaryRules,
   type BlitzNationRow,
@@ -23,6 +23,7 @@ import { buildBlitzSheetTsv } from "./blitzState";
 type BlitzCopyTsvDialogProps = {
   open: boolean;
   response: BlitzPlanResponse | null;
+  assignments: readonly BlitzAssignedWar[];
   rules: BlitzMilitaryRules | null;
   onOpenChange: (open: boolean) => void;
 };
@@ -46,7 +47,7 @@ function attackerAllianceLabel(row: BlitzNationRow | undefined, allianceId: numb
   return allianceId > 0 ? `Alliance ${allianceId}` : "No Alliance";
 }
 
-function buildAttackerAllianceOptions(response: BlitzPlanResponse | null): AttackerAllianceOption[] {
+function buildAttackerAllianceOptions(response: BlitzPlanResponse | null, assignments: readonly BlitzAssignedWar[]): AttackerAllianceOption[] {
   if (!response) {
     return [];
   }
@@ -54,7 +55,7 @@ function buildAttackerAllianceOptions(response: BlitzPlanResponse | null): Attac
   const nationById = new Map(plannerNationRows(response).map((row) => [row.nationId, row]));
   const optionByAllianceId = new Map<number, AttackerAllianceOption>();
 
-  decodeAssignments(response).forEach((assignment) => {
+  assignments.forEach((assignment) => {
     const declarer = nationById.get(assignment.declarerNationId);
     const allianceId = declarer?.allianceId ?? 0;
     const existing = optionByAllianceId.get(allianceId);
@@ -92,10 +93,10 @@ function issueClassName(issue: CopyIssue | null): string {
   return "text-muted-foreground";
 }
 
-export function BlitzCopyTsvDialog({ open, response, rules, onOpenChange }: BlitzCopyTsvDialogProps) {
-  const allianceOptions = useMemo(() => buildAttackerAllianceOptions(response), [response]);
+export function BlitzCopyTsvDialog({ open, response, assignments, rules, onOpenChange }: BlitzCopyTsvDialogProps) {
+  const allianceOptions = useMemo(() => buildAttackerAllianceOptions(response, assignments), [response, assignments]);
   const [selectedAllianceIds, setSelectedAllianceIds] = useState<Set<number>>(new Set());
-  const [includeWarType, setIncludeWarType] = useState(false);
+  const [includeWarType, setIncludeWarType] = useState(true);
   const [includeInitialAttacks, setIncludeInitialAttacks] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyIssue, setCopyIssue] = useState<CopyIssue | null>(null);
@@ -106,7 +107,7 @@ export function BlitzCopyTsvDialog({ open, response, rules, onOpenChange }: Blit
     }
 
     setSelectedAllianceIds(new Set(allianceOptions.map((option) => option.allianceId)));
-    setIncludeWarType(false);
+    setIncludeWarType(true);
     setIncludeInitialAttacks(false);
     setCopied(false);
     setCopyIssue(null);
@@ -116,26 +117,31 @@ export function BlitzCopyTsvDialog({ open, response, rules, onOpenChange }: Blit
     () => Array.from(selectedAllianceIds).sort((left, right) => left - right),
     [selectedAllianceIds],
   );
-  const decodedAssignments = useMemo(() => decodeAssignments(response), [response]);
   const nationById = useMemo(() => new Map(plannerNationRows(response).map((row) => [row.nationId, row])), [response]);
   const includedAssignmentCount = useMemo(() => {
     if (!response) {
       return 0;
     }
 
-    return decodedAssignments.filter((assignment) => selectedAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)).length;
-  }, [decodedAssignments, nationById, response, selectedAllianceIds]);
+    return assignments.filter((assignment) => selectedAllianceIds.has(nationById.get(assignment.declarerNationId)?.allianceId ?? 0)).length;
+  }, [assignments, nationById, response, selectedAllianceIds]);
   const hasInitialAttackData = useMemo(
-    () => decodedAssignments.some((assignment) => Number.isFinite(assignment.initialAttackTypeOrdinal) && assignment.initialAttackTypeOrdinal >= 0),
-    [decodedAssignments],
+    () => assignments.some((assignment) => Number.isFinite(assignment.initialAttackTypeOrdinal) && assignment.initialAttackTypeOrdinal >= 0),
+    [assignments],
   );
-  const previewText = useMemo(() => buildBlitzSheetTsv(response, rules, {
-    attackerAllianceIds: selectedAllianceIdList,
-    includeWarType,
-    includeInitialAttacks: hasInitialAttackData && includeInitialAttacks,
-  }), [hasInitialAttackData, includeInitialAttacks, includeWarType, response, rules, selectedAllianceIdList]);
+  const { previewText, previewIssue } = useMemo(() => {
+    try {
+      return { previewText: buildBlitzSheetTsv(response, rules, {
+        attackerAllianceIds: selectedAllianceIdList,
+        includeWarType,
+        includeInitialAttacks: hasInitialAttackData && includeInitialAttacks,
+      }, assignments), previewIssue: null };
+    } catch (error) {
+      return { previewText: "", previewIssue: error instanceof Error ? error.message : String(error) };
+    }
+  }, [assignments, hasInitialAttackData, includeInitialAttacks, includeWarType, response, rules, selectedAllianceIdList]);
 
-  const totalAssignmentCount = decodedAssignments.length;
+  const totalAssignmentCount = assignments.length;
 
   const clearCopyState = useCallback(() => {
     setCopied(false);
@@ -251,9 +257,9 @@ export function BlitzCopyTsvDialog({ open, response, rules, onOpenChange }: Blit
           <section className="space-y-1.5 rounded-sm border border-border/70 bg-muted/10 px-2 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 text-[11px]">
-                <span className={issueClassName(copyIssue)}>{copyIssue?.message ?? previewSummary}</span>
+                <span className={previewIssue ? "text-destructive" : issueClassName(copyIssue)}>{previewIssue ?? copyIssue?.message ?? previewSummary}</span>
               </div>
-              <Button type="button" size="sm" className="h-7 shrink-0 px-3 text-[11px]" onClick={handleCopy} disabled={!hasSelectedAlliance || !previewText}>
+              <Button type="button" size="sm" className="h-7 shrink-0 px-3 text-[11px]" onClick={handleCopy} disabled={!hasSelectedAlliance || !previewText || Boolean(previewIssue)}>
                 {copied ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
                 {copied ? "Copied" : "Copy"}
               </Button>

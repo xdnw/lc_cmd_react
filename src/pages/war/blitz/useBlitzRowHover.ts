@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 
-import type { DirectedWarFact } from "./blitzLegality";
+import type { DirectedWarFact, LocalLegality } from "./blitzLegality";
 
 // Hover highlighting for the blitz nation tables runs OUTSIDE React.
 //
@@ -40,8 +40,7 @@ const ROW_SELECTOR = `[${ROW_ATTR}]`;
 
 type HoverInputs = {
   warFactsByNationId: Map<number, DirectedWarFact[]>;
-  legalOffensiveByDeclarer: Map<number, Set<number>>;
-  legalDefensiveByTarget: Map<number, Set<number>>;
+  legality: LocalLegality;
 };
 
 export function useBlitzRowHover(
@@ -54,10 +53,13 @@ export function useBlitzRowHover(
   attachKey: unknown,
 ): void {
   const inputsRef = useRef(inputs);
+  const refreshRef = useRef<(() => void) | null>(null);
+  const { warFactsByNationId, legality } = inputs;
 
   useEffect(() => {
-    inputsRef.current = inputs;
-  }, [inputs]);
+    inputsRef.current = { warFactsByNationId, legality };
+    refreshRef.current?.();
+  }, [warFactsByNationId, legality]);
 
   useEffect(() => {
     const containers = containerRefs
@@ -86,16 +88,15 @@ export function useBlitzRowHover(
         clearAll();
         return;
       }
-      const { warFactsByNationId, legalOffensiveByDeclarer, legalDefensiveByTarget } = inputsRef.current;
-      const facts = warFactsByNationId.get(hoveredNationId) ?? [];
+      const subjectId = hoveredNationId;
+      const { warFactsByNationId, legality } = inputsRef.current;
+      const facts = warFactsByNationId.get(subjectId) ?? [];
       const offensiveFighting = new Set<number>();
       const defensiveFighting = new Set<number>();
       facts.forEach((fact) => {
         if (fact.declarerNationId === hoveredNationId) offensiveFighting.add(fact.targetNationId);
         if (fact.targetNationId === hoveredNationId) defensiveFighting.add(fact.declarerNationId);
       });
-      const offensiveRange = legalOffensiveByDeclarer.get(hoveredNationId) ?? new Set<number>();
-      const defensiveRange = legalDefensiveByTarget.get(hoveredNationId) ?? new Set<number>();
 
       allRows().forEach((row) => {
         const id = Number(row.getAttribute(ROW_ATTR));
@@ -106,8 +107,8 @@ export function useBlitzRowHover(
         const isSelf = id === hoveredNationId;
         const isOffFight = offensiveFighting.has(id);
         const isDefFight = defensiveFighting.has(id);
-        const isOffRange = !isOffFight && offensiveRange.has(id);
-        const isDefRange = !isDefFight && defensiveRange.has(id);
+        const isOffRange = !isOffFight && legality.isLegal(subjectId, id);
+        const isDefRange = !isDefFight && legality.isLegal(id, subjectId);
         const isRelated = isSelf || isOffFight || isDefFight || isOffRange || isDefRange;
 
         if (isSelf) classList.add(HOVER_CLASS_HOVERED);
@@ -132,10 +133,12 @@ export function useBlitzRowHover(
       });
     };
 
+    refreshRef.current = scheduleApply;
     const handlePointerOver = (event: Event): void => {
+      if ((event as PointerEvent).pointerType === "touch") return;
       const target = event.target as Element | null;
       const row = target?.closest<HTMLElement>(ROW_SELECTOR);
-      if (!row) return;
+      if (!row) { handlePointerLeaveContainer(); return; }
       const id = Number(row.getAttribute(ROW_ATTR));
       if (!Number.isFinite(id) || id <= 0) return;
       if (id === hoveredNationId) return;
@@ -149,13 +152,22 @@ export function useBlitzRowHover(
       scheduleApply();
     };
 
+    // A virtual row can mount or acquire a new ID while the pointer stays
+    // still. Refresh just the mounted relationship decorations, not React or
+    // the full opposing roster. Observe no class/style changes of our own.
+    const rowsChanged = new MutationObserver(() => {
+      if (hoveredNationId != null) scheduleApply();
+    });
     containers.forEach((container) => {
+      rowsChanged.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: [ROW_ATTR] });
       container.addEventListener("pointerover", handlePointerOver);
       container.addEventListener("pointerleave", handlePointerLeaveContainer);
       container.addEventListener("pointercancel", handlePointerLeaveContainer);
     });
 
     return () => {
+      refreshRef.current = null;
+      rowsChanged.disconnect();
       if (pendingFrame != null) cancelAnimationFrame(pendingFrame);
       containers.forEach((container) => {
         container.removeEventListener("pointerover", handlePointerOver);

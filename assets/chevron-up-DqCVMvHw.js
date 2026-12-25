@@ -1,0 +1,1 @@
+import{c as o}from"./createLucideIcon-Dh60hAOF.js";import"./index-CIHOtdTL.js";import"./command-utils-DPh5mlKe.js";import"./command-meta-BsFCswDZ.js";const t=[["path",{d:"m18 15-6-6-6 6",key:"153udz"}]],i=o("chevron-up",t);export{t as __iconNode,i as default};

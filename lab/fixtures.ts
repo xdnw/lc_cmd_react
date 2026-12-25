@@ -243,7 +243,7 @@ function options(type: string | undefined): WebOptions {
 }
 // The DBNation option binding is public in Locutus; guest lookups must use
 // the same synthetic identities as signed-in command inputs.
-export const publicNationOptions = () => options('DBNation');
+export const publicEntityOptions = (type: 'DBNation' | 'DBAlliance') => options(type);
 const isRead = (state: LabState, id: number) => state.read.has(`${state.guild}:${id}`);
 const mark = (state: LabState, id: number, read: boolean) => {
     const key = `${state.guild}:${id}`;

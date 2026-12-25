@@ -94,7 +94,7 @@ function renderResolvedArgInput(resolution: ArgInputResolution, props: ArgProps 
 
     case "placeholder-expression":
       return <PlaceholderExpressionInput argName={argName} initialValue={currentValue} setOutputValue={setOutputValue}
-        breakdown={breakdown} forceMountAll={forceMountAll || prewarm} />;
+        breakdown={breakdown} forceMountAll={forceMountAll || prewarm} statusSlotMode={compact ? "auto" : "fixed"} />;
 
     case "placeholder-string":
     case "integer-list":

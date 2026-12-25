@@ -1,5 +1,5 @@
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { ChevronDown, Download } from "lucide-react";
+import { ChevronDown, Download, Clipboard } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { downloadCells, ExportTypes, type ExportType } from "@/utils/StringUtil";
@@ -85,10 +85,15 @@ export function ExportTable({ exportState, sourceSelection, rowSelection }: {
     if (!exportState && !hasSource && !selectionCopy) return null;
 
     return <span className="inline-flex flex-wrap items-center gap-1.5">
+        {exportState && <>
+            <Button type="button" variant="outline" size="iconSm" aria-label="Copy table as TSV" title="Copy table as TSV" disabled={busy} onClick={copyTsv} className="pointer-coarse:size-9"><Clipboard size={15} aria-hidden /></Button>
+            <Button type="button" variant="outline" size="iconSm" aria-label="Download table as CSV" title="Download table as CSV" disabled={busy} onClick={downloadCsv} className="pointer-coarse:size-9"><Download size={15} aria-hidden /></Button>
+        </>}
+        {hasSelection && selectionCopy && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={copyChecked} title={selectionCopy.label ?? "Copy selected IDs"} aria-label={selectionCopy.label ?? "Copy selected IDs"}><Clipboard size={14} aria-hidden /> Selected IDs</Button>}
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button type="button" variant="outline" size="sm" className="shrink-0 [@media(pointer:coarse)]:h-9 @max-[480px]/toolbar:px-2" aria-label="Export" title="Export" aria-busy={busy}>
-                    <Download size={14} aria-hidden /><span className="@max-[480px]/toolbar:hidden">Export</span><ChevronDown size={13} aria-hidden className="@max-[480px]/toolbar:hidden" />
+                    <span className="@max-[480px]/toolbar:sr-only">Export</span><ChevronDown size={13} aria-hidden />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-44">

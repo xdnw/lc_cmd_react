@@ -58,7 +58,7 @@ try {
         await enter();
         await page.getByLabel("Table subject").selectOption("DBAlliance");
         await page.getByLabel("Selection presets").selectOption("All");
-        await page.getByRole("button",{name:/^Columns \d+$/}).click();
+        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:/^Columns \d+$/}).click();
         await page.getByLabel("Column presets").selectOption("City Tier Change (30d)");
         await page.getByRole("dialog").getByRole("button",{name:"Apply",exact:true}).click();
         await generate();

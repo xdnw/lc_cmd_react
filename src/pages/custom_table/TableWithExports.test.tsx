@@ -103,13 +103,11 @@ describe("shared table export", () => {
         const user = userEvent.setup();
         const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("Denied"));
         render(<ExportTable exportState={setupSnapshot()} />);
-        const trigger = screen.getByRole("button", { name: "Export" });
+        const trigger = screen.getByRole("button", { name: "Copy table as TSV" });
         await user.click(trigger);
-        await user.click(await screen.findByRole("menuitem", { name: "Copy TSV" }));
         expect(await screen.findByText("Could not copy table. Try Download.")).toBeTruthy();
         expect(screen.queryByText("Copied TSV")).toBeNull();
         await user.click(trigger);
-        await user.click(await screen.findByRole("menuitem", { name: "Copy TSV" }));
         expect(await screen.findByText("Copied TSV")).toBeTruthy();
         write.mockRestore();
     });

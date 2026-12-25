@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CM, getTypeBreakdown } from "@/utils/Command";
 import { getExpressionExample, getExpressionTypeSchema, getExpressionValueSourceRef } from "./expression/expressionSchema";
@@ -26,6 +26,14 @@ function renderWithQueryClient(ui: ReactElement) {
   );
 }
 
+// jsdom has no native scrolling; real browsers implement this method.
+const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+beforeAll(() => {
+  if (!scrollToDescriptor) Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: () => {} });
+});
+afterAll(() => {
+  if (!scrollToDescriptor) Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+});
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -45,6 +53,7 @@ async function focusExpressionInput(
     fireEvent.focus(input);
     input.setSelectionRange(caret, caret);
     fireEvent.select(input);
+    fireEvent.click(input);
   });
 
   if (options?.waitForSuggestions === false) {
@@ -83,6 +92,18 @@ async function openExpressionDropdown(input: ExpressionControl, caret = input.va
 }
 
 describe("PlaceholderExpressionInput", () => {
+  it("does not open the suggestion overlay on programmatic focus and selection, but deliberate input interaction does", async () => {
+    mockExpressionSources({
+      "placeholder:DBNation": { status: "ready", sourceKind: "placeholder", typeLabel: "Nation", options: [] },
+      "query:DBNation": { status: "ready", sourceKind: "query-options", typeLabel: "Nation", options: [{ label: "Borg", value: "189573" }] },
+    });
+    renderWithQueryClient(<PlaceholderExpressionInput argName="selection" initialValue="nation:189573" setOutputValue={vi.fn()} breakdown={getTypeBreakdown(CM, "Set<DBNation>")} />);
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    await act(async () => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); fireEvent.select(input); });
+    expect(input.closest("[data-command-popup-open]")?.getAttribute("data-command-popup-open")).toBe("false");
+    await focusExpressionInput(input);
+  });
+
   it("builds schema data from generated placeholder metadata", () => {
     const schema = getExpressionTypeSchema("DBNation");
 

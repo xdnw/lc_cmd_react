@@ -29,27 +29,22 @@ export async function checkData02({ page, go, visible, shot }) {
     const generate = () => page.getByRole('button', { name: 'Generate Table' }).click();
     const composer = page.getByRole('region', { name: 'Table composer' });
     const columns = async () => {
-        if (await composer.isVisible()) await composer.getByRole('button', { name: /^Columns \d+$/ }).click();
-        else await page.getByRole('button', { name: /^Columns \d+$/ }).click();
+        if (!await composer.isVisible()) await page.getByRole('button', { name: /^Columns \d+$/ }).click();
+        await visible(composer.getByLabel('Add column expression'));
     };
     const population = async () => {
-        if (await composer.isVisible()) await composer.getByRole('button', { name: 'Population', exact: true }).click();
-        else await page.getByRole('button', { name: 'Edit population' }).click();
+        if (!await composer.isVisible()) await page.getByRole('button', { name: 'Edit population' }).click();
+        await visible(composer.getByRole('group', { name: 'Population selector' }).locator('input').first());
     };
     const expression = async () => {
-        const toggle = composer.getByRole('button', { name: 'Filter expression' });
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+        await visible(composer.getByRole('group', { name: 'Population selector' }).locator('input').first());
     };
     const setPopulation = async (from, to) => {
         await population();
-        await expression();
         await page.locator(`input[value="${from}"]:visible`).fill(to);
         await page.keyboard.press('Tab');
     };
-    const expert = async () => {
-        const toggle = composer.getByRole('button', { name: 'Expressions', exact: true });
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-    };
+    const expert = async () => visible(composer.getByLabel('Add column expression'));
     const heads = async () => (await table.locator('thead th').allTextContents()).map(s => s.trim());
     // Shared numeric cells abbreviate in the grid; their inspection trigger carries the exact value.
     const records = async () => table.locator('tbody tr').evaluateAll(rows => rows.map(r => [...r.querySelectorAll('td')].map(c => {
@@ -76,7 +71,17 @@ export async function checkData02({ page, go, visible, shot }) {
     const parsed = initial.map(row => [Number(row[3].replaceAll(',','')), Number(row[2].replaceAll(',',''))]);
     assert.ok(parsed.every(([a,b],i) => !i || parsed[i-1][0] < a || (parsed[i-1][0] === a && parsed[i-1][1] >= b)));
     await shot('data02-01-initial');
-    assert.equal(await page.getByLabel('Add column expression').isVisible(), false, 'expert editor starts closed');
+    const tableSearch = page.getByRole('searchbox', { name: 'Search table' });
+    await tableSearch.fill('Alder Reach');
+    await visible(table.getByText('Alder Reach', { exact: true }));
+    await table.getByText('Fern Crossing', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal((await exportRows()).length, 1);
+    await tableSearch.fill('');
+    await visible(table.getByText('Fern Crossing', { exact: true }));
+    const directDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download table as CSV' }).click();
+    assert.ok((await directDownload).suggestedFilename().endsWith('.csv'));
+    assert.equal(await page.getByLabel('Add column expression').isVisible(), false, 'applied result starts with composer closed');
     assert.equal(await composer.isVisible(), false);
     await visible(page.getByRole('button', { name: 'Edit population' }).filter({hasText:'Copper Coast'}));
     await columns();
@@ -118,7 +123,6 @@ export async function checkData02({ page, go, visible, shot }) {
     await columns();
     await page.locator('[data-column="{getcities}"] [data-sort-index]').click(); // descending -> off
     await page.locator('[data-column="{getcities}"] [data-sort-index]').click(); // off -> ascending
-    await page.getByRole('button', { name: /^Columns 5$/ }).click();
     await generate();
     await waitHeader(/Cities.*↑2/);
     const asc = (await records()).map(row => [Number(row[4].replaceAll(',','')), Number(row[3].replaceAll(',',''))]);
@@ -138,18 +142,17 @@ export async function checkData02({ page, go, visible, shot }) {
     await table.evaluate(el => el.parentElement.scrollLeft=el.parentElement.scrollWidth-el.parentElement.clientWidth);
     await shot('data02-04-phone-scrolled');
     await population();
-    await visible(composer.getByRole('button', { name: 'Choose nations / alliances' }));
+    const search = composer.getByRole('group', { name: 'Population selector' }).locator('input').first();
+    await visible(search);
+    await visible(composer.getByLabel('Add column expression'));
     await shot('data02-05-phone-selection');
-    // Ordinary named chooser is the shared typed selector; literal filters remain accessible.
-    await composer.getByRole('button', { name: 'Choose nations / alliances' }).click();
-    const search = composer.locator('input[role="combobox"]');
-    await visible(composer.getByRole('button', { name: /Remove .*Copper Coast/i }));
-    await shot('data02-05b-phone-named');
-    await search.fill('Harbor Council');
-    await page.getByRole('option', {name: /Harbor Council/i}).first().click();
-    await visible(composer.getByText(/Copper Coast nations \+1 selection/));
-    await composer.getByRole('button', { name: /Remove .*Copper Coast/i }).click();
-    await expression();
+    // The real selection expression supports named suggestions and literal
+    // filters together; no separate mode can discard an existing expression.
+    await search.fill('AA:91001,AA:Harbor');
+    await page.getByRole('option', { name: /Harbor Council/i }).first().click();
+    assert.match(await search.inputValue(), /^AA:91001,AA:(?:Harbor Council|91002)$/i);
+    await search.fill('AA:91002');
+    await page.keyboard.press('Tab');
     await visible(page.locator('input[value="AA:91002"]:visible'));
     await columns();
     await page.locator('[data-edit-column="{getscore}"]').click();
@@ -234,10 +237,8 @@ export async function checkData02({ page, go, visible, shot }) {
     await visible(page.getByRole('button', { name: 'Edit Table' }));
     await table.getByText('Fern Crossing',{exact:true}).waitFor();
     await page.getByRole('button', { name: 'Edit Table' }).click();
-    await page.getByRole('button', { name: /Selection:.*AA:91001/ }).click();
     await page.locator('input[value="AA:91001"]:visible').fill('AA:91002');
     await page.keyboard.press('Tab');
-    await page.getByRole('button', { name: /Selection:.*AA:91002/ }).click();
     await visible(page.getByText(/Unapplied changes/));
     assert.ok((await exportRows()).every(row=>Number(row['Alliance ID'])===91001));
     const priorHref = await page.getByRole('link',{name:'Compare nations',exact:true}).getAttribute('href');
@@ -246,7 +247,8 @@ export async function checkData02({ page, go, visible, shot }) {
     await table.getByText('Iron Shoals',{exact:true}).waitFor();
     assert.ok((await exportRows()).every(row=>Number(row['Alliance ID'])===91002));
     assert.notEqual(await page.getByRole('link',{name:'Compare nations',exact:true}).getAttribute('href'),priorHref);
-    await page.getByRole('button',{name:'Close editor'}).click();
+    const closeEditor = page.getByRole('button',{name:'Close editor'});
+    if (await closeEditor.isVisible()) await closeEditor.click();
     assert.equal(await page.getByRole('region',{name:'Query draft'}).count(),0);
     await shot('data02-10-loaded-result');
     console.log('PASS builder and loaded-table draft, atomic replacement, failure, return, exact export and applied continuation');

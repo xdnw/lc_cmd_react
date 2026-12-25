@@ -24,7 +24,6 @@ interface ColumnEditorProps {
     onSortChange: (sort: Sort) => void;
     compact?: boolean;
     extraControls?: ReactNode;
-    expertCollapsed?: boolean;
     onPendingChange?: (pending: boolean) => void;
 }
 
@@ -49,7 +48,7 @@ function cycleSort(sort: Sort, index: number): Sort {
 
 // The builder's wire format is an expression-keyed ordered map. The editor itself
 // works on slots, so replacing a measure needn't replace its ID or native metadata.
-export default function ColumnEditor({ type, columns, sort, onColumnsChange, onSortChange, compact, extraControls, expertCollapsed, onPendingChange }: ColumnEditorProps) {
+export default function ColumnEditor({ type, columns, sort, onColumnsChange, onSortChange, compact, extraControls, onPendingChange }: ColumnEditorProps) {
     const items = useMemo<ColumnItem[]>(() => Array.from(columns, ([value, rawTitle]) => ({
         id: value, source: "placeholder", value, title: formatColName(value), rawTitle,
         valueEditable: true, titleEditable: true, removable: true,
@@ -58,7 +57,7 @@ export default function ColumnEditor({ type, columns, sort, onColumnsChange, onS
         onColumnsChange(new Map(next.map(item => [item.value!, item.rawTitle || null])), nextSort, invalidate),
     [onColumnsChange]);
     return <ColumnComposer type={type} items={items} sort={sort} onSortChange={onSortChange}
-        onItemsChange={change} compact={compact} extraControls={extraControls} expertCollapsed={expertCollapsed} onPendingChange={onPendingChange} />;
+        onItemsChange={change} compact={compact} extraControls={extraControls} onPendingChange={onPendingChange} />;
 }
 
 interface ColumnComposerProps {
@@ -72,17 +71,15 @@ interface ColumnComposerProps {
     compact?: boolean;
     extraControls?: ReactNode;
     onPendingChange?: (pending: boolean) => void;
-    expertCollapsed?: boolean;
 }
 
 const headingOf = (item: ColumnItem) => item.rawTitle?.trim() || item.title;
 const sameProperty = (item: ColumnItem, expression: string) => item.source === "placeholder" && item.value === expression;
 const editableValue = (item: ColumnItem) => item.source === "placeholder" && item.valueEditable === true;
 
-export function ColumnComposer({ type, typedInputType, items, availableItems, sort, onItemsChange, onSortChange, compact = false, extraControls, onPendingChange, expertCollapsed = false }: ColumnComposerProps) {
+export function ColumnComposer({ type, typedInputType, items, availableItems, sort, onItemsChange, onSortChange, compact = false, extraControls, onPendingChange }: ColumnComposerProps) {
     const [expanded, setExpanded] = useState(!compact);
     const detailsId = useId();
-    const [expert, setExpert] = useState(!expertCollapsed);
     const expressionId = useId();
     const [editing, setEditing] = useState<string | null>(null);
     const [editDirty, setEditDirty] = useState(false);
@@ -335,13 +332,6 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
         setExpanded(value => !value);
     }, [expanded, addValue]);
 
-    const toggleExpert = useCallback(() => {
-        if (expert && addValue.trim()) {
-            scope.current?.querySelector<HTMLInputElement>("[data-add-column]")?.focus();
-            return;
-        }
-        setExpert(value => !value);
-    }, [expert, addValue]);
     const buttonClass = "h-7 px-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring hover:bg-accent/70 [@media(pointer:coarse)]:h-9";
     return (
         <div ref={scope} className={`min-w-0 ${expanded ? "space-y-1.5" : "flex flex-wrap items-center gap-1.5"}`}>
@@ -354,8 +344,7 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
                     {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                 </Button>}
                 {extraControls}
-                {type && expanded && <Button type="button" variant="ghost" size="sm" aria-expanded={expert} aria-controls={expressionId} onClick={toggleExpert}>Expressions {expert ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}</Button>}
-                <div hidden={!expanded || (expertCollapsed && !expert)} className={expanded && (!expertCollapsed || expert) ? "ml-auto flex flex-wrap items-center gap-1" : "hidden"}>
+                <div hidden={!expanded} className={expanded ? "ml-auto flex flex-wrap items-center gap-1" : "hidden"}>
                     {onSortChange && sorts.length > 0 && <Button type="button" variant="ghost" size="sm" className="[@media(pointer:coarse)]:h-10" onClick={clearSort}>Clear sorting</Button>}
                     {onSortChange && <TooltipProvider>
                         <BlockCopyButton type="button" getText={copyText} aria-label="Copy columns" size="sm" disabled={!entries.length} className="rounded [&_svg]:size-3.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10" />
@@ -410,7 +399,7 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
                 <div className="flex flex-wrap gap-1">{catalogMatches.map(item => <Button type="button" key={item.id} size="sm" variant="outline" data-restore-column={item.id} onClick={restoreColumn} className="[@media(pointer:coarse)]:h-9">+ {headingOf(item)}</Button>)}</div>
                 {!catalogMatches.length && <p className="text-xs text-muted-foreground">No matching columns.</p>}
             </div>}
-            {type && breakdown && <form id={expressionId} hidden={!expert} onSubmit={addColumns} className="space-y-1">
+            {type && breakdown && <form id={expressionId} onSubmit={addColumns} className="space-y-1">
                 <div className="flex items-start gap-1.5">
                     <div className="min-w-0 flex-1">
                         <PlaceholderExpressionInput argName="column" initialValue={addValue} breakdown={breakdown}
@@ -475,8 +464,6 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
     const [value, setValue] = useState(expression);
     const [heading, setHeading] = useState(alias ?? "");
     const [error, setError] = useState("");
-    const [literal, setLiteral] = useState(!/^\{[a-z_][\w]*\}$/i.test(expression));
-    const toggleLiteral = useCallback(() => setLiteral(open => !open), []);
     const formRef = useRef<HTMLFormElement>(null);
     const earlierRef = useRef<HTMLButtonElement>(null);
     const laterRef = useRef<HTMLButtonElement>(null);
@@ -528,7 +515,7 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
                 </div>}
             </div>
             {canReplace && <>
-                <div hidden={!literal} className="min-w-0">
+                <div className="min-w-0">
                     <label htmlFor={id + "-expression"} className="sr-only">Expression</label>
                     <PlaceholderExpressionInput argName="expression" initialValue={value} breakdown={breakdown}
                         setOutputValue={updateExpression} statusSlotMode="auto"
@@ -538,7 +525,6 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
             {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
             <div className="flex flex-wrap items-center justify-end gap-1">
-                {canReplace && <Button type="button" variant="ghost" size="sm" className="mr-auto" aria-expanded={literal} onClick={toggleLiteral}>Expression {literal ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}</Button>}
                 <div className="flex gap-1">
                     <Button type="button" variant="outline" size="sm" className="[@media(pointer:coarse)]:h-10" onClick={onCancel}>{canReplace || canRename ? "Cancel" : "Done"}</Button>
                     {(canReplace || canRename) && <Button type="submit" size="sm" aria-label="Save column" className="[@media(pointer:coarse)]:h-9">Done</Button>}

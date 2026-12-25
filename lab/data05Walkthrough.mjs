@@ -54,7 +54,6 @@ try {
     await shot('applied');
     // Different ungenerated population must not be captured.
     await page.getByRole('button', { name: 'Edit population' }).click();
-    await composer.getByRole('button', { name: 'Filter expression' }).click();
     await page.locator('input[value="AA:91001"]:visible').fill('AA:91002');
     await page.keyboard.press('Tab');
     await saved().click();

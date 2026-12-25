@@ -5,6 +5,7 @@ import type { ConfigColumns, OrderIdx } from "./DataTable";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import type { ColumnRendererInput } from "./legacyRendererNormalization";
 import { namedRendererBindings, restoreNamedRendererBindings } from "./columnRendererBindings";
+import { TABLE_SEARCH_FILTER } from "./grid/state";
 
 const PLACEHOLDER_COLUMN_ID_PREFIX = "placeholder:";
 const CLIENT_COLUMN_ID_PREFIX = "client:";
@@ -32,6 +33,13 @@ export function getConfigColumnId(column: ConfigColumns): string | undefined {
 
 export function getStableConfigColumnId(column: ConfigColumns): string {
   return getConfigColumnId(column) ?? `column:${column.index}`;
+}
+
+export function activeTableFilters(filters: Record<string, string>, columns: readonly {key: string}[]): Record<string, string> {
+    const keys = new Set(columns.map(column => column.key));
+    return Object.fromEntries(Object.entries(filters)
+        .filter(([key, value]) => value.trim() && (key === TABLE_SEARCH_FILTER || keys.has(key)))
+        .map(([key, value]) => [key, value.trim()]));
 }
 
 export function ensureConfigColumnIds(columnsInfo: ConfigColumns[]): ConfigColumns[] {

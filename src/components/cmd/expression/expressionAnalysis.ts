@@ -1353,6 +1353,18 @@ function createContext(base: Omit<ExpressionCursorContext, "requiredSources"> & 
     };
 }
 
+// The qualifier selects the referenced entity, not the output population type.
+// For example, a nation population can select an alliance with aa:<name>.
+function qualifiedRootSources(token: RootTokenContext, defaults: ExpressionValueSourceRef[]): ExpressionValueSourceRef[] {
+    if (token.cursorArea !== "value") return defaults;
+    const qualifier = token.matchedSelector?.insertText.toLowerCase();
+    const type = qualifier === "aa:" || qualifier === "alliance:" ? "DBAlliance"
+        : qualifier === "nation:" ? "DBNation" : undefined;
+    if (!type) return defaults;
+    const referenced = getExpressionCompletionSourceRefs(type).filter(source => source.kind !== "placeholder");
+    return referenced.length ? [...defaults.filter(source => source.kind === "placeholder"), ...referenced] : defaults;
+}
+
 function parseRootContext(descriptor: PlaceholderExpressionDescriptor, value: string, cursor: number): ExpressionCursorContext {
     const token = findDelimitedTokenRange(value, cursor);
     if (looksLikePredicateToken(token.text)) {
@@ -1361,7 +1373,7 @@ function parseRootContext(descriptor: PlaceholderExpressionDescriptor, value: st
 
     const schema = getExpressionTypeSchema(descriptor.rootType);
     const rootToken = parseRootTokenContext(token, cursor, schema?.selectors ?? []);
-    const rootSources = descriptor.rootValueSources;
+    const rootSources = qualifiedRootSources(rootToken, descriptor.rootValueSources);
     const placeholderSource = rootSources.find((source) => source.kind === "placeholder");
 
     return createContext({
@@ -1486,9 +1498,9 @@ function parseArgumentContext(
             });
         }
 
-        const receiverSources = getExpressionCompletionSourceRefs(receiverType);
         const nestedSchema = getExpressionTypeSchema(receiverType);
-    const rootToken = parseRootTokenContext(trimmedRawValue, cursor, nestedSchema?.selectors ?? []);
+        const rootToken = parseRootTokenContext(trimmedRawValue, cursor, nestedSchema?.selectors ?? []);
+        const receiverSources = qualifiedRootSources(rootToken, getExpressionCompletionSourceRefs(receiverType));
         const placeholderSource = receiverSources.find((source) => source.kind === "placeholder");
 
         if (rootToken.cursorArea === "filter" && rootToken.filterRange) {

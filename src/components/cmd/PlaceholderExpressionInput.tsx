@@ -228,7 +228,7 @@ export default function PlaceholderExpressionInput({
     const [cursor, setCursor] = useState((initialValue || "").length);
     const [hasFocusWithin, setHasFocusWithin] = useState(false);
     const [panelSearchValue, setPanelSearchValue] = useState("");
-    const [hasPanelInteraction, setHasPanelInteraction] = useState((initialValue || "").trim().length > 0);
+    const [hasPanelInteraction, setHasPanelInteraction] = useState(false);
     const [showSimplePicker, setShowSimplePicker] = useState(false);
     const [panelStyle, setPanelStyle] = useState<React.CSSProperties>(HIDDEN_PANEL_STYLE);
     const panelRafRef = useRef<number | null>(null);
@@ -431,10 +431,9 @@ export default function PlaceholderExpressionInput({
     }, [argName, requestPanelInteraction, setOutputValue, setValue, updateCursor]);
 
     const syncCursor = useCallback((event: React.SyntheticEvent<HTMLInputElement>) => {
-        requestPanelInteraction();
         const target = event.currentTarget;
         updateCursor(target.selectionStart ?? target.value.length);
-    }, [requestPanelInteraction, updateCursor]);
+    }, [updateCursor]);
 
     const handleKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
         if (event.key === "Escape") {
@@ -489,9 +488,10 @@ export default function PlaceholderExpressionInput({
     }, [inputProps]);
 
     const handleInputClick = useCallback((event: React.SyntheticEvent<HTMLInputElement>) => {
+        requestPanelInteraction();
         syncCursor(event);
         inputProps?.onClick?.(event as React.MouseEvent<HTMLInputElement>);
-    }, [inputProps, syncCursor]);
+    }, [inputProps, requestPanelInteraction, syncCursor]);
 
     const handleInputSelect = useCallback((event: React.SyntheticEvent<HTMLInputElement>) => {
         syncCursor(event);
@@ -517,6 +517,7 @@ export default function PlaceholderExpressionInput({
         }
 
         setHasFocusWithin((previous) => previous ? false : previous);
+        setHasPanelInteraction(false);
         setPanelSearchValue("");
     }, []);
 

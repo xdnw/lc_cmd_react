@@ -106,7 +106,11 @@ function draftQuery(draft: PlaceholderTabsState): string {
 
 function BuilderPanel({applied, pending, changed, generate, generateDefinition, restoreApplied, refreshApplied,
     section, setSection, parked, setParked, columnPending, setColumnPending, editor, draft, setDraft, tabsRef, populationTrigger, focusResult, loadSaved}: BuilderQueryChrome & BuilderPanelProps) {
-        const editorTrigger = useRef<HTMLButtonElement>(null);
+        const editorPanel = useRef<HTMLElement>(null);
+        const focusField = useCallback((target: "population" | "columns") => {
+            requestAnimationFrame(() => editorPanel.current?.querySelector<HTMLElement>(target === "population"
+                ? '[aria-label="Population selector"] input' : '[data-add-column]')?.focus());
+        }, []);
         const activeSection = applied ? section : section ?? "population";
         const current = applied ?? draft;
         const appliedPeriod = useMemo(() => applied ? getComparisonPeriod(applied) : undefined, [applied]);
@@ -114,12 +118,12 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
         const open = useCallback((next: "population" | "columns") => {
             if (!activeSection && !parked) restoreApplied();
             setSection(next);
-            if (!activeSection) requestAnimationFrame(() => editorTrigger.current?.focus({ preventScroll: true }));
-        }, [activeSection, parked, restoreApplied, setSection]);
+            focusField(next);
+        }, [activeSection, parked, restoreApplied, setSection, focusField]);
         const openSaved = useCallback((definition: PlaceholderTabsState) => {
             loadSaved(definition);
-            requestAnimationFrame(() => editorTrigger.current?.focus({ preventScroll: true }));
-        }, [loadSaved]);
+            focusField("population");
+        }, [loadSaved, focusField]);
         const stagePeriod = useCallback((definition: PlaceholderTabsState) => {
             loadSaved(definition, "columns");
             setSection(null);
@@ -155,11 +159,9 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
                 <SavedTableViews compact applied={applied} dirty={dirty} disabled={pending} onLoad={openSaved} />
                 {!activeSection && parked && !pending && <Button variant="secondary" size="sm" onClick={resume}>Resume draft <ChevronDown size={13} /></Button>}
             </div>}
-            <section aria-label="Table composer" hidden={!activeSection} className="min-w-0 rounded-md border border-border bg-card px-2 py-1.5">
+            <section ref={editorPanel} aria-label="Table composer" hidden={!activeSection} className="min-w-0 rounded-md border border-border bg-card px-2 py-1.5">
                 <fieldset disabled={pending} className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-1 border-b border-border pb-1">
-                        <Button ref={activeSection === "population" ? editorTrigger : undefined} variant={activeSection === "population" ? "secondary" : "ghost"} size="sm" onClick={openPopulation} aria-pressed={activeSection === "population"}>Population</Button>
-                        <Button ref={activeSection === "columns" ? editorTrigger : undefined} variant={activeSection === "columns" ? "secondary" : "ghost"} size="sm" onClick={openColumns} aria-pressed={activeSection === "columns"}>Columns <span className="text-muted-foreground tabular-nums">{draft.columns.size}</span></Button>
                         {activeSection && <SavedTableViews applied={applied} dirty={dirty} disabled={pending} onLoad={openSaved} />}
                         {applied && <Button variant="ghost" size="sm" className="ml-auto" onClick={close}>View results</Button>}
                     </div>
@@ -172,12 +174,10 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
                         defSort={editor.draft.sort}
                         defColumnRenderers={editor.draft.columnRenderers}
                         onDraftChange={setDraft}
-                        section={activeSection ?? "population"}
                         onPendingChange={setColumnPending}
                     />
                     <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-1.5">
                         {applied && (changed || columnPending) && <Button variant="ghost" size="sm" onClick={discard}>Discard draft</Button>}
-                        {columnPending && activeSection === "population" && <Button variant="ghost" size="sm" onClick={openColumns}>Finish column edit</Button>}
                         <Button className="ml-auto" size="sm" onClick={generate} disabled={pending || columnPending}>
                             {pending && <LoaderCircle className="size-3.5 animate-spin" />}
                             {pending ? "Generating…" : "Generate Table"}

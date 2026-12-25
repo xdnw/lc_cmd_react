@@ -22,7 +22,6 @@ import { TABLE } from "@/lib/endpoints";
 import { useDebounce } from "use-debounce";
 import { OrderIdx } from './DataTable';
 import ArgInput from '@/components/cmd/ArgInput';
-import QueryComponent, { CompositeQueryComponent } from '@/components/cmd/QueryComponent';
 import { normalizeArgInitialValue } from '@/components/cmd/argInitialValueNormalization';
 import ColumnEditor from './ColumnEditor';
 import type { ShowDialogFn } from '@/lib/dialog';
@@ -93,9 +92,8 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
     defColumnRenderers?: Record<string, ColumnRendererInput>,
     onDraftChange?: (draft: PlaceholderTabsState) => void,
     syncUrl?: boolean,
-    section?: "population" | "columns",
     onPendingChange?: (pending: boolean) => void,
-}>(function PlaceholderTabs({ defType, defSelection, defColumns, defSort, defColumnRenderers, onDraftChange, syncUrl = true, section, onPendingChange }, ref) {
+}>(function PlaceholderTabs({ defType, defSelection, defColumns, defSort, defColumnRenderers, onDraftChange, syncUrl = true, onPendingChange }, ref) {
     const { showDialog, hideDialog } = useDialog();
     const [type, setType] = useDeepState(defType);
     const [selection, setSelection] = useDeepState(defSelection);
@@ -172,22 +170,20 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
             setColumnRenderers={setColumnRenderers}
             showDialog={showDialog}
             hideDialog={hideDialog}
-            focused={section !== undefined}
             onPendingChange={onPendingChange}
         />;
-    }, [type, columns, setColumns, sort, setSort, columnRenderers, setColumnRenderers, showDialog, hideDialog, section, onPendingChange]);
+    }, [type, columns, setColumns, sort, setSort, columnRenderers, setColumnRenderers, showDialog, hideDialog, onPendingChange]);
 
     return (
         <section aria-label="Query draft" className="min-w-0 space-y-1.5">
-            <div hidden={section === "columns"}><SelectionSection
+            <SelectionSection
                 key={type}
                 type={type}
                 selection={selection}
                 setSelection={setSelection}
                 typeControl={typeControl}
-                focused={section !== undefined}
-            /></div>
-            <div hidden={section === "population"}>{columnsSection}</div>
+            />
+            <div className="border-t border-border pt-1.5">{columnsSection}</div>
         </section>
     );
 });
@@ -202,7 +198,6 @@ export function ColumnsSection({
     setColumnRenderers,
     showDialog,
     hideDialog,
-    focused,
     onPendingChange,
 }: {
     type: keyof typeof COMMANDS.placeholders,
@@ -214,7 +209,6 @@ export function ColumnsSection({
     setColumnRenderers: (columnRenderers: Record<string, ColumnRendererInput> | undefined) => void,
     showDialog: ShowDialogFn,
     hideDialog: () => void,
-    focused?: boolean,
     onPendingChange?: (pending: boolean) => void,
 }) {
     const [editorRevision, setEditorRevision] = useState(0);
@@ -299,11 +293,17 @@ export function ColumnsSection({
         setEditorRevision(revision => revision + 1);
     }, [setColumns, setColumnRenderers]);
 
-    const presets = colTemplates.length > 0 && <select aria-label="Column presets" value="" onChange={selectPreset}
+    const selectQuickColumnPreset = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+        const template = event.currentTarget.dataset.preset;
+        if (template) selectColumnTemplate(template);
+    }, [selectColumnTemplate]);
+    const presets = <>{colTemplates.slice(0, 3).map(template =>
+        <Button key={template} type="button" size="sm" variant="ghost" data-preset={template} onClick={selectQuickColumnPreset}>{template}</Button>)}
+    {colTemplates.length > 3 && <select aria-label="Column presets" value="" onChange={selectPreset}
         className="min-w-0 max-w-[45%] rounded-md border border-border bg-background px-2 h-8 text-xs [@media(pointer:coarse)]:h-10">
         <option value="" disabled>Presets…</option>
         {colTemplates.map(template => <option key={template} value={template}>{template}</option>)}
-    </select>;
+    </select>}</>;
 
     return (
         <ColumnEditor
@@ -313,30 +313,23 @@ export function ColumnsSection({
             sort={sort}
             onColumnsChange={updateColumns}
             onSortChange={setSort}
-            compact={!focused}
-            expertCollapsed={focused}
             onPendingChange={changePending}
             extraControls={<><ComparisonPeriodButton definition={{ type, columns, columnRenderers }} onApply={applyPeriod} disabled={pendingColumnEdit} />{presets}</>}
         />
     );
 }
 
-const NATION_OR_ALLIANCE_OPTIONS = ["DBNation", "DBAlliance"];
-
 export function SelectionSection({
     type,
     selection,
     setSelection,
     typeControl,
-    focused = false,
 }: {
     type: keyof typeof COMMANDS.placeholders,
     selection: { [key: string]: string },
     setSelection: (selection: { [key: string]: string }) => void,
     typeControl: React.ReactNode,
-    focused?: boolean,
 }) {
-    const [open, setOpen] = useState(false);
     const modifierCommand = useMemo(() => CM.placeholders(type).getCreate(), [type]);
     const [modifiersOpen, setModifiersOpen] = useState(() =>
         modifierCommand?.getArguments().some(arg => !arg.arg.optional && !arg.arg.def) ?? false
@@ -347,23 +340,19 @@ export function SelectionSection({
     const templateName = Object.entries(templates).find(([, value]) => value === selectionValue)?.[0];
     const modifiers = Object.entries(selection).filter(([key, value]) => key && value !== "");
     const breakdown = useMemo(() => getTypeBreakdown(CM, `Set<${type}>`), [type]);
-    const panelId = React.useId();
-    const [literal, setLiteral] = useState(false);
-    const [chooseNamed, setChooseNamed] = useState(false);
-    const toggleNamed = useCallback(() => { setChooseNamed(value => !value); setLiteral(false); }, []);
-    const toggleLiteral = useCallback(() => { setLiteral(value => !value); setChooseNamed(false); }, []);
-    const namedValue = directPopulationTokens(type, selectionValue)?.map(token => /^\d+$/.test(token) ?
-        `${type === "DBAlliance" ? "AA" : "nation"}:${token}` : token).join(",") ?? "";
-    const canChooseNamed = type === "DBNation" || type === "DBAlliance";
     const modifierId = React.useId();
 
     const handleSelectionChange = useCallback((_: string, newValue: string) => {
         setSelection({ ...selection, "": newValue });
     }, [selection, setSelection]);
-    const toggleOpen = useCallback(() => setOpen(value => !value), []);
     const selectTemplate = useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
         const value = DEFAULT_TABS[type]?.selections[event.target.value];
         if (value !== undefined) setSelection({ ...selection, "": value });
+    }, [type, selection, setSelection]);
+    const selectQuickPreset = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+        const name = event.currentTarget.dataset.preset;
+        const value = name && DEFAULT_TABS[type]?.selections[name];
+        if (value !== undefined && value !== "") setSelection({ ...selection, "": value });
     }, [type, selection, setSelection]);
     const getSelectionText = useCallback(() => selectionValue, [selectionValue]);
     const comparisonHref = type === "DBNation" && modifiers.length === 0 ? rosterHref(selectionValue) : null;
@@ -371,28 +360,12 @@ export function SelectionSection({
     return (
         <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-                {!focused && <span className="text-xs font-semibold text-muted-foreground shrink-0">Draft</span>}
                 {typeControl}
-                {focused ? <span className="min-w-0 flex-1 text-sm font-medium"><PopulationName type={type} selection={selection} /></span> : <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls={panelId}
-                    title={selectionValue}
-                    className="min-w-0 flex-1 sm:flex-none sm:max-w-[min(65%,36rem)] justify-start h-8 text-xs [@media(pointer:coarse)]:h-10"
-                    onClick={toggleOpen}>
-                    <span className="shrink-0 text-muted-foreground">Selection:</span>
-                    <span className="min-w-0 truncate font-medium">{templateName ?? (selectionValue || "Choose…")}</span>
-                    {modifiers.length > 0 && <span className="shrink-0 text-muted-foreground">+{modifiers.length}</span>}
-                    {open ? <ChevronUp className="ml-auto shrink-0 size-4" /> : <ChevronDown className="ml-auto shrink-0 size-4" />}
-                </Button>}
+                <span className="min-w-0 flex-1 text-sm font-medium"><PopulationName type={type} selection={selection} /></span>
                 {type === "ResourceType" && modifiers.length === 0 && selectionValue && <Button asChild variant="ghost" size="sm"><Link to={resourcePriceHref(selectionValue)}>Trade prices</Link></Button>}
             </div>
-            <div id={panelId} hidden={!focused && !open} className={focused ? "mt-2 space-y-2" : "mt-1.5 rounded-md border border-border bg-card p-2 space-y-2"}>
-                {focused && canChooseNamed && <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" variant="outline" size="sm" aria-expanded={chooseNamed} onClick={toggleNamed}>{type === "DBNation" ? "Choose nations / alliances" : "Choose alliances"}</Button>
-                    <Button type="button" variant="ghost" size="sm" aria-expanded={literal} onClick={toggleLiteral}>Filter expression {literal ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</Button>
-                </div>}
-                {focused && canChooseNamed && chooseNamed && (type === "DBNation" ?
-                    <CompositeQueryComponent composites={NATION_OR_ALLIANCE_OPTIONS} multi argName="population" initialValue={namedValue} setOutputValue={handleSelectionChange} /> :
-                    <QueryComponent element="DBAlliance" multi argName="population" initialValue={namedValue} setOutputValue={handleSelectionChange} />)}
-                <div hidden={focused && canChooseNamed && !literal} className="flex items-center gap-1">
+            <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-1" role="group" aria-label="Population selector">
                     <div className="min-w-0 flex-1">
                         <ArgInput argName="selection" breakdown={breakdown} min={undefined} max={undefined}
                             initialValue={selectionValue} setOutputValue={handleSelectionChange} displayMode="focus-pane" />
@@ -403,7 +376,10 @@ export function SelectionSection({
                     </TooltipProvider>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                    {Object.keys(templates).length > 0 && <select aria-label="Selection presets" value={templateName ?? ""} onChange={selectTemplate}
+                    {Object.entries(templates).slice(0, 3).map(([name, value]) =>
+                        <Button key={name} type="button" size="sm" variant={selectionValue === value ? "secondary" : "ghost"}
+                            aria-pressed={selectionValue === value} data-preset={name} onClick={selectQuickPreset}>{name}</Button>)}
+                    {Object.keys(templates).length > 3 && <select aria-label="Selection presets" value={templateName ?? ""} onChange={selectTemplate}
                         className="max-w-full rounded-md border border-border bg-background px-2 h-8 text-xs [@media(pointer:coarse)]:h-10">
                         <option value="" disabled>Selection presets…</option>
                         {Object.keys(templates).map(name => <option key={name} value={name}>{name}</option>)}

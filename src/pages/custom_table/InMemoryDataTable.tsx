@@ -6,7 +6,7 @@ import { DataTable, type ConfigColumns, type DataTableDensity, type DataTableHan
 import { areConfigColumnsEquivalent, sameSourceConfiguration, useConfigColumnsState } from "./configColumnsState";
 import type { TableRowId } from "./grid/types";
 import { createInMemoryDataTableModel } from "./inMemoryTableModel";
-import { applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
+import { activeTableFilters, applyGenericColumnCustomization, createGenericColumnCustomizationItems, ensureConfigColumnIds, getStableConfigColumnId } from "./tableCore";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem, type TableSourceSelectionCopy } from "./TableToolbar";
 
 function areRowsEquivalent(left: JSONValue[][], right: JSONValue[][]): boolean {
@@ -189,9 +189,7 @@ export function InMemoryDataTable({
   }), [columnsState, dataState, getRowId, rowSelection?.getRowId]);
 
   const filterColumns = useMemo(() => columnsState.map(column => ({ key: getStableConfigColumnId(column), title: column.title })), [columnsState]);
-  const effectiveFilters = useMemo(() => selectionReview?.active ? {} : Object.fromEntries(Object.entries(filters)
-    .filter(([key, value]) => value.trim() && (key === "$search" || filterColumns.some(column => column.key === key)))
-    .map(([key, value]) => [key, value.trim()])), [filterColumns, filters, selectionReview?.active]);
+  const effectiveFilters = useMemo(() => selectionReview?.active ? {} : activeTableFilters(filters, filterColumns), [filterColumns, filters, selectionReview?.active]);
   const readySnapshot = snapshot && snapshot.provider === model.provider
     && snapshot.queryState.matchingRowIds === matchingRowIds
     && (!showFilters || JSON.stringify(snapshot.queryState.filters) === JSON.stringify(effectiveFilters)) ? snapshot : undefined;

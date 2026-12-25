@@ -11,6 +11,7 @@ import type { JSONValue } from "@/lib/internaltypes";
 import { bulkQueryOptions, singleQueryOptions } from "@/lib/queries";
 import { getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem } from "./TableToolbar";
+import { TABLE_SEARCH_FILTER } from "./grid/state";
 import {
   DataTable,
   type ClientColumnOverlay,
@@ -22,7 +23,9 @@ import {
   type TableRowSelection,
 } from "./DataTable";
 import {
+  activeTableFilters,
   formatColName,
+  getStableConfigColumnId,
   getConfigColumnId,
   getQueryString,
   normalizePlaceholderColumnExpression,
@@ -132,6 +135,7 @@ function SharedTableSurface({
   columnsInfo,
   setColumnsInfo,
   load,
+  showFilters,
 }: {
   table: React.RefObject<DataTableHandle | null>;
   type: string;
@@ -154,9 +158,23 @@ function SharedTableSurface({
   columnsInfo: ConfigColumns[];
   setColumnsInfo: (columns: ConfigColumns[]) => void;
   load: boolean;
+  showFilters: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<DataTableStateSnapshot | undefined>(undefined);
   const placeholderType = type as PlaceholderType;
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const filterColumns = useMemo(() => columnsInfo.map(column => ({ key: getStableConfigColumnId(column), title: column.title })), [columnsInfo]);
+  const effectiveFilters = useMemo(() => activeTableFilters(filters, filterColumns), [filters, filterColumns]);
+  useEffect(() => {
+    const keys = new Set(filterColumns.map(column => column.key));
+    setFilters(current => {
+      const retained = Object.entries(current).filter(([key]) => key === TABLE_SEARCH_FILTER || keys.has(key));
+      return retained.length === Object.keys(current).length ? current : Object.fromEntries(retained);
+    });
+  }, [filterColumns]);
+  const readySnapshot = snapshot?.provider === model.provider && (!showFilters ||
+    JSON.stringify(snapshot.queryState.filters) === JSON.stringify(effectiveFilters)) ? snapshot : undefined;
+
 
   useEffect(() => {
     if (columnsInfo.length > 0) {
@@ -257,11 +275,14 @@ function SharedTableSurface({
   return (
     <>
       <TableToolbar
-        exportState={snapshot?.provider === model.provider ? snapshot : undefined}
+        exportState={readySnapshot}
         sourceSelection={sourceSelection}
         rowSelection={rowSelection}
         columnCustomization={columnCustomization}
         leadingActions={leadingActions}
+        filters={showFilters ? filters : undefined}
+        filterColumns={filterColumns}
+        onFiltersChange={showFilters ? setFilters : undefined}
       />
       <DataTable
         table={table}
@@ -278,19 +299,21 @@ function SharedTableSurface({
         setSort={setSortState}
         onColumnsReorderCommitted={columnCustomization ? handleColumnsReorderCommitted : undefined}
         onSnapshotChange={setSnapshot}
+        filters={showFilters ? effectiveFilters : undefined}
       />
     </>
   );
 }
 
 function LoadedTableSurface({
-  table, applied, tableProps, comparisonPeriod, load, leadingActions, pending, fixedColumns, applyCustomization, setSortState,
+  table, applied, tableProps, comparisonPeriod, load, showFilters, leadingActions, pending, fixedColumns, applyCustomization, setSortState,
 }: {
   table: React.RefObject<DataTableHandle | null>;
   applied: AppliedTable;
   tableProps: TableProps;
   comparisonPeriod?: ComparisonPeriod;
   load: boolean;
+  showFilters: boolean;
   leadingActions: ReactNode;
   pending: boolean;
   fixedColumns?: Map<string, string | null>;
@@ -370,6 +393,7 @@ function LoadedTableSurface({
       columnsInfo={columnsInfo}
       setColumnsInfo={setColumnsInfo}
       load={load}
+      showFilters={showFilters}
     />
   );
 }
@@ -616,6 +640,7 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
         tableProps={resultProps}
         comparisonPeriod={appliedPeriod}
         load={load && !editorSeed}
+        showFilters={!contextual}
         pending={pending}
         fixedColumns={contextual ? liveProps.columns : undefined}
         applyCustomization={applyCustomization}

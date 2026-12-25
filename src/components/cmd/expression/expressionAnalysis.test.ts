@@ -27,6 +27,20 @@ describe("expressionAnalysis", () => {
         expect(context.activeToken).toBe("Bo");
     });
 
+    it("uses alliance options for an alliance qualifier inside a nation population without rewriting its other selectors", () => {
+        const value = "nation:92001,AA:Harbor";
+        const descriptor = getPlaceholderExpressionDescriptor(getTypeBreakdown(CM, "Set<DBNation>"))!;
+        const context = parseExpressionCursorContext(descriptor, value, value.length);
+        expect(context.activeSourceRef).toMatchObject({ kind: "query-options", typeName: "DBAlliance" });
+        expect(context.requiredSources).not.toContainEqual(expect.objectContaining({ kind: "query-options", typeName: "DBNation" }));
+        const analysis = analyzeWithRegistry("Set<DBNation>", value, value.length, {
+            "query:DBAlliance": { status: "ready", sourceKind: "query-options", typeLabel: "Alliance", options: [{ label: "Harbor Council", value: "91002" }] },
+        });
+        const match = analysis.suggestions.find(suggestion => suggestion.label === "Harbor Council")!;
+        expect(match).toBeDefined();
+        expect(value.slice(0, match.replaceFrom) + match.insertText + value.slice(match.replaceTo)).toBe("nation:92001,AA:91002");
+    });
+
     it("suggests selector prefixes before any value is recognized", () => {
         const analysis = analyzeWithRegistry(
             "Set<DBNation>",

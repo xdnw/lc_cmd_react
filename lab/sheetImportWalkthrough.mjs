@@ -49,10 +49,8 @@ try {
     await page.getByRole('table').last().getByRole('button', { name: /Score/ }).waitFor();
     await page.screenshot({ path: join(runDir, 'table.png') });
     // The uncommitted editor draft must never replace the applied recipe.
-    await page.getByRole('button', { name: /Selection:.*AA:91001/ }).click();
     await page.locator('input[value="AA:91001"]:visible').fill('AA:91002');
     await page.keyboard.press('Tab');
-    await page.getByRole('button', { name: /Selection:.*AA:91002/ }).click();
     await page.getByRole('button', { name: 'To Google Sheets' }).click();
     const dialog = page.getByRole('dialog');
     const dest = dialog.getByLabel('Spreadsheet', { exact: true });

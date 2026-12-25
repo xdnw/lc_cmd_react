@@ -318,9 +318,10 @@ function Roster({ allianceIds, nationIds = EMPTY_IDS, allianceNames, selector, p
     const selectionActions = managed && selected.size > 0 ? <>
         <SelectedNationAuditButton ids={selectedNationIds} disabled={!safeSelection} readiness={committed?.preset === "MMR" && !!sheetScope} />
         <SelectedNationReadButton ids={selectedNationIds} disabled={!safeSelection} />
+        {selectedNationIds.length === 1 && <MultiCheckLink id={selectedNationIds[0]} disabled={!safeSelection} />}
         <SelectedNationActionsButton ids={selectedNationIds} names={selectedNationIds.map(id => rosterById.get(id)?.nation ?? `Nation #${id}`)} disabled={!safeSelection}
             contextActions={<div className="flex flex-wrap items-center gap-1.5 pointer-coarse:[&_button]:min-h-9 pointer-coarse:[&_a]:min-h-9">
-                {selectedNationIds.length === 1 && <><MemberAccessButton nation={checkedNations[0]} disabled={!safeSelection} /><MultiCheckLink id={selectedNationIds[0]} disabled={!safeSelection} /></>}
+                {selectedNationIds.length === 1 && <MemberAccessButton nation={checkedNations[0]} disabled={!safeSelection} />}
                 {committed?.preset === "MMR" && sheetScope && <CommandLauncherButton size="sm" variant="outline"
                     commandPath={["sheets_milcom", "mmrsheet"]} initialValues={{ nations: selectedNationIds.map(id => `nation:${id}`).join(",") }}>MMR sheet</CommandLauncherButton>}
                 <SelectedBulkTransferButton nations={checkedNations} disabled={!safeSelection} />
@@ -367,7 +368,7 @@ function Roster({ allianceIds, nationIds = EMPTY_IDS, allianceNames, selector, p
                         toolbarLeadingActions={populationControls} toolbarFilterActions={activityControl} additionalFilterCount={activity === "all" ? 0 : 1} matchingRowIds={matchingRowIds} selectionReview={{active: showSelected, toggle: toggleSelectedView, returnLabel: managed ? "Back to roster" : "Back to comparison"}}
                         selectionActions={selectionActions} />
                     {rows.length === 0 && result.omitted === 0 && result.errors.length === 0 && (
-                        <p className="p-2 text-sm text-muted-foreground">No nations match this population.</p>
+                        <p className="p-2 text-sm text-muted-foreground">No nations match this selection.</p>
                     )}
                 </section>
             )}

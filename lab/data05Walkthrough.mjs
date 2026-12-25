@@ -53,7 +53,7 @@ try {
     assert.match(expected[3], /^Cities↓(?:1)?$/);
     await shot('applied');
     // Different ungenerated population must not be captured.
-    await page.getByRole('button', { name: 'Edit population' }).click();
+    await page.getByRole('button', { name: 'Edit selection' }).click();
     await page.locator('input[value="AA:91001"]:visible').fill('AA:91002');
     await page.keyboard.press('Tab');
     await saved().click();
@@ -69,7 +69,7 @@ try {
     await composer.getByText('Copper Coast nations', {exact: true}).waitFor();
     assert.deepEqual(await readHeaders(), expected);
     await generate();
-    await page.getByRole('button', { name: 'Edit population' }).waitFor();
+    await page.getByRole('button', { name: 'Edit selection' }).waitFor();
     // Cold return through Home, after reload. No query is automatically applied.
     await go('/home');
     await page.reload();
@@ -77,7 +77,7 @@ try {
     await saved().click();
     await dialog.getByRole('button', { name: 'Copper Coast readiness', exact: true }).click();
     await composer.getByText('Copper Coast nations', {exact: true}).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Edit population' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Edit selection' }).count(), 0);
     await generate();
     await table.getByRole('button', { name: /Cities.*↓/ }).waitFor();
     assert.deepEqual(await readHeaders(), expected);

@@ -109,7 +109,7 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
         const editorPanel = useRef<HTMLElement>(null);
         const focusField = useCallback((target: "population" | "columns") => {
             requestAnimationFrame(() => editorPanel.current?.querySelector<HTMLElement>(target === "population"
-                ? '[aria-label="Population selector"] input' : '[data-add-column]')?.focus());
+                ? '[aria-label="Selection"] input' : '[data-add-column]')?.focus());
         }, []);
         const activeSection = applied ? section : section ?? "population";
         const current = applied ?? draft;
@@ -147,7 +147,7 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
             {applied && !activeSection && <div className="flex min-w-0 flex-wrap items-center gap-1.5 py-0.5">
                 <ComparisonPeriodButton definition={applied} disabled={pending || !!parked} onApply={stagePeriod} applyLabel="Generate Table" />
                 <Button ref={populationTrigger} variant="ghost" size="sm" className="min-w-0 max-w-full justify-start font-semibold text-sm px-1.5" disabled={pending}
-                    aria-label="Edit population" aria-expanded={false} onClick={openPopulation}>
+                    aria-label="Edit selection" aria-expanded={false} onClick={openPopulation}>
                     <PopulationName type={current.type} selection={current.selection} />
                     <Pencil className="size-3.5 shrink-0 text-muted-foreground" />
                 </Button>

@@ -2,13 +2,11 @@ import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ChevronDown, Plus, X } from "lucide-react";
 import ArgInput from "@/components/cmd/ArgInput";
-import QueryComponent from "@/components/cmd/QueryComponent";
 import { useSession } from "@/components/api/SessionContext";
 import { rosterSelector } from "@/pages/a2/nations/rosterModel";
 import { parseNationId } from "@/pages/a2/nation/nationModel";
 import CommandActionButton, { type CommandActionResult } from "@/components/cmd/CommandActionButton";
 import { Button } from "@/components/ui/button";
-import { CompactSegmentedControl } from "@/components/ui/compact-segmented-control";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TABLE } from "@/lib/endpoints";
@@ -25,7 +23,6 @@ const recipientsColumns = ["{getnation_id}", "{getnation}"];
 
 type Recipient = { id: number; name: string };
 type Selection = { input: string; generation: number; recipients: Recipient[] };
-type AudienceMode = "members" | "names" | "custom" | "exact";
 type Correction = "variations" | "recipients" | "delivery";
 type DraftCorrection = { location: Correction; message?: string; draft: string };
 
@@ -66,12 +63,12 @@ export function serializeAnnouncementReplacements(text: string) {
     return text.replace(/(?:\r\n|\r|\n)/g, "\\n");
 }
 
-function TypedArgument({ name, label, value, change }: {
-    name: string; label: string; value: string; change: (name: string, value: string) => void;
+function TypedArgument({ name, label, value, change, showLabel = true }: {
+    name: string; label: string; value: string; change: (name: string, value: string) => void; showLabel?: boolean;
 }) {
     const arg = argumentsByName.get(name)!;
     return <div role="group" aria-label={label} className="min-w-0 space-y-1">
-        <div className="text-sm font-medium">{label}</div>
+        {showLabel && <div className="text-sm font-medium">{label}</div>}
         <ArgInput argName={name} breakdown={arg.getTypeBreakdown()} initialValue={value}
             setOutputValue={change} isOptional={arg.arg.optional} displayMode="focus-pane" />
     </div>;
@@ -90,7 +87,6 @@ export default function AnnouncementPublish({ guildName, onClose, authorized, in
     const recipientListId = useId();
     // Freeze the candidate set on entry. Contextual compose cannot widen it via a picker.
     const [exactSelector] = useState(() => initialAudience === undefined ? undefined : exactAnnouncementAudience(initialAudience));
-    const [mode, setMode] = useState<AudienceMode | null>(exactSelector !== undefined ? "exact" : memberSelector ? null : "names");
     const [selection, setSelection] = useState(exactSelector ?? "");
     const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
     const [recipientSearch, setRecipientSearch] = useState("");
@@ -152,18 +148,14 @@ export default function AnnouncementPublish({ guildName, onClose, authorized, in
         setAudienceChange("");
     }, []);
 
-    function chooseMode(next: Exclude<AudienceMode, "exact">) {
-        if (next === mode) return;
-        setMode(next);
-        changeSelection("sendTo", next === "members" ? memberSelector ?? "" : "");
-        if (next === "members" && memberSelector) void resolveRecipients(memberSelector, "members");
-    }
-
-    const resolveRecipients = useCallback(async (input: string, source: AudienceMode | null, previous?: Selection) => {
+    const resolveRecipients = useCallback(async (input: string, previous?: Selection) => {
         if (!input.trim() || !authorized) return;
-        const namedIds = source === "names" || source === "exact" ? input.split(",").map(parseNationId) : null;
-        if (namedIds?.some(id => id === null)) {
-            setResolveError("Choose nations by name or use a custom selector.");
+        // Choosing concrete identities via completion, links or IDs is the
+        // same exact set. A filter expression instead resolves its membership.
+        const parsed = input.split(",").map(parseNationId);
+        const namedIds = parsed.every((id): id is number => id !== null) ? parsed : null;
+        if (exactSelector !== undefined && !namedIds) {
+            setResolveError("No valid nations selected.");
             return;
         }
         const selector = namedIds ? namedIds.map(id => "nation:" + id).join(",") : input;
@@ -205,10 +197,10 @@ export default function AnnouncementPublish({ guildName, onClose, authorized, in
         } finally {
             if (request === resolveRequest.current) setResolving(false);
         }
-    }, [authorized, client, generation]);
+    }, [authorized, client, exactSelector, generation]);
 
     const resolveExact = useEffectEvent((selector: string) => {
-        void resolveRecipients(selector, "exact", snapshot);
+        void resolveRecipients(selector, snapshot);
     });
     useEffect(() => {
         if (!exactSelector || !authorized) return;
@@ -273,29 +265,25 @@ export default function AnnouncementPublish({ guildName, onClose, authorized, in
             <fieldset disabled={pending || finished || !authorized}
                 className={finished && !showDraft ? "hidden" : "grid min-w-0 gap-3 @min-[800px]/announcement-compose:grid-cols-[minmax(0,1fr)_minmax(300px,34%)] @min-[800px]/announcement-compose:grid-rows-[auto_1fr] @min-[800px]/announcement-compose:items-start @min-[800px]/announcement-compose:gap-x-5"}>
                 <div className="min-w-0 space-y-2 @min-[800px]/announcement-compose:col-start-2 @min-[800px]/announcement-compose:row-start-1">
-                    <h3 className="text-sm font-medium">Recipients</h3>
-                    {mode !== "exact" && <CompactSegmentedControl<Exclude<AudienceMode, "exact"> | ""> ariaLabel="Choose audience" value={mode ?? ""}
-                        options={[
-                            ...(memberSelector ? [{ value: "members" as const, label: "Alliance members" }] : []),
-                            { value: "names", label: "By name" },
-                            { value: "custom", label: "Custom selector" },
-                        ]} onChange={next => { if (next) chooseMode(next); }} />}
-                    {mode === "members" && session?.guild_alliances_names && session.guild_alliances_names.length > 1 &&
-                        <p className="break-words text-xs text-muted-foreground">{session.guild_alliances_names.join(", ")}</p>}
-                    {mode === "names" && <div role="group" aria-label="Find nations by name">
-                        <QueryComponent element="DBNation" multi argName="sendTo" initialValue={selection} setOutputValue={changeSelection} />
-                    </div>}
-                    {mode === "custom" && <TypedArgument name="sendTo" label="Nation selector" value={selection} change={changeSelection} />}
-                    {mode && <div className="flex items-center justify-between gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                        <h3 className="text-sm font-medium">Recipients</h3>
+                        {exactSelector === undefined && memberSelector && <Button type="button" variant={selection === memberSelector ? "secondary" : "outline"} size="sm"
+                            disabled={selection === memberSelector || pending || finished}
+                            onClick={() => { changeSelection("sendTo", memberSelector); void resolveRecipients(memberSelector); }}>
+                            Alliance members
+                        </Button>}
+                    </div>
+                    {exactSelector === undefined && <TypedArgument name="sendTo" label="Nation selector" value={selection} change={changeSelection} showLabel={false} />}
+                    <div className="flex items-center justify-between gap-1">
                         {snapshot ? <Button type="button" variant="ghost" size="sm" className="px-1 text-sm pointer-coarse:min-h-9"
                             aria-expanded={recipientListOpen} aria-controls={recipientListId} onClick={() => setRecipientListOpen(value => !value)}>
                             <ChevronDown aria-hidden="true" className={`size-3.5 ${recipientListOpen ? "" : "-rotate-90"}`} />
                             {recipients.length} recipient{recipients.length !== 1 && "s"}
                             {recipients.length !== snapshot.recipients.length && <span className="text-xs font-normal text-muted-foreground">of {snapshot.recipients.length}</span>}
-                        </Button> : <span className="text-xs text-muted-foreground" role="status">{resolving ? "Finding nations…" : mode === "exact" && exactSelector ? `${exactSelector.split(",").length} selected nations` : ""}</span>}
+                        </Button> : <span className="text-xs text-muted-foreground" role="status">{resolving ? "Finding nations…" : exactSelector ? `${exactSelector.split(",").length} selected nations` : ""}</span>}
                         <Button size="sm" variant="outline" className="shrink-0 pointer-coarse:h-9" type="button" disabled={!selection.trim() || resolving || pending || finished || !authorized}
-                            onClick={() => void resolveRecipients(selection, mode, snapshot)}>{resolving ? "Refreshing…" : snapshot ? "Refresh recipients" : "Review recipients"}</Button>
-                    </div>}
+                            onClick={() => void resolveRecipients(selection, snapshot)}>{resolving ? "Refreshing…" : snapshot ? "Refresh recipients" : "Review recipients"}</Button>
+                    </div>
                     {audienceChange && <p role="status" className="text-xs text-muted-foreground">{audienceChange}</p>}
                     {resolveError && <p role="alert" className="text-sm text-destructive break-words">{resolveError}</p>}
                     {snapshot && <div id={recipientListId} hidden={!recipientListOpen} className="space-y-1 rounded-md border p-2">

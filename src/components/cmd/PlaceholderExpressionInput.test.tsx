@@ -355,6 +355,7 @@ describe("PlaceholderExpressionInput", () => {
 
     await waitFor(() => {
       expect(textarea.value).toBe("nation:Borg");
+      expect(textarea.closest("[data-command-popup-open]")?.getAttribute("data-command-popup-open")).toBe("false");
     });
   });
 

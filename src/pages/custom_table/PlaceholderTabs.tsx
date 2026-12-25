@@ -78,7 +78,7 @@ export function PopulationName({ type, selection }: Pick<PlaceholderTabsState, "
     const resolved = typeof match?.[1] === "string" ? match[1] : undefined;
     const named = known ?? resolved;
     const label = preset === "All" ? `All ${type === "DBCity" ? "cities" : toPlaceholderName(type).toLowerCase() + "s"}` :
-        preset ?? (named && alliance && type === "DBNation" ? `${named} nations` : named) ?? (id !== undefined ? `${alliance ? "Alliance" : "Nation"} ${id}` : raw || "Choose population");
+        preset ?? (named && alliance && type === "DBNation" ? `${named} nations` : named) ?? (id !== undefined ? `${alliance ? "Alliance" : "Nation"} ${id}` : raw || "Choose selection");
     const otherSelections = direct ? direct.length - 1 : 0;
     const modifiers = Object.entries(selection).filter(([key, value]) => key && value !== "").length;
     return <span className="min-w-0 truncate" title={raw}>{label}{otherSelections > 0 ? ` +${otherSelections} selection${otherSelections === 1 ? "" : "s"}` : ""}{modifiers > 0 ? ` · ${modifiers} modifier${modifiers === 1 ? "" : "s"}` : ""}</span>;
@@ -365,7 +365,7 @@ export function SelectionSection({
                 {type === "ResourceType" && modifiers.length === 0 && selectionValue && <Button asChild variant="ghost" size="sm"><Link to={resourcePriceHref(selectionValue)}>Trade prices</Link></Button>}
             </div>
             <div className="mt-2 space-y-2">
-                <div className="flex items-center gap-1" role="group" aria-label="Population selector">
+                <div className="flex items-center gap-1" role="group" aria-label="Selection">
                     <div className="min-w-0 flex-1">
                         <ArgInput argName="selection" breakdown={breakdown} min={undefined} max={undefined}
                             initialValue={selectionValue} setOutputValue={handleSelectionChange} displayMode="focus-pane" />

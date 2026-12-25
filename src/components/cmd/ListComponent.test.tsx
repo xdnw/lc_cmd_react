@@ -12,6 +12,7 @@ vi.mock("../layout/DialogContext", () => ({
 }));
 
 import ListComponent from "./ListComponent";
+import { resolveSelectionInput, type SelectResolution } from "./selectValueUtils";
 
 function buildOptions(count: number) {
   return Array.from({ length: count }, (_, index) => ({
@@ -51,6 +52,32 @@ describe("ListComponent keyboard contract", () => {
     expect(fireEvent.paste(input, { clipboardData: { getData: () => token } })).toBe(true);
     fireEvent.change(input, { target: { value: token } });
     expect(onSearchValueChange).toHaveBeenCalledWith(token);
+    expect(setOutputValue).not.toHaveBeenCalled();
+  });
+
+  it("resolves a pasted list against the full dataset, not stale search results", async () => {
+    const options = [{label: "Old prefix", value: "99"}];
+    const full = [...options, {label: "Northglass", value: "92002"},
+      {label: "Hearth Key", value: "92010", aliases: ["https://politicsandwar.com/nation/id=92010"]}];
+    const setOutputValue = vi.fn();
+    const resolvePaste = vi.fn(async (input, base) => resolveSelectionInput(input, full, true, base));
+    render(<ListComponent argName="nations" isMulti options={options} initialValue=""
+      optionsArePrefiltered resolvePaste={resolvePaste} setOutputValue={setOutputValue} />);
+    fireEvent.paste(screen.getByRole("combobox"), { clipboardData: { getData: () => "92002\nhttps://politicsandwar.com/nation/id=92010,missing" } });
+    await waitFor(() => expect(setOutputValue).toHaveBeenCalledWith("nations", "92002,92010"));
+    expect(resolvePaste).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not apply a delayed paste after new text or a replaced selection", async () => {
+    let complete!: (resolution: SelectResolution) => void;
+    const resolvePaste = () => new Promise<SelectResolution>(resolve => { complete = resolve; });
+    const setOutputValue = vi.fn();
+    render(<ListComponent argName="nations" isMulti options={[]} initialValue=""
+      optionsArePrefiltered resolvePaste={resolvePaste} setOutputValue={setOutputValue} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.paste(input, { clipboardData: { getData: () => "92002" } });
+    fireEvent.change(input, { target: { value: "Different search" } });
+    await act(async () => complete(resolveSelectionInput("92002", [{label: "Northglass", value: "92002"}], true)));
     expect(setOutputValue).not.toHaveBeenCalled();
   });
 

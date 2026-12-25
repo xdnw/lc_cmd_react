@@ -298,6 +298,9 @@ export default function PlaceholderExpressionInput({
         if (!descriptor) {
             return "Enter expression";
         }
+        if (descriptor.kind === "set" && (descriptor.rootType === "DBNation" || descriptor.rootType === "DBAlliance")) {
+            return "Name, ID, link or filter";
+        }
         return `Example: ${getExpressionExample(descriptor, schema)}`;
     }, [descriptor, schema]);
     const simplePickerValueType = useMemo(() => {
@@ -350,6 +353,13 @@ export default function PlaceholderExpressionInput({
             setOutputValue(argName, nextValue);
         });
         updateCursor(nextCursor);
+        // Accepting a concrete option finishes this token. Keep the caret
+        // for further typing, but don't cover the next action with its
+        // now redundant exact-match suggestion.
+        if (suggestion.kind === "option") {
+            setHasPanelInteraction(false);
+            setPanelSearchValue("");
+        }
     }, [argName, setOutputValue, setValue, updateCursor, value]);
 
     useEffect(() => {

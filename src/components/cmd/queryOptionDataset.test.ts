@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WebOptions } from "@/lib/apitypes";
+import { resolveSelectionInput } from "./selectValueUtils";
 
 import {
     buildQueryOptionDataset,
@@ -99,6 +100,22 @@ describe("queryOptionDataset", () => {
             });
         }
         expect(searchQueryOptionDataset("1", dataset)).toMatchObject({ hasExactMatch: false, options: [] });
+    });
+
+    it("does not treat another entity's link or an unknown alliance ID as a matching identity", () => {
+        const nations = buildQueryOptionDataset("DBNation", createOptions());
+        expect(searchQueryOptionDataset("https://politicsandwar.com/alliance/id=7", nations)).toMatchObject({hasExactMatch:false, options:[]});
+        expect(searchQueryOptionDataset("https://politicsandwar.com/nation/id=7/", nations)).toMatchObject({hasExactMatch:true});
+        const alliances = buildQueryOptionDataset("DBAlliance", {text:["Borg","Aurora"], key_string:["AA:7","AA:11"],size:2});
+        expect(searchQueryOptionDataset("1", alliances)).toMatchObject({hasExactMatch:false});
+    });
+
+    it("keeps exact IDs but refuses ambiguous names and aliases even when freeform is allowed", () => {
+        const dataset = buildQueryOptionDataset("DBNation", {text:["Same","Same"],key_numeric:[7,11],subtext:["Alliance | Example","Alliance | Example"],size:2});
+        const result = resolveSelectionInput("Same,Example,11", dataset.options, true, undefined, true);
+        expect(result.selection.map(option => option.value)).toEqual(["11"]);
+        expect(result.unmatchedTokens).toEqual(["Same","Example"]);
+        expect(searchQueryOptionDataset("Same", dataset)).toMatchObject({hasExactMatch:false});
     });
 
     it("preserves mention aliases for discord-backed option types", () => {

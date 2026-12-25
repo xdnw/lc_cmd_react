@@ -237,7 +237,13 @@ function records(state: LabState, inspected = self(state)): WebTable {
 }
 function options(type: string | undefined): WebOptions {
     if (type === 'Guild') return { size: guilds.length, key_string: guilds.map(g => g.id), text: guilds.map(g => g.name), icon: guilds.map(() => emptyIcon), subtext: guilds.map(g => g.allianceName) };
-    if (type === 'DBNation') return { size: nations.length, key_numeric: nations.map(n => n.id), text: nations.map(n => n.nation), subtext: nations.map(n => `${n.alliance} • ${n.cities} cities`) };
+    if (type === 'DBNation') {
+        const extra = process.env.LAB_LARGE_ENTITY_OPTIONS === "1" ? 6000 : 0;
+        return { size: nations.length + extra,
+            key_numeric: [...nations.map(n => n.id), ...Array.from({length: extra}, (_, i) => 200000 + i)],
+            text: [...nations.map(n => n.nation), ...Array.from({length: extra}, (_, i) => `Unrelated fixture nation ${i}`)],
+            subtext: [...nations.map(n => `${n.alliance} • ${n.cities} cities`), ...Array(extra).fill("")] };
+    }
     if (type === 'DBAlliance') return settingsAllianceOptions();
     throw new Error(`Lab fixture: input_options type ${type ?? '(empty)'} not implemented`);
 }

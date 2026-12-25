@@ -85,7 +85,7 @@ function NationOverview({ nation, own, signedIn, fetching, refresh }: {
             </div>
             <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 pointer-coarse:[&_a]:min-h-9 @min-[36rem]/profile:col-span-1 @min-[36rem]/profile:col-start-2 @min-[36rem]/profile:row-start-1">
                 <Button variant="ghost" size="sm" asChild><a href={nationUrl(nation.id)} target="_blank" rel="noreferrer">Open in P&amp;W <ExternalLink className="size-3.5" aria-hidden="true" /></a></Button>
-                <ProfileCompareButton key={nation.id} origin={{kind: "nation", id: nation.id, name: nation.name}} named={signedIn} />
+                <ProfileCompareButton key={nation.id} origin={{kind: "nation", id: nation.id, name: nation.name}} />
                 {signedIn && <ContextualNationActionsButton id={nation.id} name={nation.name} allianceId={nation.allianceId ?? undefined}
                     position={nation.rank === null ? undefined : rankLabel(nation.rank)} showLabel contextActions={<BankAlertsButton subject={{ kind: "nation", id: nation.id }} />} />}
                 {!signedIn && <Button variant="outline" size="sm" asChild>

@@ -3,7 +3,7 @@ import type { WebError, WebOptions } from "@/lib/apitypes";
 import { INPUT_OPTIONS } from "@/lib/endpoints";
 import { assertScopeGeneration, getScopeGeneration, isScopeTransitioning, subscribeScopeChange } from "@/lib/sessionScope";
 
-import type { SelectOption } from "./selectValueUtils";
+import type { SelectOption, SelectResolution } from "./selectValueUtils";
 
 type EnsureDatasetRequest = {
     id: string;
@@ -21,7 +21,17 @@ type SearchDatasetRequest = {
     limit?: number;
 };
 
-type WorkerRequest = EnsureDatasetRequest | SearchDatasetRequest;
+type ResolveDatasetRequest = {
+    id: string;
+    type: "resolve-dataset";
+    datasetId: string;
+    input: string;
+    multi: boolean;
+    base: SelectOption[];
+    allowCustomOption: boolean;
+};
+
+type WorkerRequest = EnsureDatasetRequest | SearchDatasetRequest | ResolveDatasetRequest;
 
 type EnsureDatasetResponse = {
     id: string;
@@ -44,7 +54,8 @@ type WorkerErrorResponse = {
     error: string;
 };
 
-type WorkerResponse = EnsureDatasetResponse | SearchDatasetResponse | WorkerErrorResponse;
+type ResolveDatasetResponse = { id: string; type: "resolve-dataset"; resolution: SelectResolution };
+type WorkerResponse = EnsureDatasetResponse | SearchDatasetResponse | ResolveDatasetResponse | WorkerErrorResponse;
 
 type PendingRequest = {
     resolve: (value: unknown) => void;
@@ -212,4 +223,11 @@ export async function searchQueryOptionDataset(datasetId: string, token: string,
         hasAnyMatch: response.hasAnyMatch,
         hasExactMatch: response.hasExactMatch,
     };
+}
+export async function resolveQueryOptionSelection(datasetId: string, input: string, multi: boolean, base: SelectOption[], allowCustomOption: boolean): Promise<SelectResolution> {
+    const response = await postWorkerRequest<ResolveDatasetResponse>({
+        id: createRequestId("resolve"),
+        type: "resolve-dataset", datasetId, input, multi, base, allowCustomOption,
+    }, getScopeGeneration());
+    return response.resolution;
 }

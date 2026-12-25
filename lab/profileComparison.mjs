@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { startLabServer } from './server.mjs';
 process.env.LAB_ALLIANCE_PERIOD = "1";
+process.env.LAB_LARGE_ENTITY_OPTIONS = "1";
 const { origin, port, close } = await startLabServer();
 function requestArgs(request, name) {
     const form = new URLSearchParams(request.postData() ?? "");
@@ -57,7 +58,15 @@ try {
         await shot('nation-profile');
         await page.getByRole('button',{name:'Compare',exact:true}).click();
         const dialog = page.getByRole('dialog');
-        await dialog.getByRole('textbox',{name:'Nation IDs or links'}).fill('92002,92010');
+        const comparisonInput = dialog.getByRole('group',{name:'Other nations'}).getByRole('combobox');
+        await comparisonInput.waitFor();
+        await comparisonInput.evaluate(input => {
+            const data = new DataTransfer();
+            data.setData('text/plain', '92002\nhttps://politicsandwar.com/nation/id=92010');
+            input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+        });
+        await dialog.getByText('Northglass',{exact:true}).waitFor();
+        await dialog.getByText('Hearth Key',{exact:true}).waitFor();
         await shot('nation-chooser');
         await dialog.getByRole('link',{name:'Compare nations'}).click();
         await visible(page.getByRole('heading',{name:'Chosen nations'}));
@@ -208,10 +217,16 @@ try {
     await page.getByRole('heading',{name:'Alder Reach',exact:true}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'Compare',exact:true}).click();
     const dialog = page.getByRole('dialog');
-    const idsButton = dialog.getByRole('button',{name:'IDs / links'});
-    await idsButton.or(dialog.getByRole('textbox',{name:'Nation IDs or links'})).first().waitFor({state:'visible'});
-    if (await idsButton.isVisible()) await idsButton.click();
-    await dialog.getByRole('textbox',{name:'Nation IDs or links'}).fill('92002,92010');
+    const comparisonInput = dialog.getByRole('group',{name:'Other nations'}).getByRole('combobox');
+    await comparisonInput.fill('Northglass');
+    await page.getByRole('option').filter({hasText:'Northglass'}).first().click();
+    await comparisonInput.evaluate(input => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'https://politicsandwar.com/nation/id=92010');
+        input.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+    });
+    await dialog.getByText('Northglass',{exact:true}).waitFor();
+    await dialog.getByText('Hearth Key',{exact:true}).waitFor();
     const tableRequest = page.waitForRequest(request=>!!requestArgs(request,'table')?.selection_str?.includes('92010'));
     await dialog.getByRole('link',{name:'Compare nations'}).click();
     const request = await tableRequest;

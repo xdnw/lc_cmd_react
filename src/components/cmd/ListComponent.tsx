@@ -17,6 +17,7 @@ import {
     serializeSelection,
     summarizeOptions,
     type SelectOption,
+    type SelectResolution,
 } from "./selectValueUtils";
 import { buildPlaceholderTypeOptions } from "./argInputMetadata";
 import { COMMAND_POPUP_OPEN_ATTR } from "./commandKeyboard";
@@ -153,6 +154,8 @@ type ListComponentProps = {
     setOutputValue: (name: string, value: string) => void;
     allowCustomOption?: boolean;
     onSearchValueChange?: (value: string) => void;
+    resolvePaste?: (input: string, base: SelectOption[]) => Promise<SelectResolution>;
+    searchPlaceholder?: string;
     optionsArePrefiltered?: boolean;
     loadingOptions?: boolean;
     emptyMessage?: string;
@@ -695,8 +698,13 @@ function usePopupListInputKeyDown({
     }, [activeIndex, allowBackspaceRemove, allowFreeformCommit, canOpenOnEnter, inputValue, isOpen, itemCount, onBlurInput, onClose, onCommitFreeform, onCommitHighlighted, onMove, onOpen, onRemoveLast]);
 }
 
-function SingleSelectListComponent({ argName, options, initialValue, setOutputValue, allowCustomOption = false, onSearchValueChange, optionsArePrefiltered = false, loadingOptions = false, emptyMessage }: Omit<ListComponentProps, "isMulti">) {
+function SingleSelectListComponent({ argName, options, initialValue, setOutputValue, allowCustomOption = false, onSearchValueChange, optionsArePrefiltered = false, loadingOptions = false, emptyMessage, resolvePaste, searchPlaceholder = "Search..." }: Omit<ListComponentProps, "isMulti">) {
     const { showDialog } = useDialog();
+    const pasteVersion = useRef(0);
+    useLayoutEffect(() => {
+        pasteVersion.current++;
+        return () => { pasteVersion.current++; };
+    }, [argName, initialValue, resolvePaste]);
     const normalizedInitialSelection = useMemo(
         () => resolveInitialSelection(initialValue || '', options, false, allowCustomOption)[0] ?? null,
         [allowCustomOption, initialValue, options],
@@ -727,6 +735,7 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
     } = usePopupListSearchState({ options, optionsArePrefiltered, onSearchValueChange });
 
     const syncOutput = useCallback((selection: SelectOption | null) => {
+        pasteVersion.current++;
         setOutputValue(argName, selection?.value ?? '');
     }, [argName, setOutputValue]);
 
@@ -786,6 +795,24 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
         // Deferred lists only hold matches for the last search. Let paste
         // populate the search field so the full shared dataset can resolve it.
         if (optionsArePrefiltered && !allowCustomOption) return;
+        if (resolvePaste) {
+            e.preventDefault();
+            const version = ++pasteVersion.current;
+            void resolvePaste(pastedText, []).then(({ selection }) => {
+                if (pasteVersion.current !== version) return;
+                const option = selection[0];
+                if (!option) {
+                    showDialog("Choose one option", <>Could not uniquely match: <kbd>{pastedText}</kbd></>);
+                    return;
+                }
+                setValue(option);
+                syncOutput(option);
+                closePopup();
+            }, error => {
+                if (pasteVersion.current === version) showDialog("Could not load options", String(error));
+            });
+            return;
+        }
 
         const match = resolveOptionMatch(pastedText.trim(), options);
         const resolvedOption = match.option ?? (allowCustomOption ? resolveOptionForToken(pastedText, options) : null);
@@ -805,7 +832,7 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
                 <div className="mt-2 text-xs text-muted-foreground">Available options: {summarizeOptions(options)}</div>
             </>,
         );
-    }, [allowCustomOption, inputRef, options, optionsArePrefiltered, setIsOpen, setValue, showDialog, syncOutput]);
+    }, [allowCustomOption, closePopup, inputRef, options, optionsArePrefiltered, resolvePaste, setIsOpen, setValue, showDialog, syncOutput]);
 
     const handleInputCopy = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
         if (inputRef.current && inputRef.current.selectionStart !== inputRef.current.selectionEnd) {
@@ -832,7 +859,7 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
 
     const placeholderText = value && !inputValue
         ? (value.label || value.value)
-        : "Search...";
+        : searchPlaceholder;
 
     return (
         <div
@@ -849,7 +876,7 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
                     ref={inputRef}
                     type="text"
                     value={inputValue}
-                    onChange={handleInputChange}
+                    onChange={event => { pasteVersion.current++; handleInputChange(event); }}
                     onKeyDown={handleKeyDown}
                     onFocus={handleInputFocus}
                     onPaste={handleInputPaste}
@@ -896,8 +923,13 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
     );
 }
 
-function MultiSelectListComponent({ argName, options, initialValue, setOutputValue, allowCustomOption = false, onSearchValueChange, optionsArePrefiltered = false, loadingOptions = false, emptyMessage }: Omit<ListComponentProps, "isMulti">) {
+function MultiSelectListComponent({ argName, options, initialValue, setOutputValue, allowCustomOption = false, onSearchValueChange, optionsArePrefiltered = false, loadingOptions = false, emptyMessage, resolvePaste, searchPlaceholder = "Search..." }: Omit<ListComponentProps, "isMulti">) {
     const { showDialog } = useDialog();
+    const pasteVersion = useRef(0);
+    useLayoutEffect(() => {
+        pasteVersion.current++;
+        return () => { pasteVersion.current++; };
+    }, [argName, initialValue, resolvePaste]);
     const helperHintId = useId();
 
     const normalizedInitialSelection = useMemo(() => {
@@ -933,6 +965,7 @@ function MultiSelectListComponent({ argName, options, initialValue, setOutputVal
     const allOptionsSelected = options.length > 0 && selectedValueSet.size === options.length;
 
     const syncOutput = useCallback((selection: SelectOption[]) => {
+        pasteVersion.current++;
         setOutputValue(argName, serializeSelection(selection, true));
     }, [argName, setOutputValue]);
 
@@ -1028,23 +1061,30 @@ function MultiSelectListComponent({ argName, options, initialValue, setOutputVal
         const pastedText = e.clipboardData.getData('text');
         if (!pastedText) return;
 
-        const resolution = resolveSelectionInput(pastedText, options, true, value, allowCustomOption);
-        if (resolution.unmatchedTokens.length > 0) {
-            showDialog(
-                "Invalid value",
-                <>
-                    Could not match: <kbd className='bg-secondary rounded px-0.5'>{resolution.unmatchedTokens.join(", ")}</kbd>
-                    <div className="mt-2 text-xs text-muted-foreground">Available options: {summarizeOptions(options)}</div>
-                </>,
-            );
-        }
-
-        if (serializeSelection(resolution.selection, true) !== serializeSelection(value, true)) {
+        const applyResolution = (resolution: SelectResolution) => {
+            if (resolution.unmatchedTokens.length > 0) {
+                showDialog("Invalid value", <>Could not match: <kbd className='bg-secondary rounded px-0.5'>{resolution.unmatchedTokens.join(", ")}</kbd></>);
+            }
+            if (serializeSelection(resolution.selection, true) !== serializeSelection(value, true)) {
+                setValue(resolution.selection);
+                syncOutput(resolution.selection);
+                clearSearch();
+            }
+        };
+        if (resolvePaste) {
             e.preventDefault();
-            setValue(resolution.selection);
-            syncOutput(resolution.selection);
+            const version = ++pasteVersion.current;
+            void resolvePaste(pastedText, value).then(resolution => {
+                if (pasteVersion.current === version) applyResolution(resolution);
+            }, error => {
+                if (pasteVersion.current === version) showDialog("Could not load options", String(error));
+            });
+            return;
         }
-    }, [allowCustomOption, options, setValue, showDialog, syncOutput, value]);
+        const resolution = resolveSelectionInput(pastedText, options, true, value, allowCustomOption);
+        if (serializeSelection(resolution.selection, true) !== serializeSelection(value, true)) e.preventDefault();
+        applyResolution(resolution);
+    }, [allowCustomOption, clearSearch, options, resolvePaste, setValue, showDialog, syncOutput, value]);
 
     const handleInputCopy = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
         // If there's text selected in the input, let the default copy behavior happen
@@ -1109,7 +1149,7 @@ function MultiSelectListComponent({ argName, options, initialValue, setOutputVal
                     ref={inputRef}
                     type="text"
                     value={inputValue}
-                    onChange={handleInputChange}
+                    onChange={event => { pasteVersion.current++; handleInputChange(event); }}
                     onKeyDown={handleKeyDown}
                     onFocus={handleInputFocus}
                     onPaste={handleInputPaste}
@@ -1121,7 +1161,7 @@ function MultiSelectListComponent({ argName, options, initialValue, setOutputVal
                     aria-controls={listboxId}
                     aria-activedescendant={activeDescendantId}
                     aria-describedby={helperHintId}
-                    placeholder="Search..."
+                    placeholder={searchPlaceholder}
                     className="min-w-24 flex-1 bg-transparent px-1 py-0.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 />
                 <span id={helperHintId} className="sr-only">{helperHint}</span>

@@ -33,11 +33,11 @@ export async function checkData02({ page, go, visible, shot }) {
         await visible(composer.getByLabel('Add column expression'));
     };
     const population = async () => {
-        if (!await composer.isVisible()) await page.getByRole('button', { name: 'Edit population' }).click();
-        await visible(composer.getByRole('group', { name: 'Population selector' }).locator('input').first());
+        if (!await composer.isVisible()) await page.getByRole('button', { name: 'Edit selection' }).click();
+        await visible(composer.getByRole('group', { name: 'Selection' }).locator('input').first());
     };
     const expression = async () => {
-        await visible(composer.getByRole('group', { name: 'Population selector' }).locator('input').first());
+        await visible(composer.getByRole('group', { name: 'Selection' }).locator('input').first());
     };
     const setPopulation = async (from, to) => {
         await population();
@@ -83,7 +83,7 @@ export async function checkData02({ page, go, visible, shot }) {
     assert.ok((await directDownload).suggestedFilename().endsWith('.csv'));
     assert.equal(await page.getByLabel('Add column expression').isVisible(), false, 'applied result starts with composer closed');
     assert.equal(await composer.isVisible(), false);
-    await visible(page.getByRole('button', { name: 'Edit population' }).filter({hasText:'Copper Coast'}));
+    await visible(page.getByRole('button', { name: 'Edit selection' }).filter({hasText:'Copper Coast'}));
     await columns();
     await visible(page.getByRole('button', { name: '+ Column', exact: true }));
     await page.locator('[data-edit-column="{getleader}"]').click();
@@ -142,7 +142,7 @@ export async function checkData02({ page, go, visible, shot }) {
     await table.evaluate(el => el.parentElement.scrollLeft=el.parentElement.scrollWidth-el.parentElement.clientWidth);
     await shot('data02-04-phone-scrolled');
     await population();
-    const search = composer.getByRole('group', { name: 'Population selector' }).locator('input').first();
+    const search = composer.getByRole('group', { name: 'Selection' }).locator('input').first();
     await visible(search);
     await visible(composer.getByLabel('Add column expression'));
     await shot('data02-05-phone-selection');

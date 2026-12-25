@@ -133,7 +133,7 @@ export async function checkAnnouncementPublish({ page, go, reset, visible, api, 
     const composer = page.getByRole('region',{name:'New announcement'});
     await visible(composer);
     await shot('14a-officer-entry');
-    await composer.getByRole('radio',{name:'Alliance members',exact:true}).click();
+    await composer.getByRole('button',{name:'Alliance members',exact:true}).click();
     await visible(composer.getByText('4 recipients',{exact:true}));
     assert.equal(await composer.getByRole('checkbox',{name:'Fern Crossing',exact:true}).count(),0);
     await composer.getByRole('checkbox',{name:'Meridian Vale',exact:true}).uncheck();
@@ -146,23 +146,21 @@ export async function checkAnnouncementPublish({ page, go, reset, visible, api, 
     assert.equal(await composer.getByRole('checkbox',{name:'Low Lantern',exact:true}).isChecked(),false);
     await shot('14a1-members-subset');
     // Name lookup uses the same real option provider and exact ID resolution.
-    await composer.getByRole('radio',{name:'By name',exact:true}).click();
-    const namePicker = composer.getByRole('group',{name:'Find nations by name'}).getByPlaceholder('Search...');
+    const namePicker = composer.getByRole('group',{name:'Nation selector'}).locator('input');
     await namePicker.fill('Alder Reach');
     await page.getByRole('option').filter({hasText:'Alder Reach'}).first().click();
-    await namePicker.fill('Northglass');
+    await namePicker.fill((await namePicker.inputValue())+',Northglass');
     await page.getByRole('option').filter({hasText:'Northglass'}).first().click();
     await composer.getByRole('button',{name:'Review recipients'}).click();
     await visible(composer.getByText('2 recipients',{exact:true}));
     // Full selector remains available and uses the same resolved snapshot.
-    await composer.getByRole('radio',{name:'Custom selector',exact:true}).click();
     const recipients = composer.getByRole('group',{name:'Nation selector'}).locator('input');
     await recipients.fill('nation:92001,nation:92002');
     await recipients.press('Tab');
     await composer.getByRole('button',{name:'Review recipients'}).click();
     await visible(composer.getByText('2 recipients',{exact:true}));
     // Publish via the ordinary alliance-member picker, not the raw-ID path.
-    await composer.getByRole('radio',{name:'Alliance members',exact:true}).click();
+    await composer.getByRole('button',{name:'Alliance members',exact:true}).click();
     await visible(composer.getByText('4 recipients',{exact:true}));
     await composer.getByRole('checkbox',{name:'Meridian Vale',exact:true}).uncheck();
     await composer.getByRole('checkbox',{name:'Low Lantern',exact:true}).uncheck();

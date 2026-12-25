@@ -19,7 +19,7 @@ import {
     shouldUseDeferredQueryOptionsPayload,
     toCompositeSourceResult,
 } from "./queryOptionUtils";
-import { ensureQueryOptionDatasetFromPayload, searchQueryOptionDataset } from "./queryOptionWorkerClient";
+import { ensureQueryOptionDatasetFromPayload, searchQueryOptionDataset, resolveQueryOptionSelection } from "./queryOptionWorkerClient";
 import type { SelectOption } from "./selectValueUtils";
 import { scheduleWhenIdle } from "./interactionScheduling";
 
@@ -174,7 +174,7 @@ function formatDeferredSearchPrompt(optionCount: number): string {
 }
 
 export default function QueryComponent(
-    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions}:
+    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions, searchPlaceholder}:
     {
         element: string,
         multi: boolean,
@@ -182,6 +182,7 @@ export default function QueryComponent(
         initialValue: string,
         allowCustomOption?: boolean,
         preloadOptions?: boolean,
+        searchPlaceholder?: string,
         setOutputValue: (name: string, value: string) => void
     }
 ) {
@@ -192,6 +193,7 @@ export default function QueryComponent(
         initialValue={initialValue}
         allowCustomOption={allowCustomOption}
         preloadOptions={preloadOptions}
+        searchPlaceholder={searchPlaceholder}
         setOutputValue={setOutputValue}
     />;
 }
@@ -504,7 +506,7 @@ function DeferredCompositeQueryOptionsList({
 }
 
 function SingleQueryOptionsComponent(
-    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions}:
+    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions, searchPlaceholder}:
     {
         element: string,
         multi: boolean,
@@ -512,6 +514,7 @@ function SingleQueryOptionsComponent(
         initialValue: string,
         allowCustomOption?: boolean,
         preloadOptions?: boolean,
+        searchPlaceholder?: string,
         setOutputValue: (name: string, value: string) => void
     }
 ) {
@@ -527,6 +530,7 @@ function SingleQueryOptionsComponent(
                 initialValue={initialValue}
                 allowCustomOption={allowCustomOption}
                 preloadOptions={preloadOptions}
+                searchPlaceholder={searchPlaceholder}
                 setOutputValue={setOutputValue}
             />
         );
@@ -540,13 +544,14 @@ function SingleQueryOptionsComponent(
             initialValue={initialValue}
             allowCustomOption={allowCustomOption}
             preloadOptions={preloadOptions}
+            searchPlaceholder={searchPlaceholder}
             setOutputValue={setOutputValue}
         />
     );
 }
 
 function SingleQueryOptionsWithLocalQuery(
-    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions}:
+    {element, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions, searchPlaceholder}:
     {
         element: string,
         multi: boolean,
@@ -554,6 +559,7 @@ function SingleQueryOptionsWithLocalQuery(
         initialValue: string,
         allowCustomOption?: boolean,
         preloadOptions?: boolean,
+        searchPlaceholder?: string,
         setOutputValue: (name: string, value: string) => void
     }
 ) {
@@ -574,13 +580,14 @@ function SingleQueryOptionsWithLocalQuery(
             initialValue={initialValue}
             allowCustomOption={allowCustomOption}
             preloadOptions={preloadOptions}
+            searchPlaceholder={searchPlaceholder}
             setOutputValue={setOutputValue}
         />
     );
 }
 
 function SingleQueryOptionsContent(
-    {element, query, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions}:
+    {element, query, multi, argName, initialValue, setOutputValue, allowCustomOption = false, preloadOptions, searchPlaceholder}:
     {
         element: string,
         query: QueryLookupResult | undefined,
@@ -589,6 +596,7 @@ function SingleQueryOptionsContent(
         initialValue: string,
         allowCustomOption?: boolean,
         preloadOptions?: boolean,
+        searchPlaceholder?: string,
         setOutputValue: (name: string, value: string) => void
     }
 ) {
@@ -624,6 +632,7 @@ function SingleQueryOptionsContent(
                 initialValue={initialValue}
                 allowCustomOption={allowCustomOption}
                 preloadOptions={preloadOptions}
+                searchPlaceholder={searchPlaceholder}
                 setOutputValue={setOutputValue}
             />
         );
@@ -639,7 +648,7 @@ function SingleQueryOptionsContent(
 
     return (
         <ListComponent argName={argName} options={resolved.options} isMulti={multi} initialValue={initialValue}
-                      setOutputValue={setOutputValue} allowCustomOption={allowCustomOption}/>
+                      setOutputValue={setOutputValue} allowCustomOption={allowCustomOption} searchPlaceholder={searchPlaceholder}/>
     );
 }
 
@@ -651,6 +660,7 @@ function DeferredQueryOptionsList({
     initialValue,
     allowCustomOption = false,
     preloadOptions,
+    searchPlaceholder,
     setOutputValue,
 }: {
     element: string;
@@ -660,6 +670,7 @@ function DeferredQueryOptionsList({
     initialValue: string;
     allowCustomOption?: boolean;
     preloadOptions?: boolean;
+    searchPlaceholder?: string;
     setOutputValue: (name: string, value: string) => void;
 }) {
     const datasetId = useMemo(() => `query:${element}`, [element]);
@@ -681,6 +692,12 @@ function DeferredQueryOptionsList({
     }, [optionCount, searchValue]);
 
     const warmDataset = useCallback(() => ensureQueryOptionDatasetFromPayload(datasetId, element, payload), [datasetId, element, payload]);
+    const resolvePaste = useCallback(async (input: string, base: SelectOption[]) => {
+        const generation = getScopeGeneration();
+        await warmDataset();
+        assertScopeGeneration(generation);
+        return resolveQueryOptionSelection(datasetId, input, multi, base, allowCustomOption);
+    }, [datasetId, warmDataset, multi, allowCustomOption]);
     const isNearViewport = useNearViewportWarmup(containerRef, !preloadOptions);
     const shouldWarmDataset = Boolean(preloadOptions) || hasInteracted || isNearViewport;
 
@@ -747,6 +764,8 @@ function DeferredQueryOptionsList({
             <ListComponent
                 argName={argName}
                 options={options}
+                resolvePaste={resolvePaste}
+                searchPlaceholder={searchPlaceholder}
                 isMulti={multi}
                 initialValue={initialValue}
                 setOutputValue={setOutputValue}

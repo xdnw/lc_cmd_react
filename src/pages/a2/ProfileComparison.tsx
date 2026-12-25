@@ -5,7 +5,6 @@ import { ChartNoAxesCombined } from "lucide-react";
 import QueryComponent from "@/components/cmd/QueryComponent";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { CURRENT_TREATIES, TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import { allianceComparisonHref, alliancePeriodComparisons } from "@/lib/allianceComparisonRoute";
@@ -36,8 +35,7 @@ function TreatyChoices({ id, selected, toggle }: { id: number; selected: readonl
         </div>
     </fieldset>;
 }
-function ComparisonChooser({ origin, named }: { origin: ProfileComparisonOrigin; named: boolean }) {
-    const [manual, setManual] = useState(!named);
+function ComparisonChooser({ origin }: { origin: ProfileComparisonOrigin }) {
     const [selection, setSelection] = useState("");
     const [partners, setPartners] = useState<number[]>([]);
     const isAlliance = origin.kind === "alliance";
@@ -53,14 +51,11 @@ function ComparisonChooser({ origin, named }: { origin: ProfileComparisonOrigin;
         {isAlliance && <TreatyChoices id={origin.id} selected={partners} toggle={id => setPartners(previous =>
             previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id])} />}
         <div className="min-w-0 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{isAlliance ? "Other alliances" : "Other nations"}</span>
-                {named && <Button size="sm" variant="ghost" onClick={() => { if (manual && explicit) setSelection(explicit.join(",")); setManual(value => !value); }} disabled={manual && explicit === undefined}>{manual ? "Find by name" : "IDs / links"}</Button>}
+            <span className="text-xs font-medium text-muted-foreground">{isAlliance ? "Other alliances" : "Other nations"}</span>
+            <div role="group" aria-label={isAlliance ? "Other alliances" : "Other nations"}>
+                <QueryComponent element={isAlliance ? "DBAlliance" : "DBNation"} multi argName={isAlliance ? "alliances" : "nations"} initialValue={selection}
+                    allowCustomOption searchPlaceholder="Name, ID or link" setOutputValue={(_key, value) => setSelection(value)} />
             </div>
-            {manual ? <Input aria-label={isAlliance ? "Alliance IDs or links" : "Nation IDs or links"} placeholder="IDs or P&W links, separated by commas"
-                value={selection} onChange={e => setSelection(e.target.value)} aria-invalid={explicit === undefined} />
-                : <QueryComponent element={isAlliance ? "DBAlliance" : "DBNation"} multi argName={isAlliance ? "alliances" : "nations"} initialValue={selection}
-                    setOutputValue={(_key, value) => setSelection(value)} />}
             {explicit === undefined && <p role="alert" className="text-xs text-destructive">Enter valid IDs or P&amp;W links.</p>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
@@ -84,7 +79,7 @@ function ComparisonChooser({ origin, named }: { origin: ProfileComparisonOrigin;
         </div>}
     </div>;
 }
-export function ProfileCompareButton({ origin, named = true }: { origin: ProfileComparisonOrigin; named?: boolean }) {
+export function ProfileCompareButton({ origin }: { origin: ProfileComparisonOrigin }) {
     const [open, setOpen] = useState(false);
     return <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild><Button variant="outline" size="sm" className="pointer-coarse:min-h-9">
@@ -92,7 +87,7 @@ export function ProfileCompareButton({ origin, named = true }: { origin: Profile
         </Button></DialogTrigger>
         <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto" aria-describedby={undefined}>
             <DialogTitle className="text-base">Compare {origin.name} with…</DialogTitle>
-            {open && <ComparisonChooser origin={origin} named={named} />}
+            {open && <ComparisonChooser origin={origin} />}
         </DialogContent>
     </Dialog>;
 }

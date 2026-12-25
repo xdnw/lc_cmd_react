@@ -10,9 +10,9 @@ export async function checkNation({ page, context, origin, visible, shot }) {
     await multi.click();
     const checkOne = page.getByRole('link', { name: 'Check a nation', exact: true });
     await checkOne.click();
-    const picker = page.getByRole('textbox', { name: 'Nation ID, name or P&W link' });
+    const picker = page.getByRole('group', { name: 'Choose nation' }).getByRole('combobox');
     await picker.fill('Meridian Vale');
-    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await page.getByRole('option').filter({hasText:'Meridian Vale'}).first().click();
     await visible(page.getByRole('link', { name: 'Meridian Vale', exact: true }));
     await page.getByRole('link', { name: 'Meridian Vale', exact: true }).click();
     await visible(page.getByRole('heading', { name: 'Meridian Vale', exact: true }));

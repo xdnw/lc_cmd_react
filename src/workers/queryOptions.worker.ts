@@ -5,7 +5,7 @@ import {
     searchQueryOptionDataset,
     type QueryOptionDataset,
 } from "@/components/cmd/queryOptionDataset";
-import type { SelectOption } from "@/components/cmd/selectValueUtils";
+import { resolveSelectionInput, type SelectOption, type SelectResolution } from "@/components/cmd/selectValueUtils";
 
 type EnsureDatasetMessage = {
     id: string;
@@ -23,7 +23,16 @@ type SearchDatasetMessage = {
     limit?: number;
 };
 
-type WorkerRequest = EnsureDatasetMessage | SearchDatasetMessage;
+type ResolveDatasetMessage = {
+    id: string;
+    type: "resolve-dataset";
+    datasetId: string;
+    input: string;
+    multi: boolean;
+    base: SelectOption[];
+    allowCustomOption: boolean;
+};
+type WorkerRequest = EnsureDatasetMessage | SearchDatasetMessage | ResolveDatasetMessage;
 
 type WorkerSuccessResponse =
     | {
@@ -40,6 +49,8 @@ type WorkerSuccessResponse =
         hasAnyMatch: boolean;
         hasExactMatch: boolean;
     };
+
+type ResolveDatasetResponse = { id: string; type: "resolve-dataset"; resolution: SelectResolution };
 
 type WorkerErrorResponse = {
     id: string;
@@ -90,6 +101,15 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         const dataset = datasets.get(message.datasetId);
         if (!dataset) {
             self.postMessage(toErrorResponse(message.id, `Missing query option dataset: ${message.datasetId}`));
+            return;
+        }
+
+        if (message.type === "resolve-dataset") {
+            const response: ResolveDatasetResponse = {
+                id: message.id, type: "resolve-dataset",
+                resolution: resolveSelectionInput(message.input, dataset.options, message.multi, message.base, message.allowCustomOption),
+            };
+            self.postMessage(response);
             return;
         }
 

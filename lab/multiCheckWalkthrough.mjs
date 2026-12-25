@@ -91,17 +91,17 @@ try {
         await shot('empty');
         // Standalone route with explicit submit, including name and game link.
         await page.goto(lab.origin+'/#/multi_v2');
-        const input=page.getByRole('textbox',{name:'Nation ID, name or P&W link'});
+        const input=page.getByRole('group',{name:'Choose nation'}).getByRole('combobox');
         await visible(input);
         const before=reads.length;
         await input.fill('https://politicsandwar.com/nation/id=92101');
         assert.equal(reads.length,before);
-        await click(page.getByRole('button',{name:'Check',exact:true}));
+        await input.press('Enter');
         await visible(page.getByRole('heading',{name:'Fern Crossing',exact:true}));
         await shot('standalone');
-        if(touch) await click(page.getByRole('button',{name:'Check another nation',exact:true}));
-        await input.fill('999999999');
-        await click(page.getByRole('button',{name:'Check',exact:true}));
+        const another=page.getByRole('group',{name:'Check another nation'}).getByRole('combobox');
+        await another.fill('999999999');
+        await another.press('Enter');
         await visible(page.getByRole('alert').filter({hasText:'unknown nation'}));
         await context.close();
     }

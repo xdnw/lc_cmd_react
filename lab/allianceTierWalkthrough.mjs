@@ -131,7 +131,7 @@ try {
         await page.getByRole("button",{name:"Saved views",exact:true}).click();
         await page.getByRole("dialog").getByRole("button",{name:"City tiers monthly",exact:true}).click();
         await page.getByRole("dialog").waitFor({state:"hidden"});
-        assert.equal(await page.getByRole("button",{name:"Edit population"}).count(), 0);
+        assert.equal(await page.getByRole("button",{name:"Edit selection"}).count(), 0);
         await generate();
         await checkTier();
         await shot("returned-saved");

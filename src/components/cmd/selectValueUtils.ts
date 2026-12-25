@@ -32,6 +32,7 @@ export type SelectMatchResult = {
     comparableToken: string;
     option: SelectOption | null;
     reason?: SelectMatchReason;
+    ambiguous?: boolean;
 };
 
 export type SelectResolution = {
@@ -44,7 +45,7 @@ export type SelectResolution = {
 const OPTIONAL_PREFIX_RE = /^[#/]+/;
 
 export function normalizeSelectToken(token: string): string {
-    const trimmed = token.trim();
+    const trimmed = token.trim().replace(/^((?:https:\/\/politicsandwar\.com\/)?(?:nation|alliance|city)\/id=\d+)\/$/i, "$1");
     // Handle quoted scalar values passed from serialized command args.
     if (
         (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
@@ -67,7 +68,7 @@ function extractAdditionalCandidates(token: string): string[] {
     const candidates = new Set<string>();
 
     const eqIndex = token.lastIndexOf("=");
-    if (eqIndex >= 0 && eqIndex < token.length - 1) {
+    if (eqIndex >= 0 && eqIndex < token.length - 1 && !/^(?:https?:\/\/|(?:nation|alliance|city)\/)/i.test(token)) {
         candidates.add(token.slice(eqIndex + 1).trim());
     }
 
@@ -92,7 +93,7 @@ function resolveByNumericToken(token: string, options: SelectOption[]): SelectOp
 
     // Numeric-keyed options are identities, not array positions. In particular,
     // an unknown nation ID must never resolve to an unrelated option by index.
-    if (!Number.isInteger(numericToken) || options.some(option => toFiniteNumber(option.value) != null)) return null;
+    if (!Number.isInteger(numericToken) || options.some(option => toFiniteNumber(option.value) != null || /^[a-z]+:\d+$/i.test(option.value))) return null;
 
     // Fallback: some prefills are enum indices rather than actual option values.
     const zeroBasedIdx = numericToken;
@@ -116,6 +117,18 @@ export function splitInitialValue(initialValue: string): string[] {
         .filter((token) => token.length > 0);
 }
 
+// Names and aliases can be shared by distinct identities. A paste is
+// not a choice between those rows; only a unique match may be committed.
+function uniqueOption(options: SelectOption[], matches: (option: SelectOption) => boolean): SelectOption | null | undefined {
+    let found: SelectOption | undefined;
+    for (const option of options) {
+        if (!matches(option)) continue;
+        if (found && found.value !== option.value) return null;
+        found = option;
+    }
+    return found;
+}
+
 export function resolveOptionMatch(token: string, options: SelectOption[]): SelectMatchResult {
     const normalizedToken = normalizeSelectToken(token);
     const comparableToken = stripOptionalSelectPrefixes(normalizedToken);
@@ -132,14 +145,14 @@ export function resolveOptionMatch(token: string, options: SelectOption[]): Sele
             return { token, normalizedToken, comparableToken, option: byValue, reason: candidate === normalizedToken ? "value-exact" : "value-prefix-stripped" };
         }
 
-        const byLabel = options.find((option) => option.label === candidate);
-        if (byLabel) {
-            return { token, normalizedToken, comparableToken, option: byLabel, reason: candidate === normalizedToken ? "label-exact" : "label-prefix-stripped" };
+        const byLabel = uniqueOption(options, option => option.label === candidate);
+        if (byLabel !== undefined) {
+            return { token, normalizedToken, comparableToken, option: byLabel, reason: candidate === normalizedToken ? "label-exact" : "label-prefix-stripped", ambiguous: byLabel === null };
         }
 
-        const byAlias = options.find((option) => option.aliases?.includes(candidate));
-        if (byAlias) {
-            return { token, normalizedToken, comparableToken, option: byAlias, reason: "alias-exact" };
+        const byAlias = uniqueOption(options, option => option.aliases?.includes(candidate) ?? false);
+        if (byAlias !== undefined) {
+            return { token, normalizedToken, comparableToken, option: byAlias, reason: "alias-exact", ambiguous: byAlias === null };
         }
     }
 
@@ -150,14 +163,14 @@ export function resolveOptionMatch(token: string, options: SelectOption[]): Sele
             return { token, normalizedToken, comparableToken, option: byValueInsensitive, reason: candidate === normalizedToken ? "value-insensitive" : "value-prefix-stripped" };
         }
 
-        const byLabelInsensitive = options.find((option) => option.label.toLowerCase() === lowerCandidate);
-        if (byLabelInsensitive) {
-            return { token, normalizedToken, comparableToken, option: byLabelInsensitive, reason: candidate === normalizedToken ? "label-insensitive" : "label-prefix-stripped" };
+        const byLabelInsensitive = uniqueOption(options, option => option.label.toLowerCase() === lowerCandidate);
+        if (byLabelInsensitive !== undefined) {
+            return { token, normalizedToken, comparableToken, option: byLabelInsensitive, reason: candidate === normalizedToken ? "label-insensitive" : "label-prefix-stripped", ambiguous: byLabelInsensitive === null };
         }
 
-        const byAliasInsensitive = options.find((option) => option.aliases?.some((alias) => alias.toLowerCase() === lowerCandidate));
-        if (byAliasInsensitive) {
-            return { token, normalizedToken, comparableToken, option: byAliasInsensitive, reason: "alias-insensitive" };
+        const byAliasInsensitive = uniqueOption(options, option => option.aliases?.some((alias) => alias.toLowerCase() === lowerCandidate) ?? false);
+        if (byAliasInsensitive !== undefined) {
+            return { token, normalizedToken, comparableToken, option: byAliasInsensitive, reason: "alias-insensitive", ambiguous: byAliasInsensitive === null };
         }
     }
 
@@ -229,7 +242,7 @@ export function findFirstFilteredOption(prefix: string, options: SelectOption[])
 
 export function resolveOptionForToken(token: string, options: SelectOption[]): SelectOption {
     const result = resolveOptionMatch(token, options);
-    if (!result.normalizedToken) {
+    if (!result.normalizedToken || result.ambiguous) {
         return { label: "", value: "" };
     }
     return result.option ?? { label: result.normalizedToken, value: result.normalizedToken };
@@ -242,7 +255,7 @@ export function resolveSelectionInput(
     baseSelection?: SelectOption[],
     allowCustomOptions: boolean = false,
 ): SelectResolution {
-    const tokens = splitInitialValue(initialValue);
+    const tokens = isMulti ? splitInitialValue(initialValue) : [normalizeSelectToken(initialValue)].filter(Boolean);
     const selection = isMulti ? [...(baseSelection ?? [])] : [];
     const unmatchedTokens: string[] = [];
     const matchedTokens: SelectMatchResult[] = [];
@@ -287,7 +300,7 @@ export function resolveSelectionInput(
         }
 
         const match = resolveOptionMatch(rawToken, options);
-        const resolvedOption = match.option ?? (allowCustomOptions ? resolveOptionForToken(rawToken, options) : null);
+        const resolvedOption = match.option ?? (allowCustomOptions && !match.ambiguous ? { label: match.normalizedToken, value: match.normalizedToken } : null);
         matchedTokens.push(resolvedOption && !match.option ? { ...match, option: resolvedOption } : match);
         if (!resolvedOption || !resolvedOption.value) {
             unmatchedTokens.push(rawToken);

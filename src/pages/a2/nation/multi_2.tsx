@@ -1,13 +1,12 @@
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { MULTI_V2 } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
 import type { AdvMultiReport } from "@/lib/apitypes";
 import { useSession } from "@/components/api/SessionContext";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import GridEntityIdentity from "@/components/ui/grid-entity-identity";
 import Timestamp from "@/components/ui/timestamp";
 import QueryComponent from "@/components/cmd/QueryComponent";
@@ -75,34 +74,16 @@ const columns: ConfigColumns[] = [
 ];
 
 function Lookup({ subject, onChoose }: { subject: string; onChoose: (value: string) => void }) {
-    const [draft, setDraft] = useState("");
-    const [find, setFind] = useState(false);
     const [invalid, setInvalid] = useState(false);
-    const [expanded, setExpanded] = useState(false);
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        const next = normalizeMultiSubject(draft);
-        if (next) { setInvalid(false); setFind(false); setExpanded(false); onChoose(next); setDraft(""); }
+    const select = (_name: string, value: string) => {
+        if (!value) return;
+        const next = normalizeMultiSubject(value);
+        if (next) { setInvalid(false); onChoose(next); }
         else setInvalid(true);
     };
-    const select = useCallback((_name: string, value: string) => {setDraft(value); setInvalid(false);}, []);
-    return <div className="min-w-0 flex-1">
-        {subject && <Button type="button" size="sm" variant="outline" aria-expanded={expanded} onClick={() => setExpanded(current => !current)}
-            className="sm:hidden [@media(pointer:coarse)]:min-h-9"><Search className="size-3.5" />{expanded ? "Close nation lookup" : "Check another nation"}</Button>}
-        <div className={`min-w-0 flex-wrap items-start gap-1.5 ${subject && !expanded ? "hidden sm:flex" : "flex"} ${subject && expanded ? "mt-1 sm:mt-0" : ""}`}>
-        <form onSubmit={submit} className="flex w-full min-w-0 gap-1.5 sm:max-w-md">
-            <Input aria-label="Nation ID, name or P&W link" placeholder={subject ? "Check another nation…" : "Nation ID, name or P&W link"} value={draft}
-                onChange={event => {setDraft(event.target.value); setInvalid(false);}} aria-invalid={invalid} className="min-w-0 [@media(pointer:coarse)]:min-h-10" />
-            <Button type="submit" size="sm" disabled={!draft.trim()} className="[@media(pointer:coarse)]:min-h-10"><Search className="size-3.5" /> Check</Button>
-        </form>
-        <Button variant="ghost" size="sm" aria-expanded={find} onClick={() => setFind(current => !current)} className="[@media(pointer:coarse)]:min-h-10">
-            {find ? "Close nation search" : "Find by name"}
-        </Button>
-        {invalid && <p role="alert" className="basis-full text-xs text-destructive">Enter one nation ID, name or P&amp;W nation link.</p>}
-        {find && <div className="basis-full max-w-md" role="group" aria-label="Find nation by name">
-            <QueryComponent element="DBNation" multi={false} argName="nation" initialValue="" setOutputValue={select} />
-        </div>}
-        </div>
+    return <div className="min-w-0 flex-1 sm:max-w-md" role="group" aria-label={subject ? "Check another nation" : "Choose nation"}>
+        <QueryComponent key={subject} element="DBNation" multi={false} argName="nation" initialValue="" allowCustomOption searchPlaceholder={subject ? "Check nation…" : "Name, ID or link"} setOutputValue={select} />
+        {invalid && <p role="alert" className="text-xs text-destructive">Enter one nation ID, name or P&amp;W nation link.</p>}
     </div>;
 }
 

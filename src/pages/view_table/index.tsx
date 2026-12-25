@@ -2,7 +2,7 @@ import {getQueryParams} from "../../lib/utils";
 import {useCallback, useEffect, useMemo, useRef} from "react";
 import {Link, useLocation} from "react-router-dom";
 import ResourcePriceView from "./ResourcePriceView";
-import { isPricePreset } from "./resourcePriceModel";
+import { isPricePreset, priceColumns } from "./resourcePriceModel";
 import {Button} from "../../components/ui/button";
 import { getQueryString, getTableQueryParams, getTableColumnRenderersFromParams, getTableColumnsFromParams, getTableSelectionFromParams, getTableSortFromParams, getTableTypeFromParams } from "../custom_table/tableCore";
 import { recoverComparisonRenderers } from "../custom_table/comparisonPeriod";
@@ -29,6 +29,7 @@ export default function ViewTable() {
     const columnRenderers = useMemo(() => type && columnMap ? recoverComparisonRenderers(type, columnMap, getTableColumnRenderersFromParams(params, columnMap)) : undefined, [type, columnMap, params]);
     const sort = useMemo<OrderIdx | OrderIdx[] | undefined>(() => getTableSortFromParams(params), [params]);
 
+    const market = type === "ResourceType" && (params.get("market") === "1" || isPricePreset(columnMap));
     const route = useRef<{ key: string; hash: string } | null>(null);
     useEffect(() => {
         route.current = { key: location.key, hash: window.location.hash };
@@ -40,13 +41,13 @@ export default function ViewTable() {
         if (route.current?.key !== location.key || route.current.hash !== window.location.hash) return;
         const query = getQueryString({ type: definition.type, selAndModifiers: definition.selection, columns: definition.columns, sort: definition.sort, columnRenderers: definition.columnRenderers });
         const base = window.location.hash.split("?")[0];
-        const nextHash = base + "?" + query;
+        const nextHash = base + "?" + query + (market && definition.type === "ResourceType" ? "&market=1" : "");
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + nextHash);
         route.current = { key: location.key, hash: window.location.hash };
-    }, [location.key]);
+    }, [location.key, market]);
 
-    if (type === "ResourceType" && isPricePreset(getTableColumnsFromParams(params))) {
-        return <ResourcePriceView selection={selection} sort={sort ?? {idx: 0, dir: "asc"}} />;
+    if (market) {
+        return <ResourcePriceView key={location.key} selection={selection} columns={columnMap ?? priceColumns} sort={sort ?? {idx: 0, dir: "asc"}} onGenerated={onGenerated} />;
     }
     if (!type || !selection || !columns) {
         return <div className="container bg-light/10 border border-light/10 p-2">

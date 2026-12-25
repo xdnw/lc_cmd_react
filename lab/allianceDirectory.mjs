@@ -58,7 +58,7 @@ try {
                 await search.fill('');
             }
         } else {
-            await visible(comparison.getByText('No nations match this population.',{exact:true}));
+            await visible(comparison.getByText('No nations match this selection.',{exact:true}));
         }
         assert.equal(await page.getByRole('button',{name:'Member access',exact:true}).count(),0);
         if (index === 0 || index === 5) await shot((touch?'touch':'desktop')+'-profile-population-'+index);
@@ -335,6 +335,32 @@ try {
     await openPopulationProfile(true);
     await visitPopulation(1, true);
     await visitPopulation(5, true);
+    // Actual query-backed directory customization with an already selected alliance.
+    await page.context().close();
+    page = await open(false);
+    observe(page);
+    await page.goto(origin + '/');
+    await visible(entry());
+    await entry().click();
+    await visible(search());
+    await selection('Copper Coast').check();
+    const add = page.getByRole('button',{name:'+ Column',exact:true});
+    await add.click();
+    const picker = page.getByRole('dialog',{name:'Choose DBAlliance placeholder'});
+    await picker.getByPlaceholder('Search placeholder path, description, or arg name').fill('getrevenueconverted');
+    await picker.getByRole('option').filter({hasText:'getrevenueconverted'}).first().click();
+    await visible(region().getByRole('columnheader',{name:/revenueconverted/i}));
+    assert.equal(await selection('Copper Coast').isChecked(),true);
+    await region().getByRole('columnheader',{name:/revenueconverted/i}).getByRole('button',{name:/Edit column/}).click();
+    const edit = page.getByRole('dialog',{name:/Edit column:/});
+    await edit.getByLabel('Expression').fill('{getcostconverted}');
+    await edit.getByLabel('Column heading (alias)').fill('Cost');
+    await edit.getByRole('button',{name:'Save column'}).click();
+    await visible(region().getByRole('columnheader',{name:/Cost/}));
+    assert.equal(await selection('Copper Coast').isChecked(),true);
+    assert.ok(directoryReads.at(-1).columns.includes('{getcostconverted}'));
+    assert.ok(directoryReads.at(-1).columns.includes('{getid}'));
+    await shot('desktop-directory-projection');
     console.log('PASS profile counts and subsets: six exact public selectors, named rosters, comparison and return; also signed-in touch.');
     console.log('PASS Home -> real alliance directory (no Home fetch), guest roster, local name/acronym/URL search, signed-in touch profile, exact checked-set history, editor, and return including reload.');
     console.log('Captures: ' + runDir);

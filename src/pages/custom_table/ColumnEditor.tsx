@@ -71,13 +71,29 @@ interface ColumnComposerProps {
     compact?: boolean;
     extraControls?: ReactNode;
     onPendingChange?: (pending: boolean) => void;
+    allowReorder?: boolean;
+    batchEdit?: boolean;
 }
 
 const headingOf = (item: ColumnItem) => item.rawTitle?.trim() || item.title;
 const sameProperty = (item: ColumnItem, expression: string) => item.source === "placeholder" && item.value === expression;
 const editableValue = (item: ColumnItem) => item.source === "placeholder" && item.valueEditable === true;
 
-export function ColumnComposer({ type, typedInputType, items, availableItems, sort, onItemsChange, onSortChange, compact = false, extraControls, onPendingChange }: ColumnComposerProps) {
+export function replaceColumnItem(items: readonly ColumnItem[], id: string, expression: string, alias: string, type?: PlaceholderType): ColumnItem[] | string {
+    const current = items.find(item => item.id === id);
+    if (!current) return "The column is no longer available.";
+    const canReplace = !!type && editableValue(current);
+    const value = canReplace ? normalizePlaceholderColumnExpression(expression) : current.value;
+    if (canReplace && !value) return "Enter a column expression.";
+    if (canReplace && /[;\r\n\t]/.test(value!)) return "Enter a single expression, without a column alias.";
+    if (current.titleEditable !== false && /[;\r\n\t]/.test(alias)) return "An alias cannot contain semicolons or line breaks.";
+    if (canReplace && value !== current.value && items.some(item => item.id !== id && sameProperty(item, value!))) return "That expression is already a column.";
+    const nextAlias = current.titleEditable === false ? current.rawTitle : alias || null;
+    if (value === current.value && (current.rawTitle ?? null) === (nextAlias ?? null)) return items as ColumnItem[];
+    return items.map(item => item.id === id ? {...item, value, rawTitle: nextAlias,
+        title: value !== current.value ? formatColName(value!) : item.title} : item);
+}
+export function ColumnComposer({ type, typedInputType, items, availableItems, sort, onItemsChange, onSortChange, compact = false, extraControls, onPendingChange, allowReorder = true, batchEdit = false }: ColumnComposerProps) {
     const [expanded, setExpanded] = useState(!compact);
     const detailsId = useId();
     const expressionId = useId();
@@ -102,7 +118,7 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
         .sort((a, b) => headingOf(a).localeCompare(headingOf(b))), [availableItems, entries]);
     const catalogMatches = hiddenItems.filter(item => (headingOf(item) + " " + (item.value ?? "")).toLowerCase().includes(catalogSearch.toLowerCase()));
     const editingItem = entries.find(item => item.id === editing);
-    useEffect(() => { onPendingChange?.(editing !== null || !!addValue.trim()); }, [onPendingChange, editing, addValue]);
+    useEffect(() => { onPendingChange?.((!batchEdit && editing !== null) || !!addValue.trim()); }, [onPendingChange, editing, addValue, batchEdit]);
     const sorts = sortItems(sort);
     const headingCounts = useMemo(() => {
         const counts = new Map<string, number>();
@@ -129,13 +145,13 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
         const liveDirty = editing !== null && live &&
             ((type && editingItem && editableValue(editingItem) && live.get("expression") !== editingItem.value) ||
                 (editingItem?.titleEditable !== false && live.get("alias") !== (editingItem?.rawTitle ?? "")));
-        if (editDirty || liveDirty) {
+        if (!batchEdit && (editDirty || liveDirty)) {
             setEditNotice("Save or cancel the current edit before opening another column.");
             return;
         }
         setEditNotice("");
         setEditing(current => current === key ? null : key);
-    }, [editDirty, editing, editingItem, type]);
+    }, [editDirty, editing, editingItem, type, batchEdit]);
 
     useLayoutEffect(() => {
         if (returnFocus.current === null) return;
@@ -290,26 +306,23 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
         else returnFocus.current = { id: focus };
     }, [editing, entries, onItemsChange, sort, closeEditor]);
 
-    const saveColumn = useCallback((expression: string, alias: string): string | undefined => {
+    const saveColumn = useCallback((expression: string, alias: string) => {
         if (editingIndex < 0) return "The column is no longer available.";
         const current = entries[editingIndex];
-        const canReplace = !!type && editableValue(current);
-        const value = canReplace ? normalizePlaceholderColumnExpression(expression) : current.value;
-        if (canReplace && !value) return "Enter a column expression.";
-        if (canReplace && /[;\r\n\t]/.test(value!)) return "Enter a single expression, without a column alias.";
-        if (current.titleEditable !== false && /[;\r\n\t]/.test(alias)) return "An alias cannot contain semicolons or line breaks.";
-        if (canReplace && value !== current.value && entries.some(item => item.id !== current.id && sameProperty(item, value!))) return "That expression is already a column.";
-        const nextAlias = current.titleEditable === false ? current.rawTitle : alias || null;
-        const changedValue = value !== current.value;
-        if (changedValue || (current.rawTitle ?? null) !== (nextAlias ?? null)) {
-            const next = entries.map(item => item.id === current.id ? {
-                ...item, value, rawTitle: nextAlias, title: changedValue ? formatColName(value!) : item.title,
-            } : item);
-            onItemsChange(next, sort, true);
-        }
-        closeEditor(current.id, value);
+        const result = replaceColumnItem(entries, current.id, expression, alias, type);
+        if (typeof result === "string") return result;
+        if (result !== entries) onItemsChange(result, sort, true);
+        closeEditor(current.id, result.find(item => item.id === current.id)?.value);
     }, [editingIndex, entries, type, onItemsChange, sort, closeEditor]);
 
+    const stageBatchEdit = useCallback((expression: string, alias: string) => {
+        if (!editingItem) return;
+        const value = editableValue(editingItem) ? expression : editingItem.value;
+        const rawTitle = editingItem.titleEditable === false ? editingItem.rawTitle : alias || null;
+        const next = entries.map(item => item.id === editingItem.id ? { ...item, value, rawTitle,
+            title: value && value !== item.value ? formatColName(value) : item.title } : item);
+        onItemsChange(next, sort, true);
+    }, [editingItem, entries, sort, onItemsChange]);
     const cancelEdit = useCallback(() => { if (editing) closeEditor(editing); }, [editing, closeEditor]);
     const clearSort = useCallback(() => onSortChange?.(undefined), [onSortChange]);
     const clearColumns = useCallback(() => {
@@ -364,12 +377,12 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
                         const label = distinguish ? `${heading} · ${formatColName(item.value!)}` : heading;
                         const selected = editing === expression;
                         return (
-                            <div key={expression} data-column={expression} draggable={expanded} onDragStart={startDrag} onDragOver={overDrag} onDragEnd={finishDrag} onDrop={dropColumn}
+                            <div key={expression} data-column={expression} draggable={expanded && allowReorder} onDragStart={startDrag} onDragOver={overDrag} onDragEnd={finishDrag} onDrop={dropColumn}
                                     className={`flex max-w-full min-w-0 items-stretch rounded-md border ${expanded && !editingItem ? "" : "shrink-0"} ${dragTarget === expression ? "ring-2 ring-primary" : ""} ${selected ? "border-primary bg-accent/40" : "border-border bg-background"}`}>
                                     <button type="button" data-edit-column={expression} data-expression={item.value} aria-label={`Edit column ${label}`} aria-expanded={selected} aria-controls={selected ? editorId : undefined}
                                         title={`${heading}${item.value ? ` — ${item.value}` : ""}${expanded ? " · Edit or drag to reorder" : " · Edit"}`}
                                         className={`${buttonClass} flex min-w-0 items-center gap-1 text-left text-xs ${expanded ? "cursor-grab active:cursor-grabbing [@media(pointer:coarse)]:cursor-pointer" : "h-7 cursor-pointer"}`}
-                                        onClick={selectEditor}>
+                                        onClick={selectEditor} disabled={batchEdit && !editableValue(item) && item.titleEditable === false}>
                                         <span className="min-w-0 truncate font-medium">{label}</span>
                                         {expanded ? <span aria-hidden="true" className="shrink-0 text-muted-foreground">{(!type || !editableValue(item)) && item.titleEditable === false ? "↔" : "✎"}</span> : direction && <span aria-hidden="true" className="shrink-0 text-muted-foreground tabular-nums">{direction === "asc" ? "↑" : "↓"}{priority + 1}</span>}
                                     </button>
@@ -391,7 +404,7 @@ export function ColumnComposer({ type, typedInputType, items, availableItems, so
             {editingIndex >= 0 && <div className="w-full min-w-0"><EditColumn key={editing} type={type} id={editorId}
                 item={entries[editingIndex]} breakdown={breakdown}
                 index={editingIndex} count={entries.length} onSave={saveColumn} onCancel={cancelEdit}
-                onDirtyChange={setEditDirty} notice={editNotice} onMove={moveEditedColumn} /></div>}
+                onDirtyChange={batchEdit ? () => {} : setEditDirty} notice={editNotice} onMove={moveEditedColumn} showOrder={allowReorder || batchEdit} onDraftChange={batchEdit ? stageBatchEdit : undefined} /></div>}
             <div id={detailsId} hidden={!expanded}>
             {hiddenItems.length > 0 && <div className="space-y-1.5 border-t border-border pt-2">
                 <div className="text-xs font-medium">Available columns</div>
@@ -444,7 +457,7 @@ export function ColumnPicker({ type, onPick, replace = false, disabled = false, 
     </>;
 }
 
-function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel, onMove, onDirtyChange, notice }: {
+export function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel, onMove, onDirtyChange, notice, showOrder = true, onDraftChange }: {
     type?: PlaceholderType;
     id: string;
     item: ColumnItem;
@@ -456,6 +469,8 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
     onMove: (target: number) => void;
     onDirtyChange: (dirty: boolean) => void;
     notice: string;
+    showOrder?: boolean;
+    onDraftChange?: (expression: string, alias: string) => void;
 }) {
     const expression = item.value ?? "";
     const alias = item.rawTitle ?? null;
@@ -473,12 +488,13 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
         setValue(next);
         setError("");
         onDirtyChange(next !== expression || heading !== (alias ?? ""));
-    }, [alias, expression, heading, onDirtyChange]);
+        onDraftChange?.(next, heading);
+    }, [alias, expression, heading, onDirtyChange, onDraftChange]);
     const save = useCallback((event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
-        setError(onSave(String(fields.get("expression") ?? ""), String(fields.get("alias") ?? "")) ?? "");
-    }, [onSave]);
+        if (!onDraftChange) setError(onSave(String(fields.get("expression") ?? ""), String(fields.get("alias") ?? "")) ?? "");
+    }, [onSave, onDraftChange]);
     const moveEarlier = useCallback(() => { moveFocus.current = "earlier"; onMove(index - 1); }, [onMove, index]);
     const moveLater = useCallback(() => { moveFocus.current = "later"; onMove(index + 1); }, [onMove, index]);
     useLayoutEffect(() => {
@@ -493,17 +509,18 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
         setHeading(event.target.value);
         setError("");
         onDirtyChange(value !== expression || event.target.value !== (alias ?? ""));
-    }, [expression, alias, onDirtyChange, value]);
+        onDraftChange?.(value, event.target.value);
+    }, [expression, alias, onDirtyChange, value, onDraftChange]);
     return (
         <form ref={formRef} tabIndex={-1} data-edit-form id={id} aria-label="Edit column" className="rounded-md border border-primary/60 bg-background p-2 space-y-1.5"
             onSubmit={save}>
-            <div className="flex items-center gap-1">
+            {showOrder && <div className={onDraftChange ? "hidden items-center gap-1 [@media(pointer:coarse)]:flex" : "flex items-center gap-1"}>
                 <span className="text-xs font-semibold text-muted-foreground">Column {index + 1} of {count}</span>
                 <div className="ml-auto flex items-center gap-1">
                     <Button ref={earlierRef} type="button" size="sm" variant="ghost" className="size-7 p-0 [@media(pointer:coarse)]:size-9" aria-label="← Earlier" title="Move earlier" disabled={index === 0} onClick={moveEarlier}><ArrowLeft className="size-4" /></Button>
                     <Button ref={laterRef} type="button" size="sm" variant="ghost" className="size-7 p-0 [@media(pointer:coarse)]:size-9" aria-label="Later →" title="Move later" disabled={index === count - 1} onClick={moveLater}><ArrowRight className="size-4" /></Button>
                 </div>
-            </div>
+            </div>}
             <div className={`grid gap-2 ${canReplace && canRename ? "grid-cols-2" : "grid-cols-1"}`}>
                 {canReplace && <div className="min-w-0 space-y-1">
                     <div className="text-xs font-medium">Measure</div>
@@ -524,12 +541,12 @@ function EditColumn({ type, id, item, breakdown, index, count, onSave, onCancel,
             </>}
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
             {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-            <div className="flex flex-wrap items-center justify-end gap-1">
+            {!onDraftChange && <div className="flex flex-wrap items-center justify-end gap-1">
                 <div className="flex gap-1">
                     <Button type="button" variant="outline" size="sm" className="[@media(pointer:coarse)]:h-10" onClick={onCancel}>{canReplace || canRename ? "Cancel" : "Done"}</Button>
                     {(canReplace || canRename) && <Button type="submit" size="sm" aria-label="Save column" className="[@media(pointer:coarse)]:h-9">Done</Button>}
                 </div>
-            </div>
+            </div>}
         </form>
     );
 }

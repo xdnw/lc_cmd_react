@@ -178,11 +178,11 @@ async function checkManagedComparison({page, visible, shot, cdp, checkbox, roste
     // The shared customization can extend the per-city comparison with the
     // independent staff-only value; a denied formatter leaves the old frame intact.
     await page.getByRole('button',{name:'Columns',exact:true}).click();
-    const editor = page.getByRole('dialog',{name:'Customize columns',exact:true});
+    const editor = page.getByRole('dialog',{name:'Columns',exact:true});
     await visible(editor);
     await editor.getByLabel('Search available columns').fill('Net deposits');
     await editor.getByRole('button',{name:'+ Net deposits',exact:true}).click();
-    await editor.getByRole('button',{name:'Save',exact:true}).click();
+    await editor.getByRole('button',{name:'Apply',exact:true}).click();
     const denied = process.env.LAB_ROSTER_FINANCE === 'per-city';
     if(denied) {
         await visible(page.getByRole('alert').filter({hasText:'Net deposits (ECON_STAFF required) unavailable.'}));

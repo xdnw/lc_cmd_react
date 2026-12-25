@@ -18,13 +18,22 @@ export function allianceTable(selection: string | undefined, columns: (string | 
         // Bounded, source-shaped public directory fixture. These additional
         // synthetic comparison rows deliberately do not seed unrelated profiles.
         const keys = ['{getid}', '{getname}', '{getacronym}', '{getscore}', '{getcities}', '{countmembers}'];
-        if (columns.join('|') !== keys.join('|')) throw new Error('Lab fixture: unsupported alliance directory projection');
+        const supported = [...keys, '{getrevenueconverted}', '{getcostconverted}'];
+        if (!columns.every(column => column && supported.includes(column))) throw new Error('Lab fixture: unsupported alliance directory projection');
         const seeded = guilds.map(g => {
             const members = allianceNations(g.alliance, population).filter(member);
             return [g.alliance, g.allianceName, g.alliance === 91001 ? 'CC' : 'HC', sum(members, n => n.score), sum(members, n => n.cities), members.length];
         });
         const comparison = labDirectoryComparisonRows();
-        return { cells: [columns, ...seeded, ...comparison.map(row => [...row])], renderers: ['comma', 'normal', 'normal', 'comma', 'comma', 'comma'], errors: [] };
+        const project = (row: (string | number)[]) => columns.map(expression => {
+            const index = keys.indexOf(expression!);
+            if (index >= 0) return row[index];
+            if (expression === '{getrevenueconverted}') return Number(row[0]) * 75.5;
+            if (expression === '{getcostconverted}') return Number(row[0]) * 15000;
+            throw new Error('Unsupported alliance measure');
+        });
+        return { cells: [columns, ...[...seeded, ...comparison].map(row => project([...row]))],
+            renderers: columns.map(column => column === '{getname}' || column === '{getacronym}' ? 'normal' : 'comma'), errors: [] };
     }
     const guild = guilds.find(g=>[String(g.alliance),'aa:'+g.alliance,g.allianceName.toLowerCase()].includes(selection?.toLowerCase()??''));
     if (!guild) throw new Error('Lab fixture: unknown alliance');

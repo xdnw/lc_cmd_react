@@ -2,6 +2,8 @@ import { COMMANDS } from "@/lib/commands";
 import { resourceTypeTab } from "@/lib/layouts/tabs/resourceType";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { WebTable } from "@/lib/apitypes";
+import { readResourceQuote } from "@/pages/custom_table/resourceQuoteSemantics";
+import type { OrderIdx } from "@/pages/custom_table/DataTable";
 import { getQueryString, normalizePlaceholderColumnExpression } from "@/pages/custom_table/tableCore";
 
 export const TRADE_PRICES_LABEL = "Trade prices";
@@ -9,10 +11,10 @@ export const pricePreset = resourceTypeTab.columns.Price;
 export const priceColumns = new Map<string, string | null>(pricePreset.value.map(col => Array.isArray(col) ? col : [col, null]));
 export const priceExpressions = Array.from(priceColumns.keys());
 
-export function resourcePriceHref(selection = "*", edit = false): string {
+export function resourcePriceHref(selection = "*", edit = false, columns = priceColumns, sort: OrderIdx | OrderIdx[] | undefined = pricePreset.sort): string {
     return `/${edit ? "custom_table" : "view_table"}?${getQueryString({
-        type: "ResourceType", sel: selection, columns: priceColumns, sort: pricePreset.sort,
-    })}`;
+        type: "ResourceType", sel: selection, columns, sort,
+    })}${edit ? "" : "&market=1"}`;
 }
 
 // Only recognize the actual preset, leaving custom projections in the table tool.
@@ -31,13 +33,6 @@ export function resourceName(value: unknown): string | null {
 }
 export function resourceLabel(resource: string): string {
     return resource.charAt(0) + resource.slice(1).toLowerCase();
-}
-
-function readQuote(value: JSONValue): number | null {
-    // TradeManager: no buy offer = 0, no sell offer = MAX_INT.
-    const n = typeof value === "number" ? value :
-        typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
-    return Number.isSafeInteger(n) && n > 0 && n < 2147483647 ? n : null;
 }
 
 /** Fixed projection; never infer a resource/price from an arbitrary customized column. */
@@ -60,8 +55,8 @@ export function adaptPrices(table: WebTable): { rows: JSONValue[][]; incomplete:
         seen.add(resource);
         if (resource === "MONEY") continue;
         // Player buy = cheapest SELL offer; player sell = highest BUY offer.
-        const buy = readQuote(row[1]);
-        const sell = readQuote(row[2]);
+        const buy = readResourceQuote(row[1]);
+        const sell = readResourceQuote(row[2]);
         rows.push([resource, buy, sell, buy === null || sell === null ? null : buy - sell]);
     }
     return { rows, incomplete };

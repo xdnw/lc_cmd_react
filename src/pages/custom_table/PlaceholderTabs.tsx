@@ -92,8 +92,9 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
     defColumnRenderers?: Record<string, ColumnRendererInput>,
     onDraftChange?: (draft: PlaceholderTabsState) => void,
     syncUrl?: boolean,
+    lockType?: boolean,
     onPendingChange?: (pending: boolean) => void,
-}>(function PlaceholderTabs({ defType, defSelection, defColumns, defSort, defColumnRenderers, onDraftChange, syncUrl = true, onPendingChange }, ref) {
+}>(function PlaceholderTabs({ defType, defSelection, defColumns, defSort, defColumnRenderers, onDraftChange, syncUrl = true, lockType = false, onPendingChange }, ref) {
     const { showDialog, hideDialog } = useDialog();
     const [type, setType] = useDeepState(defType);
     const [selection, setSelection] = useDeepState(defSelection);
@@ -153,7 +154,7 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
     }, [type, setType, setSelection, setColumns, setSort, setColumnRenderers]);
 
     const typeControl = (
-        <select aria-label="Table subject" value={type} onChange={changeType}
+        <select aria-label="Table subject" value={type} onChange={changeType} disabled={lockType}
             className="max-w-[45%] min-w-0 rounded-md border border-border bg-background px-2 h-8 text-xs font-medium [@media(pointer:coarse)]:h-10">
             {phTypes.map(value => <option key={value} value={value}>{toPlaceholderName(value)}</option>)}
         </select>
@@ -181,7 +182,8 @@ export const PlaceholderTabs = forwardRef<PlaceholderTabsHandle, {
                 type={type}
                 selection={selection}
                 setSelection={setSelection}
-                typeControl={typeControl}
+                typeControl={lockType ? null : typeControl}
+                showMarketLink={!lockType}
             />
             <div className="border-t border-border pt-1.5">{columnsSection}</div>
         </section>
@@ -324,11 +326,13 @@ export function SelectionSection({
     selection,
     setSelection,
     typeControl,
+    showMarketLink = true,
 }: {
     type: keyof typeof COMMANDS.placeholders,
     selection: { [key: string]: string },
     setSelection: (selection: { [key: string]: string }) => void,
     typeControl: React.ReactNode,
+    showMarketLink?: boolean,
 }) {
     const modifierCommand = useMemo(() => CM.placeholders(type).getCreate(), [type]);
     const [modifiersOpen, setModifiersOpen] = useState(() =>
@@ -362,7 +366,7 @@ export function SelectionSection({
             <div className="flex items-center gap-1.5">
                 {typeControl}
                 <span className="min-w-0 flex-1 text-sm font-medium"><PopulationName type={type} selection={selection} /></span>
-                {type === "ResourceType" && modifiers.length === 0 && selectionValue && <Button asChild variant="ghost" size="sm"><Link to={resourcePriceHref(selectionValue)}>Trade prices</Link></Button>}
+                {showMarketLink && type === "ResourceType" && modifiers.length === 0 && selectionValue && <Button asChild variant="ghost" size="sm"><Link to={resourcePriceHref(selectionValue)}>Trade prices</Link></Button>}
             </div>
             <div className="mt-2 space-y-2">
                 <div className="flex items-center gap-1" role="group" aria-label="Selection">

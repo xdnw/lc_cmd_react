@@ -1,65 +1,101 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ColumnComposer } from "./ColumnEditor";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ColumnComposer, EditColumn, replaceColumnItem } from "./ColumnEditor";
+import { getExpressionBreakdown, getPlaceholderStringFunctionBreakdown, normalizePlaceholderColumnExpression, formatColName } from "./table_util";
 import type { TableColumnCustomization, TableColumnCustomizationItem } from "./TableToolbar";
 
-function equalItems(left: readonly TableColumnCustomizationItem[], right: readonly TableColumnCustomizationItem[]) {
-  return left.length === right.length && left.every((item, i) => {
-    const other = right[i];
-    return item.id === other.id && item.source === other.source && item.title === other.title
-      && (item.rawTitle ?? null) === (other.rawTitle ?? null) && item.value === other.value
-      && item.valueEditable === other.valueEditable && item.titleEditable === other.titleEditable
-      && item.removable === other.removable;
-  });
+export function TableColumnEditDialog({ customization, columnId, onClose }: {
+  customization: TableColumnCustomization; columnId: string | null; onClose: () => void;
+}) {
+  const id = useId();
+  const item = customization.items.find(item => item.id === columnId);
+  const composer = customization.composer;
+  const breakdown = useMemo(() => composer
+    ? composer.typedInputType ? getExpressionBreakdown(composer.typedInputType) : getPlaceholderStringFunctionBreakdown(composer.placeholderType)
+    : null, [composer?.placeholderType, composer?.typedInputType]);
+  const apply = (expression: string, alias: string) => {
+    if (!item || customization.disabled) return "This column is no longer editable.";
+    const result = replaceColumnItem(customization.items, item.id, expression, alias, composer?.placeholderType);
+    if (typeof result === "string") return result;
+    if (result !== customization.items) customization.onApply(result);
+    onClose();
+  };
+  return <Dialog open={!!item && !!composer && item.valueEditable === true} onOpenChange={open => { if (!open) onClose(); }}>
+    {item && composer && <DialogContent aria-describedby={undefined} className="max-w-lg p-3">
+      <DialogHeader><DialogTitle className="text-sm">Edit column: {item.title}</DialogTitle></DialogHeader>
+      <EditColumn key={item.id} type={composer.placeholderType} id={id} item={item} breakdown={breakdown}
+        index={0} count={1} onSave={apply} onCancel={onClose} onMove={() => {}} onDirtyChange={() => {}} notice="" showOrder={false} />
+    </DialogContent>}
+  </Dialog>;
 }
 
-// Keep the committed table untouched until this draft is saved. The shared
-// composer owns all individual edits; the caller owns projection/view/sort.
-function CustomizeColumns({ customization, onOpenChange }: {
-  customization: TableColumnCustomization;
-  onOpenChange: (open: boolean) => void;
-}) {
+function BatchColumns({ customization, onClose }: { customization: TableColumnCustomization; onClose: () => void }) {
   const [items, setItems] = useState(() => [...customization.items]);
   const [pending, setPending] = useState(false);
-  const [originalItems] = useState(customization.items);
-  const scope = useRef<HTMLDivElement>(null);
-  const available = useMemo(() => [...new Map([...(customization.availableItems ?? []), ...originalItems].map(item => [item.id, item])).values()], [customization.availableItems, originalItems]);
-  const changed = !equalItems(items, originalItems);
-  // A different committed configuration must not be overwritten by this draft.
-  const stale = !equalItems(originalItems, customization.items);
-  const cancel = useCallback(() => onOpenChange(false), [onOpenChange]);
-  const save = useCallback(() => {
-    const liveAdd = scope.current?.querySelector<HTMLInputElement>("[data-add-column]");
-    if (liveAdd?.value.trim()) { liveAdd.focus(); return; }
-    customization.onApply(items);
-    onOpenChange(false);
-  }, [customization, items, onOpenChange]);
-  return <DialogContent aria-describedby={undefined} className="flex flex-col gap-2 overflow-hidden p-3 max-h-[85dvh] sm:max-h-[85dvh] sm:max-w-2xl">
-    <DialogHeader className="shrink-0 pr-12">
-      <DialogTitle className="text-left text-sm">Customize columns</DialogTitle>
-    </DialogHeader>
-    <div ref={scope} className="min-h-0 flex-1 overflow-y-auto">
-      <ColumnComposer type={customization.composer?.placeholderType}
-        typedInputType={customization.composer?.typedInputType}
-        items={items} availableItems={available}
-        onItemsChange={setItems} onPendingChange={setPending} />
+  const [original] = useState(() => JSON.stringify(customization.items));
+  const [error, setError] = useState("");
+  const composer = customization.composer!;
+  const available = useMemo(() => [...new Map([...(customization.availableItems ?? []), ...customization.items].map(item => [item.id, item])).values()], [customization.availableItems, customization.items]);
+  const stale = original !== JSON.stringify(customization.items);
+  const save = () => {
+    const seen = new Set<string>();
+    const result: TableColumnCustomizationItem[] = [];
+    for (const item of items) {
+      if (item.source !== "placeholder") { result.push(item); continue; }
+      const value = normalizePlaceholderColumnExpression(item.value ?? "");
+      if (!value || /[;\r\n\t]/.test(value)) { setError("Enter a valid expression for each column."); return; }
+      if (seen.has(value)) { setError("Remove duplicate column expressions."); return; }
+      if (/[;\r\n\t]/.test(item.rawTitle ?? "")) { setError("Headings cannot contain semicolons or line breaks."); return; }
+      seen.add(value);
+      result.push({...item, value, title: value !== item.value ? formatColName(value) : item.title});
+    }
+    if (!result.length || stale || customization.disabled || pending) return;
+    customization.onApply(result);
+    onClose();
+  };
+  return <>
+    <fieldset disabled={customization.disabled || stale} className="min-w-0">
+      <ColumnComposer type={composer.placeholderType} typedInputType={composer.typedInputType}
+        items={items} availableItems={available} onItemsChange={next => {setItems(next);setError("");}}
+        onPendingChange={setPending} allowReorder={false} batchEdit />
+    </fieldset>
+    {stale && <p role="alert" className="text-xs text-destructive">Columns changed. Reopen to edit the current view.</p>}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    <div className="flex justify-end gap-1 border-t pt-2">
+      <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+      <Button size="sm" disabled={pending || stale || customization.disabled || !items.length || JSON.stringify(items) === original} onClick={save}>Apply</Button>
     </div>
-    {stale && <p role="alert" className="text-xs text-destructive">Columns changed. Close and reopen to edit the current view.</p>}
-    <DialogFooter className="shrink-0 flex-row justify-end gap-1 border-t border-border pt-2 sm:space-x-0">
-      <Button type="button" variant="outline" size="sm" className="[@media(pointer:coarse)]:h-10" onClick={cancel}>Cancel</Button>
-      <Button type="button" size="sm" className="[@media(pointer:coarse)]:h-10" disabled={!changed || pending || stale || customization.disabled}
-        onClick={save}>Save</Button>
-    </DialogFooter>
-  </DialogContent>;
+  </>;
 }
-
 export function TableColumnCustomizationDialog({ customization, open, onOpenChange }: {
   customization: TableColumnCustomization;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const available = useMemo(() => [...new Map([...(customization.availableItems ?? []), ...customization.items].map(item => [item.id, item])).values()],
+    [customization.items, customization.availableItems]);
+  const shown = new Set(customization.items.map(item => item.id));
+  const toggle = (id: string) => {
+    if (customization.disabled) return;
+    const item = available.find(item => item.id === id);
+    if (!item) return;
+    if (shown.has(id)) {
+      if (item.removable === false || customization.items.length <= 1) return;
+      customization.onApply(customization.items.filter(item => item.id !== id));
+    } else customization.onApply([...customization.items, item]);
+  };
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    {open && <CustomizeColumns customization={customization} onOpenChange={onOpenChange} />}
+    {open && <DialogContent aria-describedby={undefined} className="max-h-[85dvh] max-w-lg overflow-y-auto p-3">
+      <DialogHeader><DialogTitle className="text-left text-sm">Columns</DialogTitle></DialogHeader>
+      {customization.composer ? <BatchColumns customization={customization} onClose={() => onOpenChange(false)} /> : <div className="grid gap-0.5 sm:grid-cols-2">
+        {available.map(item => <label key={item.id} className="flex min-h-7 items-center gap-2 text-sm pointer-coarse:min-h-9">
+          <input type="checkbox" checked={shown.has(item.id)} disabled={customization.disabled || (shown.has(item.id) && (item.removable === false || customization.items.length <= 1))}
+            onChange={() => toggle(item.id)} />
+          <span className="min-w-0 truncate">{item.title}</span>
+        </label>)}
+      </div>}
+      {!customization.composer && <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>Close</Button></div>}
+    </DialogContent>}
   </Dialog>;
 }

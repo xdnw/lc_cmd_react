@@ -4,7 +4,7 @@ import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ColumnEditor from "./ColumnEditor";
-import { TableColumnCustomizationDialog } from "./TableColumnCustomizationDialog";
+import { TableColumnCustomizationDialog, TableColumnEditDialog } from "./TableColumnCustomizationDialog";
 import type { TableColumnCustomizationItem } from "./TableToolbar";
 import type { OrderIdx } from "./DataTable";
 
@@ -216,74 +216,67 @@ describe("table column composer", () => {
     const native: TableColumnCustomizationItem = { id: "client:status", source: "client", title: "Status", value: "status", valueEditable: false, titleEditable: true, removable: true };
     const hidden: TableColumnCustomizationItem = { id: "client:age", source: "client", title: "Age", titleEditable: true, removable: true };
 
-    it("edits ordered slots atomically, keeps fixed identity and restores catalog columns", () => {
-        const apply = vi.fn();
-        render(<TableColumnCustomizationDialog open onOpenChange={vi.fn()} customization={{
+    it("directly edits an actual placeholder through one confirmation", () => {
+        const apply = vi.fn(), close = vi.fn();
+        render(<TableColumnEditDialog columnId="score" onClose={close} customization={{
             items: [fixed, score, native], availableItems: [fixed, score, native, hidden],
             composer: { placeholderType: "DBNation" }, onApply: apply,
         }} />);
-        expect(screen.queryByRole("button", { name: "Remove column Nation" })).toBeNull();
-        expect(screen.queryByRole("button", { name: /^Sort / })).toBeNull();
-        edit("Nation");
-        expect(panel().queryByLabelText("Expression")).toBeNull();
-        expect(panel().queryByLabelText("Column heading (alias)")).toBeNull();
-        click("Done");
-        edit("Score");
-        click("Choose measure");
-        click("getleader");
+        expect(panel().getByLabelText("Expression")).toHaveProperty("value", "{getscore}");
+        fireEvent.change(panel().getByLabelText("Expression"), { target: { value: "{getleader}" } });
         fireEvent.change(panel().getByLabelText("Column heading (alias)"), { target: { value: "Ruler" } });
-        expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+        expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
         click("Save column");
-        expect(apply).not.toHaveBeenCalled();
-        edit("Ruler");
-        click("Later →");
-        fireEvent.click(panel().getByRole("button", { name: "Cancel" }));
-        click("Remove column Status");
-        click("+ Age");
-        click("+ Score"); // restored measure must not reuse the replaced slot ID
-        click("Save");
-        const [items] = apply.mock.calls[0] as [TableColumnCustomizationItem[]];
-        expect(items[0]).toEqual(fixed);
-        expect(items[1]).toMatchObject({ id: "score", source: "placeholder", value: "{getleader}", rawTitle: "Ruler" });
-        expect(items[2]).toEqual(hidden);
-        expect(items[3]).toMatchObject({ value: "{getscore}", source: "placeholder" });
-        expect(new Set(items.map(item => item.id)).size).toBe(items.length);
+        expect(apply).toHaveBeenCalledWith([fixed, {...score, value:"{getleader}", rawTitle:"Ruler", title:"leader"}, native]);
+        expect(close).toHaveBeenCalledOnce();
     });
 
-    it("allows only real native choices without a placeholder provider, and cancels without applying", () => {
+    it("finite report columns are visibility choices, not a rename editor", () => {
         const apply = vi.fn();
-        const close = vi.fn();
-        render(<TableColumnCustomizationDialog open onOpenChange={close} customization={{
-            items: [native], availableItems: [native, hidden], onApply: apply,
-        }} />);
+        function Subject() {
+            const [items,setItems] = useState([native]);
+            return <TableColumnCustomizationDialog open onOpenChange={vi.fn()} customization={{
+                items, availableItems: [native, hidden], onApply: next => { apply(next); setItems(next); },
+            }} />;
+        }
+        render(<Subject />);
         expect(screen.queryByRole("button", { name: "+ Column" })).toBeNull();
-        expect(screen.queryByLabelText("Add column expression")).toBeNull();
-        edit("Status");
-        expect(panel().queryByLabelText("Expression")).toBeNull();
-        fireEvent.change(panel().getByLabelText("Column heading (alias)"), { target: { value: "State" } });
-        click("Save column");
-        click("+ Age");
-        edit("Age");
-        click("← Earlier");
-        fireEvent.click(panel().getByRole("button", { name: "Cancel" }));
-        click("Save");
-        expect(apply).toHaveBeenCalledWith([hidden, { ...native, rawTitle: "State" }]);
-        expect(close).toHaveBeenCalledWith(false);
+        expect(screen.queryByLabelText("Column heading (alias)")).toBeNull();
+        expect(screen.getByRole("checkbox",{name:"Status"})).toHaveProperty("disabled", true);
+        fireEvent.click(screen.getByRole("checkbox",{name:"Age"}));
+        expect(apply).toHaveBeenLastCalledWith([native, hidden]);
+        fireEvent.click(screen.getByRole("checkbox",{name:"Status"}));
+        expect(apply).toHaveBeenLastCalledWith([hidden]);
     });
 
-    it("does not commit on cancel, or while an expert expression is still pending", () => {
+    it("stages a changed expression and alias without a second confirmation, then applies both edits together", () => {
         const apply = vi.fn();
-        const close = vi.fn();
+        render(<TableColumnCustomizationDialog open onOpenChange={vi.fn()} customization={{
+            items: [fixed, score], composer: { placeholderType: "DBNation" }, onApply: apply,
+        }} />);
+        edit("Score");
+        fireEvent.change(panel().getByLabelText("Expression"), { target: { value: "{getcities}" } });
+        fireEvent.change(panel().getByLabelText("Column heading (alias)"), { target: { value: "Cities" } });
+        expect(screen.queryByRole("button",{name:"Save column"})).toBeNull();
+        fireEvent.change(screen.getByLabelText("Add column expression"), { target: { value: "{getleader};Leader" } });
+        click("Add");
+        expect(apply).not.toHaveBeenCalled();
+        click("Apply");
+        expect(apply).toHaveBeenCalledOnce();
+        expect(apply.mock.calls[0][0].map((item: TableColumnCustomizationItem) => item.value)).toEqual(["{getnation}","{getcities}","{getleader}"]);
+    });
+
+    it("adds a literal placeholder in the shared columns view without a second Save", () => {
+        const apply = vi.fn(), close = vi.fn();
         render(<TableColumnCustomizationDialog open onOpenChange={close} customization={{
             items: [fixed, score], composer: { placeholderType: "DBNation" }, onApply: apply,
         }} />);
-        click("Remove column Score");
         fireEvent.change(screen.getByLabelText("Add column expression"), { target: { value: "{getscore}/{getcities};Score per city" } });
-        expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
         click("Add");
-        expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false);
-        click("Cancel");
         expect(apply).not.toHaveBeenCalled();
+        click("Apply");
+        expect(apply).toHaveBeenCalledOnce();
+        expect(apply.mock.calls[0][0].at(-1)).toMatchObject({value:"{getscore}/{getcities}",rawTitle:"Score per city"});
         expect(close).toHaveBeenCalledWith(false);
     });
 });

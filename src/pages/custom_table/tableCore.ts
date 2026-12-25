@@ -63,7 +63,7 @@ export function createGenericColumnCustomizationItems(columnsInfo: readonly Conf
     title: column.title,
     rawTitle: column.title,
     value: column.key,
-    titleEditable: true,
+    titleEditable: false,
     removable: true,
   }));
 }
@@ -239,6 +239,7 @@ export function getTableSelectionFromParams(
     "": params.get("sel") ?? fallbackSelection,
   };
   const ignore = new Set(["type", "sel", "col", "sort", "renderer"]);
+  if (params.get("type") === "ResourceType" && params.get("market") === "1") ignore.add("market");
   for (const [key, value] of params.entries()) {
     if (!ignore.has(key) && key) {
       result[key] = value;

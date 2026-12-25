@@ -125,7 +125,7 @@ try {
     await visible(nation('Cedar 012'));
     await page.getByRole('checkbox',{name:'Select Cedar 012',exact:true}).check();
     await page.getByRole('button',{name:'Columns',exact:true}).click();
-    const editor = page.getByRole('dialog',{name:'Customize columns',exact:true});
+    const editor = page.getByRole('dialog',{name:'Columns',exact:true});
     await visible(editor);
     await shot('06a-desktop-composer');
     for (const expression of ['{getcities}','{getscore}','{getleader}','{getposition}','{getactive_m}']) {
@@ -135,7 +135,7 @@ try {
         await editor.getByLabel('Add column expression').fill(expression+';'+title);
         await editor.getByRole('button',{name:'Add',exact:true}).click();
     }
-    await editor.getByRole('button',{name:'Save',exact:true}).click();
+    await editor.getByRole('button',{name:'Apply',exact:true}).click();
     await visible(page.getByRole('columnheader',{name:/Aircraft units/i}));
     await visible(page.getByRole('columnheader',{name:/Tank units/i}));
     const latest = tableRequests.filter(args => args.selection_str === 'AA:91003').at(-1);
@@ -170,15 +170,14 @@ try {
     await editor.getByRole('button',{name:'Edit column Tank units',exact:true}).click();
     const edit = editor.getByRole('form',{name:'Edit column'});
     await shot('08-touch-composer');
-    await edit.getByRole('button',{name:'Choose…',exact:true}).click();
+    await edit.getByRole('button',{name:'Choose measure',exact:true}).click();
     await visible(picker);
     await picker.getByPlaceholder('Search placeholder path, description, or arg name').fill('getcities');
     await picker.getByRole('option').filter({hasText:'getcities'}).first().click();
     await edit.getByLabel('Column heading (alias)').fill('Cities');
     await edit.getByRole('button',{name:'← Earlier'}).click();
-    await edit.getByRole('button',{name:'Save column',exact:true}).click();
     await shot('09-touch-reordered');
-    await editor.getByRole('button',{name:'Save',exact:true}).click();
+    await editor.getByRole('button',{name:'Apply',exact:true}).click();
     await visible(page.getByRole('columnheader',{name:/Cities/i}));
     assert.equal(await page.getByRole('columnheader',{name:/Tank units/i}).count(),0);
     assert.ok(await page.getByRole('checkbox',{name:'Select Cedar 012',exact:true}).isChecked());

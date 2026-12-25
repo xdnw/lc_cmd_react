@@ -57,12 +57,11 @@ export async function checkTaxScale({ page, reset, visible, shot, api, touch }) 
     await activate(total.getByRole('button', { name: 'Back to members', exact: true }));
     assert.equal(await search.inputValue(), 'Cedar 070');
     await activate(total.getByRole('button', { name: 'Columns', exact: true }));
-    const editor = page.getByRole('dialog', { name: 'Customize columns', exact: true });
+    const editor = page.getByRole('dialog', { name: 'Columns', exact: true });
     await activate(editor.getByRole('button', { name: 'Edit column Net', exact: true }));
     const edit = editor.getByRole('form', { name: 'Edit column' });
     await edit.getByLabel('Column heading (alias)').fill('Period net');
-    await activate(edit.getByRole('button', { name: 'Save column', exact: true }));
-    await activate(editor.getByRole('button', { name: 'Save', exact: true }));
+    await activate(editor.getByRole('button', { name: 'Apply', exact: true }));
     await visible(total.getByRole('columnheader', { name: 'Period net', exact: true }));
     await page.setViewportSize({ width: 320, height: 844 });
     await memberInFrame(cedar, 'checked narrowed report retains a useful member row at 320px');

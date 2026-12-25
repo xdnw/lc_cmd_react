@@ -12,6 +12,37 @@ export async function checkMarket({ page, reset, visible, shot }) {
     assert.match(await steelRow.innerText(), /3,910/);
     assert.match(await steelRow.innerText(), /100/);
     await shot("market-compare-desktop");
+    assert.equal(await page.getByRole("button", {name:"Customize",exact:true}).count(),0);
+    await page.getByRole("button", {name:"+ Column",exact:true}).click();
+    const picker = page.getByRole("dialog",{name:"Choose ResourceType placeholder"});
+    await picker.getByPlaceholder("Search placeholder path, description, or arg name").fill("gethighaverage");
+    await picker.getByRole("option").filter({hasText:"gethighaverage"}).first().click();
+    await visible(page.getByRole("columnheader",{name:/highaverage/i}));
+    const edit = page.getByRole("columnheader",{name:/highaverage/i}).getByRole("button",{name:/Edit column/});
+    await edit.click();
+    const editDialog = page.getByRole("dialog",{name:/Edit column:/});
+    await editDialog.getByLabel("Expression").fill("{getlowaverage}");
+    await editDialog.getByLabel("Column heading (alias)").fill("Weekly sell");
+    await editDialog.getByRole("button",{name:"Save column"}).click();
+    await visible(page.getByRole("columnheader",{name:/Weekly sell/}));
+    assert.equal(await page.getByRole("columnheader",{name:/highaverage/i}).count(),0);
+    // Actual header operation, including zero matching rows and recovery.
+    await page.getByRole("button",{name:"Filter Weekly sell",exact:true}).click();
+    await page.getByLabel("Filter value for Weekly sell").fill(">1000000000");
+    await visible(page.getByText("No data to display",{exact:true}));
+    await page.getByLabel("Filter value for Weekly sell").fill(">3000");
+    await visible(steel);
+    await page.getByRole("button",{name:"Clear Weekly sell filter"}).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("columnheader",{name:/Weekly sell/}).getByRole("button",{name:"Weekly sell",exact:true}).press("Alt+ArrowLeft");
+    const headers = await page.getByRole("columnheader").allTextContents();
+    assert.ok(headers.findIndex(h=>h.includes("Weekly sell")) < headers.findIndex(h=>h.includes("Spread")));
+    await shot("market-edited-projection");
+    // The edited query is preserved by the actual route and later group changes.
+    assert.match(decodeURIComponent(page.url()), /getlowaverage/);
+    await page.reload();
+    await visible(page.getByRole("columnheader",{name:/Weekly sell/}));
+    await visible(steel);
     await steel.click();
     const detail = page.getByRole("region", {name: "Steel market details"});
     await visible(detail);
@@ -39,6 +70,7 @@ export async function checkMarket({ page, reset, visible, shot }) {
     await visible(page.getByRole("navigation", {name:"Breadcrumb"}).locator("[aria-current=page]").getByText("Trade prices", {exact:true}));
     await page.getByRole("button",{name:"Bauxite",exact:true}).waitFor({state: "detached"});
     await visible(page.getByRole("button",{name:"Steel",exact:true}));
+    await visible(page.getByRole("columnheader",{name:/Weekly sell/}));
     await shot("market-compare-narrow");
     await page.getByRole("button",{name:"Steel",exact:true}).click();
     await visible(page.getByRole("region",{name:"Steel market details"}));

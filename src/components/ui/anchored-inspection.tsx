@@ -15,6 +15,7 @@ interface AnchoredInspectionProps {
     onCloseAutoFocus?: (event: Event) => void;
     side?: React.ComponentProps<typeof PopperPrimitive.Content>["side"];
     align?: React.ComponentProps<typeof PopperPrimitive.Content>["align"];
+    initialFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 /**
@@ -29,7 +30,7 @@ export function AnchoredInspection({ subjectKey, ...props }: AnchoredInspectionP
 // Use asChild for a deliberate handoff to an existing command/dialog action.
 export const AnchoredInspectionClose = DialogPrimitive.Close;
 
-function Inspection({ label, trigger, children, className, onCloseAutoFocus, side = "bottom", align = "start" }: Omit<AnchoredInspectionProps, "subjectKey">) {
+function Inspection({ label, trigger, children, className, onCloseAutoFocus, side = "bottom", align = "start", initialFocusRef }: Omit<AnchoredInspectionProps, "subjectKey">) {
     const [open, setOpen] = React.useState(false);
     const anchorRef = React.useRef<HTMLButtonElement>(null);
     const contentRef = React.useRef<HTMLDivElement>(null);
@@ -52,8 +53,8 @@ function Inspection({ label, trigger, children, className, onCloseAutoFocus, sid
         // Start at the inspection, rather than automatically activating the
         // nested copy/action help tooltip. Tab moves to its first action.
         event.preventDefault();
-        contentRef.current?.focus({ preventScroll: true });
-    }, []);
+        (initialFocusRef?.current ?? contentRef.current)?.focus({ preventScroll: true });
+    }, [initialFocusRef]);
 
     const handleCloseAutoFocus = React.useCallback((event: Event) => {
         // Don't pull a scrolled-away or recycled subject back into view.

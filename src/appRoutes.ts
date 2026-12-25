@@ -1036,7 +1036,7 @@ export function getAppRouteLabel(
   // The price preset is an actual specialized view, not every resource table.
   if (routeConfig && getAppRoutePrimaryPath(routeConfig) === "/view_table" && search) {
     const params = getQueryParams(search);
-    if (getTableTypeFromParams(params) === "ResourceType" && isPricePreset(getTableColumnsFromParams(params))) {
+    if (getTableTypeFromParams(params) === "ResourceType" && (params.get("market") === "1" || isPricePreset(getTableColumnsFromParams(params)))) {
       return TRADE_PRICES_LABEL;
     }
   }

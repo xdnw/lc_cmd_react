@@ -29,7 +29,7 @@ export async function checkData02({ page, go, visible, shot }) {
     const generate = () => page.getByRole('button', { name: 'Generate Table' }).click();
     const composer = page.getByRole('region', { name: 'Table composer' });
     const columns = async () => {
-        if (!await composer.isVisible()) await page.getByRole('button', { name: /^Columns \d+$/ }).click();
+        if (!await composer.isVisible()) await page.getByRole('button', { name: 'Edit selection' }).click();
         await visible(composer.getByLabel('Add column expression'));
     };
     const population = async () => {

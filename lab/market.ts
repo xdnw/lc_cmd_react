@@ -28,11 +28,24 @@ function resource(value: string | undefined): string {
 export function marketEndpoint(name: string, args: Args): WebTable | WebGraph | undefined {
     if (name === "table" && scalar(args, "type") === "ResourceType") {
         const columns = Array.isArray(args.columns) ? args.columns : [args.columns];
-        if (columns.join("|") !== "{getname}|{gethigh}|{getlow}|{getmargin}") return undefined;
+        const supported = new Set(["{getname}","{gethigh}","{getlow}","{getmargin}","{gethighaverage}","{getlowaverage}","{getaveragemargin}"]);
+        if (!columns.every(column => supported.has(column))) return undefined;
         validate(args, ["type", "selection_str", "columns"]);
         const sel = scalar(args, "selection_str");
         const selected = sel === "*" ? keys : sel === "raws" ? raws : sel === "manu" ? manu : [resource(sel)];
-        return { cells: [columns, ...selected.map(key => [key, prices[key][1], prices[key][0], prices[key][1] - prices[key][0]])], errors: [] };
+        return { cells: [columns, ...selected.map(key => columns.map(column => {
+            const [sell, buy] = prices[key];
+            switch (column) {
+                case "{getname}": return key;
+                case "{gethigh}": return buy;
+                case "{getlow}": return sell;
+                case "{getmargin}": return buy - sell;
+                case "{gethighaverage}": return buy === 2147483647 ? 0 : buy - 25.5;
+                case "{getlowaverage}": return sell === 0 ? 0 : sell - 20.5;
+                case "{getaveragemargin}": return buy - sell - 5;
+                default: throw new Error("Unrecognized market measure");
+            }
+        }))], errors: [] };
     }
     if (name !== "tradepricebyday" && name !== "tradevolumebyday") return undefined;
     const isPrice = name === "tradepricebyday";

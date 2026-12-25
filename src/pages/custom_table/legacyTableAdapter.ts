@@ -10,6 +10,7 @@ import type { ClientColumnOverlay, ConfigColumns } from "./DataTable";
 import { createLegacyRendererColumnBridge, resolveColumnRendererOverride, type ColumnRendererInput } from "./legacyRendererNormalization";
 import { buildInMemoryTableRenderModel, getTableRenderModelColumnKey } from "./tableRenderModelFactory";
 import { createPlaceholderSemanticCell, getPlaceholderValueSemantic } from "./placeholderValueSemantics";
+import { isResourceQuote, resourceQuoteCell } from "./resourceQuoteSemantics";
 import type { ComparisonPeriod } from "./comparisonPeriod";
 
 type LegacyPreparedRow = {
@@ -236,6 +237,8 @@ export function createWebTableColumnsInfo(options: {
     const semantic = !overrideRenderer && (renderFuncNames[index] == null || renderFuncNames[index] === "comma")
       ? getPlaceholderValueSemantic(options.placeholderType, columnKey)
       : undefined;
+    const quote = isResourceQuote(options.placeholderType, columnKey);
+    const narrowQuoteTitle = quote ? ({"Buy $/unit":"Buy $","Sell $/unit":"Sell $","Spread $/unit":"Spread $"} as Record<string,string>)[columnTitle] : undefined;
     const identityExpression = columnKey?.trim().toLowerCase().replace(/^\{|\}$/g, "");
     return {
       title: formatColName(columnTitle),
@@ -244,12 +247,13 @@ export function createWebTableColumnsInfo(options: {
       columnId: columnKey ? toLegacyPlaceholderColumnId(columnKey) : undefined,
       source: "placeholder",
       ...(columnKey ? geometry.get(columnKey) : undefined),
+      ...(narrowQuoteTitle ? {narrowTitle: narrowQuoteTitle} : {}),
       ...createLegacyRendererColumnBridge({
         columnKey: bridgeColumnKey,
         renderer,
-        cell: semantic ? value => createPlaceholderSemanticCell(semantic, value) : undefined,
+        cell: quote ? resourceQuoteCell : semantic ? value => createPlaceholderSemanticCell(semantic, value) : undefined,
       }),
-      align: semantic === "alliance-position" ? "start" : semantic === "identifier" ? "end" : renderer?.cellKind === "badge" ? "start" : renderer?.cellKind === "money" || renderer?.cellKind === "number" || renderer?.cellKind === "date-ms" || renderer?.cellKind === "date-sec" ? "end" : undefined,
+      align: quote ? "end" : semantic === "alliance-position" ? "start" : semantic === "identifier" ? "end" : renderer?.cellKind === "badge" ? "start" : renderer?.cellKind === "money" || renderer?.cellKind === "number" || renderer?.cellKind === "date-ms" || renderer?.cellKind === "date-sec" ? "end" : undefined,
       pinIdentity: index === 0 && (identityExpression === "getnation" || identityExpression === "getalliancename" || identityExpression === "getmarkdownurl"),
       sortable: true,
       exportable: true,

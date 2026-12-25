@@ -78,7 +78,8 @@ export default function CustomTable() {
     return (
         <section aria-label="Generated table" className="min-w-0">
             <AbstractTableWithButtons getTableProps={getTableProps} load={false} draft={draft}
-                onEditApplied={editApplied} onGenerated={generated} builderChrome={builderChrome} />
+                onEditApplied={editApplied} onGenerated={generated} builderChrome={builderChrome}
+                allowAppliedEdits={!section && !parked && !columnPending} />
         </section>
     );
 }
@@ -131,7 +132,6 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
             generateDefinition(definition);
         }, [loadSaved, setSection, setParked, generateDefinition]);
         const openPopulation = useCallback(() => open("population"), [open]);
-        const openColumns = useCallback(() => open("columns"), [open]);
         const resume = useCallback(() => { if (parked) open(parked); }, [open, parked]);
         const close = useCallback(() => {
             setParked(changed || columnPending ? activeSection : null);
@@ -150,10 +150,6 @@ function BuilderPanel({applied, pending, changed, generate, generateDefinition, 
                     aria-label="Edit selection" aria-expanded={false} onClick={openPopulation}>
                     <PopulationName type={current.type} selection={current.selection} />
                     <Pencil className="size-3.5 shrink-0 text-muted-foreground" />
-                </Button>
-                <Button variant="outline" size="sm" disabled={pending}
-                    aria-expanded={false} onClick={openColumns}>
-                    <Columns3 className="size-3.5" /> Columns <span className="tabular-nums text-muted-foreground">{current.columns.size}</span>
                 </Button>
                 <Button variant="ghost" size="sm" disabled={pending} aria-label="Refresh table" title="Refresh table" onClick={refreshApplied}><RefreshCw className={pending ? "size-3.5 animate-spin" : "size-3.5"} /></Button>
                 <SavedTableViews compact applied={applied} dirty={dirty} disabled={pending} onLoad={openSaved} />

@@ -146,7 +146,7 @@ export function GoogleSheets({ type, selection, columns }: SheetsProps) {
         showDialog("Google Sheets", <SheetImportDialog type={type} selection={{ ...selection }} columns={new Map(columns)} openedScope={scope} />);
     }, [showDialog, type, selection, columns, scope]);
 
-    return <Button variant="outline" size="sm" className="me-1 gap-1" onClick={open}>
-        <LazyIcon name="Sheet" className="size-3" /> To Google Sheets
+    return <Button variant="outline" size="sm" className="gap-1" onClick={open} aria-label="To Google Sheets" title="To Google Sheets">
+        <LazyIcon name="Sheet" className="size-3" /><span className="hidden sm:inline">To Google Sheets</span>
     </Button>;
 }

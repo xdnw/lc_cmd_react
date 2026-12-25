@@ -1,33 +1,25 @@
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { Link } from "react-router-dom";
-import { Bell, ChartNoAxesCombined, ExternalLink, RefreshCw } from "lucide-react";
+import { Bell, ExternalLink } from "lucide-react";
 import { BulkQueryWrapper, renderEndpointFallback } from "@/components/api/bulkwrapper";
 import Loading from "@/components/ui/loading";
 import CommandDialogButton from "@/components/cmd/CommandDialogButton";
 import { Button } from "@/components/ui/button";
 import { TABLE, TRADEPRICEBYDAY, TRADEVOLUMEBYDAY } from "@/lib/endpoints";
-import type { WebTable } from "@/lib/apitypes";
 import type { JSONValue } from "@/lib/internaltypes";
-import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
+import { AbstractTableWithButtons, type TableProps } from "@/pages/custom_table/AbstractTable";
+import type { WebTablePresentation } from "@/pages/custom_table/useLoadedWebTableModel";
+import type { PlaceholderTabsState } from "@/pages/custom_table/PlaceholderTabs";
 import type { ConfigColumns, OrderIdx } from "@/pages/custom_table/DataTable";
 import { StaticViewGraph } from "@/pages/graphs/view_graph";
-import { toSelAndModifierString } from "@/lib/selection";
 import { adaptPrices, priceExpressions, resourceLabel, resourceName, resourcePriceHref, tradeHref, priceAlertArgs, priceAlertPath } from "./resourcePriceModel";
 
 const money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const priceText = (value: JSONValue | undefined) => typeof value === "number" ? money.format(value) : "—";
-const priceColumn = (index: number, title: string): ConfigColumns => ({
-    index, title, key: priceExpressions[index], type: "number", align: "end", width: index === 3 ? 90 : 80,
-    cell: value => typeof value === "number"
-        ? { view: { kind: "number", value, text: priceText(value) }, sortValue: value, exportText: String(value), align: "end" }
-        : { view: { kind: "empty" }, sortValue: null, exportText: "", align: "end" },
-});
-const quoteColumns = [priceColumn(1, "Buy $/unit"), priceColumn(2, "Sell $/unit"), priceColumn(3, "Spread $/unit")];
 const listPath: ["alerts", "trade", "list"] = ["alerts", "trade", "list"];
 const removePath: ["alerts", "trade", "unsubscribe"] = ["alerts", "trade", "unsubscribe"];
 const noArgs = {};
-const rowId = (row: JSONValue[]) => resourceName(row[0]);
 
 function ResourceHistory({ resource }: { resource: string }) {
     const [days, setDays] = useState(30);
@@ -86,71 +78,73 @@ function ResourceDetail({ row, close }: { row: JSONValue[]; close: () => void })
     </section>;
 }
 
-function PriceResult({ data, reload, isRefetching, selection, sort }: {
-    data: WebTable; reload: () => void; isRefetching: boolean; selection: Record<string, string>; sort: OrderIdx | OrderIdx[];
+function ResourceDetails({ resource, close }: { resource: string; close: () => void }) {
+    const args = useMemo(() => ({ type: "ResourceType", selection_str: resource, columns: priceExpressions }), [resource]);
+    const fallbackRender = useCallback((props: { error: unknown; resetErrorBoundary: () => void }) =>
+        renderEndpointFallback({ ...props, endpoint: TABLE.endpoint.name, query: args }), [args]);
+    return <ErrorBoundary fallbackRender={fallbackRender} resetKeys={[resource]}>
+        <Suspense fallback={<Loading variant="ripple" />}>
+            <BulkQueryWrapper endpoint={TABLE.endpoint} query={args} is_post={TABLE.endpoint.isPost} cache_duration={30000}>
+                {({ result }) => {
+                    const row = result.data && adaptPrices(result.data).rows.find(row => row[0] === resource);
+                    return row ? <ResourceDetail row={row} close={close} /> : <p role="alert">No market prices for this resource.</p>;
+                }}
+            </BulkQueryWrapper>
+        </Suspense>
+    </ErrorBoundary>;
+}
+
+export default function ResourcePriceView({ selection, columns, sort, onGenerated }: {
+    selection: Record<string, string>; columns: Map<string, string | null>; sort: OrderIdx | OrderIdx[];
+    onGenerated: (definition: PlaceholderTabsState) => void;
 }) {
-    const { rows, incomplete } = useMemo(() => adaptPrices(data), [data]);
     const [selected, setSelected] = useState<string | null>(null);
-    const active = rows.find(row => row[0] === selected);
+    const [definition, setDefinition] = useState({ columns, sort, selection });
     const select = useCallback((resource: string) => {
         setSelected(resource);
-        // On narrow screens keep the selected context in reach without losing the table.
         requestAnimationFrame(() => {
             const detail = document.getElementById("resource-market-detail");
-            if (detail && detail.getBoundingClientRect().top > window.innerHeight - 120) {
-                detail.scrollIntoView({ block: "start" });
-            }
+            if (detail && detail.getBoundingClientRect().top > window.innerHeight - 120) detail.scrollIntoView({ block: "start" });
         });
     }, []);
     const close = useCallback(() => setSelected(null), []);
-    const columns = useMemo<ConfigColumns[]>(() => [{
-        index: 0, key: priceExpressions[0], title: "Resource", type: "string", pinIdentity: true, width: 90,
-        cell: value => {
-            const name = resourceLabel(String(value));
-            return { view: { kind: "action", actionId: "resource-history", text: name, title: `View ${name} prices and history` },
-                sortValue: name, filterText: name, exportText: name };
+    const presentation = useMemo<WebTablePresentation>(() => ({
+        requiredColumns: ["{getname}"],
+        filterRows: (rows, sourceExpressions) => {
+            const index = sourceExpressions.findIndex(expression => expression.toLowerCase() === "{getname}");
+            return rows.filter(row => { const resource = resourceName(row[index]); return resource != null && resource !== "MONEY"; });
         },
-        onCellAction: (_action, id) => { const resource = resourceName(id); if (resource) select(resource); },
-    }, ...quoteColumns], [select]);
-    const rowClassName = useCallback((row: JSONValue[]) => row[0] === selected ? "bg-primary/10" : undefined, [selected]);
-    const selectionText = selection[""] ?? "*";
-    const actions = <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={reload} disabled={isRefetching} aria-label="Refresh market prices"><RefreshCw size={14} aria-hidden="true" /> Refresh</Button>
-        <Button size="sm" variant="ghost" asChild><Link to={resourcePriceHref(selectionText, true)}>Edit table</Link></Button>
-        <CommandDialogButton size="sm" variant="outline" commandPath={listPath} initialValues={noArgs}
-            title="My trade alerts" runLabel="List alerts"><Bell size={14} aria-hidden="true" /> My alerts</CommandDialogButton>
-    </div>;
-    return <div className="min-w-0 space-y-2">
-        {incomplete && <p role="alert" className="text-sm text-muted-foreground">Some market prices are unavailable.</p>}
-        <div className={active ? "grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(25rem,5fr)_minmax(0,7fr)]" : "min-w-0 max-w-3xl"}>
-            <div className="min-w-0">
-                <InMemoryDataTable columnsInfo={columns} data={rows} sort={sort} getRowId={rowId}
-                    rowClassName={rowClassName} showIndexColumn={false} density="compact" toolbarLeadingActions={actions} />
-                {rows.length === 0 && <p className="p-2 text-sm text-muted-foreground">No market resources in this selection.</p>}
-                {!active && rows.length > 0 && <p className="flex items-center gap-1.5 pt-2 text-xs text-muted-foreground"><ChartNoAxesCombined size={14} aria-hidden="true" /> Choose a resource for its history and alerts.</p>}
-            </div>
-            {active && <div id="resource-market-detail" className="min-w-0 scroll-mt-12"><ResourceDetail row={active} close={close} /></div>}
-        </div>
-    </div>;
-}
-
-export default function ResourcePriceView({ selection, sort }: { selection: Record<string, string>; sort: OrderIdx | OrderIdx[] }) {
-    const args = useMemo(() => ({ type: "ResourceType", selection_str: toSelAndModifierString(selection)!, columns: priceExpressions }), [selection]);
-    const fallbackRender = useCallback((props: { error: unknown; resetErrorBoundary: () => void }) => renderEndpointFallback({ ...props, endpoint: TABLE.endpoint.name, query: args }), [args]);
+        configureColumns: (columns: ConfigColumns[]) => columns.map(column => column.key?.toLowerCase() === "{getname}" ? {
+            ...column, type: "string", pinIdentity: true, width: 126,
+            cell: (value: JSONValue) => {
+                const resource = resourceName(value);
+                const name = resource ? resourceLabel(resource) : String(value ?? "");
+                return { view: { kind: "action", actionId: "resource-history", args: { resource }, text: name,
+                    disabled: !resource, title: `View ${name} prices and history` }, sortValue: name, filterText: name, exportText: name };
+            },
+            onCellAction: action => { const resource = resourceName(action.args?.resource); if (resource) select(resource); },
+        } : column),
+        showIndexColumn: false, editSelection: true, shareParams: "&market=1",
+    }), [select]);
+    const getTableProps = useCallback((): TableProps => ({ type: "ResourceType", selection, columns, sort, presentation }), [selection, columns, sort, presentation]);
+    const generated = useCallback((next: PlaceholderTabsState) => {
+        setDefinition({columns: next.columns, sort: next.sort ?? [], selection: next.selection});
+        if (next.selection[""] !== definition.selection[""]) setSelected(null);
+        onGenerated(next);
+    }, [definition.selection, onGenerated]);
     return <main className="min-w-0 space-y-2 px-2 py-2 sm:px-3">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-lg font-semibold">Trade prices</h1>
             <div className="flex gap-1" aria-label="Resource group">{[["All", "*"], ["Raw", "raws"], ["Manufactured", "manu"]].map(([label, value]) =>
-                <Button key={value} size="sm" variant={selection[""] === value ? "secondary" : "ghost"} aria-pressed={selection[""] === value} asChild>
-                    <Link to={resourcePriceHref(value)}>{label}</Link>
+                <Button key={value} size="sm" variant={definition.selection[""] === value ? "secondary" : "ghost"} aria-pressed={definition.selection[""] === value} asChild>
+                    <Link to={resourcePriceHref(value, false, definition.columns, definition.sort)}>{label}</Link>
                 </Button>)}</div>
+            <CommandDialogButton size="sm" variant="outline" commandPath={listPath} initialValues={noArgs}
+                title="My trade alerts" runLabel="List alerts"><Bell size={14} aria-hidden="true" /> My alerts</CommandDialogButton>
         </header>
-        <ErrorBoundary fallbackRender={fallbackRender} resetKeys={[args.selection_str]}>
-            <Suspense fallback={<Loading variant="ripple" />}>
-                <BulkQueryWrapper endpoint={TABLE.endpoint} query={args} is_post={TABLE.endpoint.isPost} cache_duration={30000}>
-                    {({ result, reload, isRefetching }) => result.data ? <PriceResult data={result.data} reload={reload} isRefetching={isRefetching} selection={selection} sort={sort} /> : <p role="alert">No price data returned.</p>}
-                </BulkQueryWrapper>
-            </Suspense>
-        </ErrorBoundary>
+        <div className={selected ? "grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(25rem,5fr)_minmax(0,7fr)]" : "min-w-0"}>
+            <div className="min-w-0"><AbstractTableWithButtons getTableProps={getTableProps} load onGenerated={generated} /></div>
+            {selected && <div id="resource-market-detail" className="min-w-0 scroll-mt-12"><ResourceDetails resource={selected} close={close} /></div>}
+        </div>
     </main>;
 }

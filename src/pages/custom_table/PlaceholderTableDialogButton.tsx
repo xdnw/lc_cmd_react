@@ -363,6 +363,7 @@ function PlaceholderTableDialogContent({
         setColumns={setColumnsInfo}
         setSort={setSortState}
         onColumnsReorderCommitted={handleColumnsReorderCommitted}
+        columnCustomization={columnCustomization}
         onSnapshotChange={setSnapshot}
       />
     </>

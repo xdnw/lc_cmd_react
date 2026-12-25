@@ -896,3 +896,18 @@ describe("DataTable", () => {
     expect(screen.queryByRole("button", { name: /trigger-range-change/i })).toBeNull();
   });
 });
+
+it("dragging a header onto its adjacent right-hand column actually moves it", async () => {
+  const columns: ConfigColumns[] = [{title:"First",index:0},{title:"Second",index:1},{title:"Last",index:2}];
+  const model = createInMemoryDataTableModel({ data:[[1,2,3]], columnsInfo:columns });
+  const reorder = vi.fn(), setColumns = vi.fn();
+  render(<DataTable table={{current:null}} model={model} searchSet={new Set()} setColumns={setColumns}
+    setSort={vi.fn()} onColumnsReorderCommitted={reorder} />);
+  const first = await screen.findByRole("columnheader",{name:"First"});
+  const second = screen.getByRole("columnheader",{name:"Second"});
+  fireEvent.dragStart(first);
+  fireEvent.dragOver(second);
+  fireEvent.drop(second);
+  expect(setColumns.mock.calls[0][0].map((column: ConfigColumns) => column.title)).toEqual(["Second","First","Last"]);
+  expect(reorder).toHaveBeenCalledOnce();
+});

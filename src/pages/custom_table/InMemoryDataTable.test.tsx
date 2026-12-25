@@ -13,7 +13,8 @@ const { createInMemoryDataTableModelMock } = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("./tableCore", () => ({
+vi.mock("./tableCore", async importOriginal => ({
+  ...await importOriginal<typeof import("./tableCore")>(),
   getStableConfigColumnId: (column: { columnId?: string; key?: string; index: number }) => column.columnId ?? column.key ?? `column:${column.index}`,
   ensureConfigColumnIds: (columnsInfo: Array<{ columnId?: string; key?: string; index: number }>) => columnsInfo.map((column) => ({
     ...column,

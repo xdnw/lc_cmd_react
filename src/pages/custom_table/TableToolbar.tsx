@@ -59,6 +59,7 @@ export function TableToolbar({
   additionalFilterCount = 0,
   searchLabel = "Search table",
   matchingSelectionInHeader = false,
+  columnFiltersInHeaders = false,
 }: {
   exportState?: DataTableStateSnapshot;
   showCopy?: boolean;
@@ -77,6 +78,7 @@ export function TableToolbar({
   additionalFilterCount?: number;
   searchLabel?: string;
   matchingSelectionInHeader?: boolean;
+  columnFiltersInHeaders?: boolean;
 }) {
   const [pickerMessage, setPickerMessage] = useState("");
   const [filterKey, setFilterKey] = useState("");
@@ -99,7 +101,7 @@ export function TableToolbar({
     else changeFilter(TABLE_SEARCH_FILTER, event.target.value);
   }, [changeFilter, domainSearch]);
   const hasSearch = Boolean(domainSearch || (filters && onFiltersChange));
-  const hasFilters = Boolean(filterActions || (filters && onFiltersChange));
+  const hasFilters = Boolean(filterActions || ((!columnFiltersInHeaders || filterCount > 0) && filters && onFiltersChange));
   const toggleFilter = useCallback(() => setFilterOpen(open => !open), []);
   const changeFilterColumn = useCallback((event: ChangeEvent<HTMLSelectElement>) => setFilterKey(event.target.value), []);
   const changeColumnFilter = useCallback((event: ChangeEvent<HTMLInputElement>) => changeFilter(activeFilterKey, event.target.value), [changeFilter, activeFilterKey]);
@@ -123,6 +125,9 @@ export function TableToolbar({
     rowSelection?.onSelectedIdsChange(new Set());
     if (selectionReview?.active) selectionReview.toggle();
   }, [rowSelection, selectionReview]);
+  const canCustomize = !!columnCustomization && (!!columnCustomization.composer ||
+    (columnCustomization.items.length > 1 && columnCustomization.items.some(item => item.removable !== false)) ||
+    columnCustomization.availableItems?.some(item => !columnCustomization.items.some(visible => visible.id === item.id)));
   const [customizationOpen, setCustomizationOpen] = useState(false);
   const customizationTrigger = useRef<HTMLButtonElement>(null);
 
@@ -160,23 +165,23 @@ export function TableToolbar({
               </Button>
             </>}
             {columnCustomization?.composer && <Suspense fallback={<Button size="sm" variant="outline" disabled>+ Column</Button>}><LazyColumnPicker type={columnCustomization.composer.placeholderType} disabled={columnCustomization.disabled} onPick={pickColumn} /></Suspense>}
-            {columnCustomization && <Button type="button" variant="outline" size="sm"
+            {canCustomize && columnCustomization && <Button type="button" variant="outline" size="sm"
               className="shrink-0 @max-[480px]/toolbar:px-2 pointer-coarse:min-h-9" ref={customizationTrigger} onClick={openCustomization} disabled={columnCustomization.disabled}
-              aria-label={columnCustomization.composer ? "Columns" : "Customize"} title={columnCustomization.composer ? "Columns" : "Customize columns"}>
+              aria-label="Columns" title="Columns">
               <Columns3 className="size-4 @min-[480px]/toolbar:hidden" aria-hidden />
-              <span className="@max-[480px]/toolbar:hidden">{columnCustomization.composer ? "Columns" : "Customize"}</span>
+              <span className="@max-[480px]/toolbar:hidden">Columns</span>
             </Button>}
             {showCopy && <ExportTable exportState={exportState} sourceSelection={sourceSelection} rowSelection={rowSelection} />}
           </div>
           {pickerMessage && <span role="status" className="text-xs text-muted-foreground">{pickerMessage}</span>}
           {hasFilters && !selectionReview?.active && <div className={`min-w-0 flex-wrap items-center gap-1 @max-[600px]/toolbar:w-full ${filterOpen ? "flex" : "hidden @min-[600px]/toolbar:flex"}`}>
             {filterActions}
-            {filters && onFiltersChange && <><select aria-label="Filter column" className="h-7 max-w-full rounded-md border border-input bg-background px-1.5 text-xs pointer-coarse:h-9" value={activeFilterKey} onChange={changeFilterColumn}>
+            {filters && onFiltersChange && <>{!columnFiltersInHeaders && <><select aria-label="Filter column" className="h-7 max-w-full rounded-md border border-input bg-background px-1.5 text-xs pointer-coarse:h-9" value={activeFilterKey} onChange={changeFilterColumn}>
               <option value="">Filter column</option>
               {filterColumns?.map(column => <option key={column.key} value={column.key}>{column.title}{filters[column.key] ? " •" : ""}</option>)}
             </select>
-            {activeFilterKey && <Input aria-label="Column filter" placeholder="Contains or > value" className="min-w-24 w-36 @max-[600px]/toolbar:flex-1" title="Filter by text or a numeric comparison (e.g. >500)" value={filters[activeFilterKey] ?? ""} onChange={changeColumnFilter} />}
-            {Object.entries(filters).filter(([key, value]) => key !== TABLE_SEARCH_FILTER && key !== activeFilterKey && value).map(([key, value]) =>
+            {activeFilterKey && <Input aria-label="Column filter" placeholder="Contains or > value" className="min-w-24 w-36 @max-[600px]/toolbar:flex-1" title="Filter by text or a numeric comparison (e.g. >500)" value={filters[activeFilterKey] ?? ""} onChange={changeColumnFilter} />}</>}
+            {Object.entries(filters).filter(([key, value]) => key !== TABLE_SEARCH_FILTER && (columnFiltersInHeaders || key !== activeFilterKey) && value).map(([key, value]) =>
               <Button key={key} size="sm" variant="secondary" data-filter-key={key} onClick={removeFilter} title="Remove filter">{filterColumns?.find(column => column.key === key)?.title}: {value} ×</Button>)}</>}
           </div>}
           {selectionReview && rowSelection && !selectionReview.active && !matchingSelectionInHeader && <Button size="sm" variant="ghost" disabled={!matching.length} onClick={toggleMatching}>{allMatching ? "Deselect" : "Select"} {exportState ? matching.length + " " : ""}matching</Button>}

@@ -58,7 +58,7 @@ try {
         await visible(page.getByLabel("Table subject"));
         await page.getByLabel("Table subject").selectOption("DBAlliance");
         await page.getByLabel("Selection presets").selectOption("All");
-        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:/^Columns \d+$/}).click();
+        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:"Edit selection"}).click();
         await visible(presets);
         const choices=await presets.locator("option").allTextContents();
         assert.ok(choices.includes("City Growth (30d)"));
@@ -89,7 +89,7 @@ try {
         await visible(table.getByRole("columnheader",{name:/Assets Δ/}));
         await page.getByRole("region",{name:"Table composer"}).waitFor({state:"hidden"});
         await shot("asset-period-refined");
-        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:/^Columns \d+$/}).click();
+        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:"Edit selection"}).click();
         await selectPreset("Retained Investment (30d)",true);
         // Draft preset is not an implicit query.
         await visible(table.getByRole("columnheader",{name:/Assets Δ/}));
@@ -144,7 +144,7 @@ try {
             assert.ok(scroll.moved && scroll.pin <= 2 && scroll.last);
             await shot("investment-scrolled");
         }
-        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:/^Columns \d+$/}).click();
+        if (!await page.getByLabel("Column presets").isVisible()) await page.getByRole("button",{name:"Edit selection"}).click();
         await visible(page.getByRole("button",{name:"+ Column",exact:true}));
         await shot("edit-columns");
         await context.close();

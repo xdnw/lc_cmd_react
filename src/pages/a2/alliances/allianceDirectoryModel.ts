@@ -18,6 +18,25 @@ export const ALLIANCE_DIRECTORY_QUERY = {
 const numberOrNull = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 
+/** Identity and default-value normalization for any directory projection.
+ * Hidden identity dependencies are addressed by expression, never visual order. */
+export function projectAllianceRows(source: JSONValue[][], expressions: readonly string[]) {
+    const [idIndex, nameIndex, acronymIndex, scoreIndex, citiesIndex, membersIndex] =
+        ALLIANCE_DIRECTORY_COLUMNS.map(key => expressions.indexOf(key));
+    const rows: JSONValue[][] = [];
+    const ids = new Set<number>();
+    let omitted = 0;
+    for (const row of source) {
+        if (!Array.isArray(row) || row.length !== expressions.length) { omitted++; continue; }
+        const id = row[idIndex], name = row[nameIndex];
+        if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || ids.has(id) ||
+            typeof name !== "string" || !name.trim()) { omitted++; continue; }
+        ids.add(id);
+        rows.push(row.map((value,index) => index === acronymIndex ? typeof value === "string" && value.trim() ? value : null
+            : [scoreIndex,citiesIndex,membersIndex].includes(index) ? numberOrNull(value) : value));
+    }
+    return { rows, omitted };
+}
 export function decodeAllianceDirectory(table: WebTable | null | undefined) {
     const columns = ALLIANCE_DIRECTORY_COLUMNS;
     const header = table?.cells?.[0];
@@ -25,25 +44,7 @@ export function decodeAllianceDirectory(table: WebTable | null | undefined) {
         !columns.every((column, index) => header[index] === column)) {
         throw new Error("Unexpected alliance table");
     }
-    const rows: JSONValue[][] = [];
-    const ids = new Set<number>();
-    let omitted = 0;
-    for (const row of table!.cells.slice(1)) {
-        if (!Array.isArray(row) || row.length !== columns.length) {
-            omitted++;
-            continue;
-        }
-        const [id, name, acronym, score, cities, members] = row;
-        if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || ids.has(id) ||
-            typeof name !== "string" || !name.trim()) {
-            omitted++;
-            continue;
-        }
-        ids.add(id);
-        rows.push([id, name, typeof acronym === "string" && acronym.trim() ? acronym : null,
-            numberOrNull(score), numberOrNull(cities), numberOrNull(members)]);
-    }
-    return { rows, omitted, errors: table!.errors ?? [] };
+    return {...projectAllianceRows(table!.cells.slice(1) as JSONValue[][], columns), errors: table!.errors ?? []};
 }
 
 export const alliancePath = (id: number) => `/alliance/${id}`;

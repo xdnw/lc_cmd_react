@@ -207,6 +207,7 @@ export function InMemoryDataTable({
       filters={showFilters ? filters : undefined}
       filterColumns={filterColumns}
       onFiltersChange={showFilters ? setFilters : undefined}
+      columnFiltersInHeaders
       selectionReview={selectionReview}
       selectionActions={selectionActions}
       matchingSelectionInHeader={rowSelection?.showRowNumber === false && !indexCellRenderer && showIndexColumn}
@@ -243,8 +244,11 @@ export function InMemoryDataTable({
       setColumns={setColumnsState}
       setSort={setSortState}
       onColumnsReorderCommitted={effectiveColumnCustomization ? columnsReorderHandler : undefined}
+      columnCustomization={effectiveColumnCustomization}
       onSnapshotChange={setSnapshot}
       filters={showFilters ? effectiveFilters : undefined}
+      filterValues={showFilters ? filters : undefined}
+      onFiltersChange={showFilters && !selectionReview?.active ? setFilters : undefined}
       matchingRowIds={matchingRowIds}
       matchingSelectionIds={selectionReview && !selectionReview.active && rowSelection?.showRowNumber === false && !indexCellRenderer ? readySnapshot?.filteredRowIds ?? [] : undefined}
     />

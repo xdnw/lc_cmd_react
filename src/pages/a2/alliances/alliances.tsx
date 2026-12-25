@@ -1,19 +1,17 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
-import { ChartNoAxesCombined, ChevronDown, RefreshCw } from "lucide-react";
+import { ChartNoAxesCombined, ChevronDown } from "lucide-react";
 
 import { ContextualSubjectActionsButton } from "@/components/cmd/NationContextActionButtons";
 import GridEntityIdentity from "@/components/ui/grid-entity-identity";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { TABLE } from "@/lib/endpoints";
-import { bulkQueryOptions } from "@/lib/queries";
 import type { JSONValue } from "@/lib/internaltypes";
 import type { ConfigColumns, TableRowSelection, TableRowSelectionId } from "@/pages/custom_table/DataTable";
-import { InMemoryDataTable } from "@/pages/custom_table/InMemoryDataTable";
+import { AbstractTableWithButtons, type TableProps } from "@/pages/custom_table/AbstractTable";
+import type { WebTablePresentation } from "@/pages/custom_table/useLoadedWebTableModel";
 import {
-    ALLIANCE_DIRECTORY_QUERY, allianceMemberPath, alliancePath, allianceSearchText, decodeAllianceDirectory,
+    ALLIANCE_DIRECTORY_COLUMNS, allianceMemberPath, alliancePath, allianceSearchText, projectAllianceRows,
 } from "./allianceDirectoryModel";
 import { allianceTierHref } from "@/lib/profileComparisonRoute";
 import { ALLIANCE_COMPARISONS, allianceComparisonHref, allianceComparisonIds, alliancePeriodComparisons, readAllianceDirectorySelection } from "@/lib/allianceComparisonRoute";
@@ -72,8 +70,28 @@ const columns: ConfigColumns[] = [
         }),
     },
 ];
-const sort = { idx: 3, dir: "desc" } as const;
-const getRowId = (row: JSONValue[]) => Number(row[0]);
+// The visual projection is editable; required identity fields remain in the
+// request even when their displayed column is removed or moved.
+const initialColumns = new Map(columns.map(column => [ALLIANCE_DIRECTORY_COLUMNS[column.index], column.title]));
+const sort = { idx: 1, dir: "desc" } as const;
+const allSelection = { "": "*" };
+const sourceIndices = (expressions: readonly string[]) => ALLIANCE_DIRECTORY_COLUMNS.map(key => expressions.indexOf(key));
+const alliancePresentation: WebTablePresentation = {
+    requiredColumns: ALLIANCE_DIRECTORY_COLUMNS.slice(0,3),
+    fixedVisibleColumns: ["{getname}"], fixedSelection: true,
+    getRowIdentity: expressions => { const index = expressions.indexOf("{getid}"); return row => Number(row[index]); },
+    filterRows: (rows, expressions) => projectAllianceRows(rows, expressions).rows,
+    configureColumns: (current, expressions) => {
+        const indices = sourceIndices(expressions);
+        return current.map(column => {
+            const original = columns.find(candidate => ALLIANCE_DIRECTORY_COLUMNS[candidate.index] === column.key);
+            if (!original) return column;
+            const cell = original.cell;
+            return {...column, ...original, index: column.index, key: column.key, source: column.source, columnId: column.columnId, title: column.title,
+                cell: cell ? (value, context) => cell(value, {...context, row: indices.map(index => context.row[index] ?? null)}) : column.cell};
+        });
+    },
+};
 
 function CompareSelected({ ids, disabled }: { ids: number[]; disabled: boolean }) {
     const state = { allianceDirectorySelection: ids };
@@ -121,60 +139,36 @@ export default function Alliances() {
         setSelection(current => ({ ...current, ids }));
     }, []);
     const toggleReview = useCallback(() => setReview(value => !value), []);
-    const query = useQuery({
-        ...bulkQueryOptions(TABLE.endpoint, ALLIANCE_DIRECTORY_QUERY, false),
-        staleTime: 60_000,
-        refetchOnWindowFocus: false,
-    });
-    const decoded = useMemo(() => {
-        if (!query.data) return null;
-        try {
-            return { result: decodeAllianceDirectory(query.data.data), failed: false };
-        } catch {
-            return { result: null, failed: true };
-        }
-    }, [query.data]);
-    const result = decoded?.result;
-    const failed = query.isError || decoded?.failed;
-    const refresh = () => { void query.refetch(); };
-    const rowsById = useMemo(() => new Map(result?.rows.map(row => [Number(row[0]), String(row[1])])), [result]);
+    const [rowsById, setRowsById] = useState(new Map<number, string>());
+    const [omitted, setOmitted] = useState(0);
+    const announced = useCallback((rows: JSONValue[][], expressions: readonly string[], sourceCount: number) => {
+        const [id, name] = sourceIndices(expressions);
+        setRowsById(new Map(rows.map(row => [Number(row[id]), String(row[name])])));
+        setOmitted(sourceCount - rows.length);
+    }, []);
+    const presentation = useMemo(() => ({ ...alliancePresentation, onRowsLoaded: announced }), [announced]);
     const selectedIds = useMemo(() => allianceComparisonIds(selected), [selected]);
-    const unavailable = [...selected].filter(id => typeof id !== "number" || !rowsById.has(id)).length;
-    const canCompare = selectedIds.length > 0 && unavailable === 0 && !failed && !query.isFetching;
+    const canCompare = selectedIds.length > 0 && selectedIds.every(id => rowsById.has(id));
     const rowSelection = useMemo<TableRowSelection>(() => ({
-        selectedIds: selected, onSelectedIdsChange: setSelected, getRowId, showRowNumber: false,
+        selectedIds: selected, onSelectedIdsChange: setSelected, showRowNumber: false,
         getLabel: id => `${selected.has(id) ? "Deselect" : "Select"} ${typeof id === "number" ? rowsById.get(id) ?? id : id}`,
     }), [selected, setSelected, rowsById]);
-    const matchingRowIds = useMemo(() => review ? [...selected] : undefined, [review, selected]);
-
+    const selectionReview = useMemo(() => ({ active: review, toggle: toggleReview, returnLabel: "Back to alliances" }), [review, toggleReview]);
+    const selectionActions = useMemo(() => <><CompareSelected ids={selectedIds} disabled={!canCompare} />
+        <ContextualSubjectActionsButton key={selectedIds.join(",")} context={{kind: "alliances", ids: selectedIds, names: selectedIds.map(id => rowsById.get(id) ?? `Alliance #${id}`)}} disabled={!canCompare} showLabel /></>,
+    [selectedIds, canCompare, rowsById]);
+    const getTableProps = useCallback((): TableProps => ({
+        type: "DBAlliance", selection: allSelection, columns: initialColumns, sort, presentation, publicTable: true,
+        rowSelection, selectionReview, selectionActions,
+    }), [presentation, rowSelection, selectionReview, selectionActions]);
     return <div className="flex w-full min-w-0 flex-col gap-2 p-2 sm:p-3">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h1 className="text-lg font-semibold">Alliances</h1>
-            {result && <span className="text-xs tabular-nums text-muted-foreground">{result.rows.length.toLocaleString()} alliances</span>}
-            <Button variant="ghost" size="sm" onClick={refresh} disabled={query.isFetching}
-                aria-label="Refresh alliances">
-                <RefreshCw className={`size-3.5 ${query.isFetching ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh
-            </Button>
+            {rowsById.size > 0 && <span className="text-xs tabular-nums text-muted-foreground">{rowsById.size.toLocaleString()} alliances</span>}
         </header>
-        {failed ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-            Could not {result ? "refresh" : "load"} alliances.
-            <Button size="sm" variant="outline" onClick={refresh} disabled={query.isFetching}>Retry</Button>
-        </div> : !result && <p role="status" className="text-sm text-muted-foreground">Loading alliances…</p>}
-        {result && <section aria-label="Alliance directory" className="min-w-0">
-            {(result.omitted > 0 || result.errors.length > 0) && <div role="alert" className="mb-1 text-xs text-amber-700 dark:text-amber-300">
-                Some alliance data is unavailable.
-            </div>}
-            {unavailable > 0 && <div role="alert" className="mb-1 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
-                {unavailable} selected {unavailable === 1 ? "alliance is" : "alliances are"} unavailable.
-                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(selectedIds.filter(id => rowsById.has(id))))}>Remove missing</Button>
-            </div>}
-            <InMemoryDataTable columnsInfo={columns} data={result.rows} sort={sort} getRowId={getRowId}
-                rowSelection={rowSelection} matchingRowIds={matchingRowIds}
-                selectionReview={{ active: review, toggle: toggleReview, returnLabel: "Back to alliances" }}
-                selectionActions={<><CompareSelected ids={selectedIds} disabled={!canCompare} /><ContextualSubjectActionsButton key={selectedIds.join(",")} context={{kind: "alliances", ids: selectedIds, names: selectedIds.map(id => rowsById.get(id) ?? `Alliance #${id}`)}} disabled={!canCompare} showLabel /></>}
-                showFilters showIndexColumn density="default" />
-            {result.rows.length === 0 && result.errors.length === 0 && result.omitted === 0 &&
-                <p className="p-2 text-sm text-muted-foreground">No alliances found.</p>}
-        </section>}
+        {omitted > 0 && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{omitted} alliances unavailable.</p>}
+        <section aria-label="Alliance directory" className="min-w-0">
+            <AbstractTableWithButtons getTableProps={getTableProps} load />
+        </section>
     </div>;
 }

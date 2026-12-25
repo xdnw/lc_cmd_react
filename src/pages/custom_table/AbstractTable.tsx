@@ -1,5 +1,6 @@
 import React, { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { RefreshCw, Share2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useDialog } from "@/components/layout/DialogContext";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { WebTable } from "@/lib/apitypes";
 import { TABLE } from "@/lib/endpoints";
 import type { JSONValue } from "@/lib/internaltypes";
-import { bulkQueryOptions, singleQueryOptions } from "@/lib/queries";
+import { bulkQueryOptions, singleQueryOptions, publicTableQueryOptions } from "@/lib/queries";
 import { getScopeGeneration, isScopeTransitioning, useScopeGeneration } from "@/lib/sessionScope";
 import { TableToolbar, type TableColumnCustomization, type TableColumnCustomizationItem } from "./TableToolbar";
 import { TABLE_SEARCH_FILTER } from "./grid/state";
@@ -37,7 +38,8 @@ import type { PlaceholderType } from "./table_util";
 import type { PlaceholderTabsState } from "./PlaceholderTabs";
 import { comparisonPeriodLabel, getComparisonPeriod, type ComparisonDefinition, type ComparisonPeriod } from "./comparisonPeriod";
 import { rosterHref } from "@/pages/a2/nations/rosterModel";
-import { useLoadedWebTableModel } from "./useLoadedWebTableModel";
+import { useLoadedWebTableModel, type WebTablePresentation } from "./useLoadedWebTableModel";
+import { resourceQuoteDependencies } from "./resourceQuoteSemantics";
 import type { ColumnRendererInput } from "./legacyRendererNormalization";
 import { retainColumnRenderers } from "./columnRendererBindings";
 
@@ -53,6 +55,7 @@ export type TableProps = {
   clientColumns?: ClientColumnOverlay[];
   columnRenderers?: Record<string, ColumnRendererInput>;
   transformRows?: (rows: JSONValue[][]) => JSONValue[][];
+  presentation?: WebTablePresentation;
   rowClassName?: (row: JSONValue[], rowIdx: number) => string | undefined;
   indexCellRenderer?: (context: { row: JSONValue[]; rowIdx: number; rowNumber: number }) => ReactNode;
   indexColumnWidth?: number;
@@ -60,7 +63,22 @@ export type TableProps = {
   onColumnsLoaded?: (columns: ConfigColumns[]) => void;
   getRowId?: TableRowSelection["getRowId"];
   rowSelection?: TableRowSelection;
+  selectionReview?: { active: boolean; toggle: () => void; returnLabel?: string };
+  selectionActions?: ReactNode;
+  publicTable?: boolean;
 };
+
+export function tableProjection(props: TableProps): string[] {
+  const visible = [...props.columns.keys()];
+  const required = [...resourceQuoteDependencies(props.type, visible), ...(props.presentation?.requiredColumns ?? [])];
+  const keys = new Set(visible.map(key => key.trim().toLowerCase()));
+  return [...visible, ...required.filter(key => {
+    const normalized = key.trim().toLowerCase();
+    if (keys.has(normalized)) return false;
+    keys.add(normalized);
+    return true;
+  })];
+}
 
 // A formatter failure applies to the entire measure; per-row errors are valid
 // partial data. Locutus returns the requested expressions as the first row.
@@ -124,6 +142,8 @@ function SharedTableSurface({
   fixedColumns,
   sourceSelection,
   rowSelection,
+  selectionReview,
+  selectionActions,
   rowClassName,
   indexCellRenderer,
   indexColumnWidth,
@@ -147,6 +167,8 @@ function SharedTableSurface({
   fixedColumns?: Map<string, string | null>;
   sourceSelection?: { value: string; label?: string };
   rowSelection?: TableRowSelection;
+  selectionReview?: TableProps["selectionReview"];
+  selectionActions?: ReactNode;
   rowClassName?: TableProps["rowClassName"];
   indexCellRenderer?: TableProps["indexCellRenderer"];
   indexColumnWidth?: number;
@@ -164,7 +186,8 @@ function SharedTableSurface({
   const placeholderType = type as PlaceholderType;
   const [filters, setFilters] = useState<Record<string, string>>({});
   const filterColumns = useMemo(() => columnsInfo.map(column => ({ key: getStableConfigColumnId(column), title: column.title })), [columnsInfo]);
-  const effectiveFilters = useMemo(() => activeTableFilters(filters, filterColumns), [filters, filterColumns]);
+  const matchingRowIds = useMemo(() => selectionReview?.active ? [...(rowSelection?.selectedIds ?? [])] : undefined, [rowSelection?.selectedIds, selectionReview?.active]);
+  const effectiveFilters = useMemo(() => selectionReview?.active ? {} : activeTableFilters(filters, filterColumns), [filters, filterColumns, selectionReview?.active]);
   useEffect(() => {
     const keys = new Set(filterColumns.map(column => column.key));
     setFilters(current => {
@@ -172,7 +195,7 @@ function SharedTableSurface({
       return retained.length === Object.keys(current).length ? current : Object.fromEntries(retained);
     });
   }, [filterColumns]);
-  const readySnapshot = snapshot?.provider === model.provider && (!showFilters ||
+  const readySnapshot = snapshot?.provider === model.provider && snapshot.queryState.matchingRowIds === matchingRowIds && (!showFilters ||
     JSON.stringify(snapshot.queryState.filters) === JSON.stringify(effectiveFilters)) ? snapshot : undefined;
 
 
@@ -235,11 +258,14 @@ function SharedTableSurface({
     const draftColumns = new Map<string, string | null>(nextPlaceholderDrafts.map((entry) => [entry.value, entry.alias]));
     // Positional row adapters (e.g. conflict actions) consume the original raw
     // projection. Visual ordering is independent; append optional measures.
-    const nextColumns = fixedColumns
+    let nextColumns = fixedColumns
       ? new Map([...Array.from(fixedColumns, ([key, alias]) => [key, draftColumns.has(key) ? draftColumns.get(key)! : columns.get(key) ?? alias] as const),
           ...Array.from(draftColumns).filter(([key]) => !fixedColumns.has(key))])
       : draftColumns;
     const previousPlaceholderKeys = Array.from(columns.keys());
+    if (previousPlaceholderKeys.length === nextColumns.size && previousPlaceholderKeys.every(key => nextColumns.has(key))) {
+      nextColumns = new Map(previousPlaceholderKeys.map(key => [key, nextColumns.get(key)!]));
+    }
     const nextPlaceholderKeys = Array.from(nextColumns.keys());
     const placeholderStructureChanged = previousPlaceholderKeys.length !== nextPlaceholderKeys.length
       || previousPlaceholderKeys.some((key, index) => nextPlaceholderKeys[index] !== key);
@@ -278,11 +304,15 @@ function SharedTableSurface({
         exportState={readySnapshot}
         sourceSelection={sourceSelection}
         rowSelection={rowSelection}
+        selectionReview={selectionReview}
+        selectionActions={selectionActions}
+        matchingSelectionInHeader={rowSelection?.showRowNumber === false && !indexCellRenderer && showIndexColumn}
         columnCustomization={columnCustomization}
         leadingActions={leadingActions}
         filters={showFilters ? filters : undefined}
         filterColumns={filterColumns}
         onFiltersChange={showFilters ? setFilters : undefined}
+        columnFiltersInHeaders
       />
       <DataTable
         table={table}
@@ -298,8 +328,14 @@ function SharedTableSurface({
         setColumns={setColumnsInfo}
         setSort={setSortState}
         onColumnsReorderCommitted={columnCustomization ? handleColumnsReorderCommitted : undefined}
+        columnCustomization={columnCustomization}
+        allowColumnReorder={!!columnCustomization && !pending}
         onSnapshotChange={setSnapshot}
         filters={showFilters ? effectiveFilters : undefined}
+        filterValues={showFilters ? filters : undefined}
+        onFiltersChange={showFilters && !selectionReview?.active ? setFilters : undefined}
+        matchingRowIds={matchingRowIds}
+        matchingSelectionIds={selectionReview && !selectionReview.active && rowSelection?.showRowNumber === false && !indexCellRenderer ? readySnapshot?.filteredRowIds ?? [] : undefined}
       />
     </>
   );
@@ -321,7 +357,7 @@ function LoadedTableSurface({
   setSortState: (sort: TableProps["sort"]) => void;
 }) {
   const { showDialog } = useDialog();
-  const { columnsInfo, setColumnsInfo, model, errors } = useLoadedWebTableModel({
+  const { columnsInfo, setColumnsInfo, model, errors, rowIdResolver } = useLoadedWebTableModel({
     webTable: applied.webTable,
     placeholderType: tableProps.type,
     generation: applied.generation,
@@ -334,6 +370,7 @@ function LoadedTableSurface({
     getRowId: tableProps.getRowId,
     rowSelection: tableProps.rowSelection,
     transformRows: tableProps.transformRows,
+    presentation: tableProps.presentation,
   });
 
   // Reconcile against the entire applied provider, never the current viewport.
@@ -343,14 +380,14 @@ function LoadedTableSurface({
   const rowsChanged = previousRows !== applied.webTable;
   const validSelection = useMemo(() => {
     if (!selection) return undefined;
-    const resolveId = tableProps.getRowId ?? selection.getRowId;
+    const resolveId = rowIdResolver;
     const ids = new Set([...selection.selectedIds].filter(id => {
       const row = model.getRawRowById(id);
       const index = model.getSourceRowIndex(id);
       return row !== undefined && index !== undefined && (resolveId ? resolveId(row, index) === id : !rowsChanged);
     }));
     return ids.size === selection.selectedIds.size ? selection : { ...selection, selectedIds: ids };
-  }, [model, rowsChanged, selection, tableProps.getRowId]);
+  }, [model, rowsChanged, selection, rowIdResolver]);
   const [removedSelection, setRemovedSelection] = useState<{ generation: number; count: number }>();
   useLayoutEffect(() => {
     setPreviousRows(applied.webTable);
@@ -382,10 +419,12 @@ function LoadedTableSurface({
       fixedColumns={fixedColumns}
       sourceSelection={sourceSelection ? { value: sourceSelection, label: "Copy source selection" } : undefined}
       rowSelection={validSelection}
+      selectionReview={tableProps.selectionReview}
+      selectionActions={tableProps.selectionActions}
       rowClassName={tableProps.rowClassName}
       indexCellRenderer={tableProps.indexCellRenderer}
       indexColumnWidth={tableProps.indexColumnWidth}
-      showIndexColumn={!comparisonPeriod || !!tableProps.rowSelection || !!tableProps.indexCellRenderer || tableProps.indexColumnWidth != null}
+      showIndexColumn={tableProps.presentation?.showIndexColumn ?? (!comparisonPeriod || !!tableProps.rowSelection || !!tableProps.indexCellRenderer || tableProps.indexColumnWidth != null)}
       onRowsRendered={tableProps.onRowsRendered}
       onColumnsLoaded={tableProps.onColumnsLoaded}
       leadingActions={<>{leadingActions}{removedSelection?.generation === applied.generation && <span role="status" className="text-xs text-muted-foreground">{removedSelection.count} selected no longer in result</span>}{errors.length > 0 && <Button variant="outline" size="sm" onClick={showErrors}>View {errors.length} Errors</Button>}</>}
@@ -410,9 +449,10 @@ export interface BuilderQueryChrome {
   refreshApplied: () => void;
 }
 
-export function AbstractTableWithButtons<P extends object = Record<string, never>>({ getTableProps, load, draft, onEditApplied, builderChrome, onGenerated }: {
+export function AbstractTableWithButtons<P extends object = Record<string, never>>({ getTableProps, load, draft, onEditApplied, builderChrome, onGenerated, allowAppliedEdits = false }: {
   getTableProps: () => TableProps;
   load: boolean;
+  allowAppliedEdits?: boolean;
   draft?: PlaceholderTabsState;
   onEditApplied?: (draft: PlaceholderTabsState) => void;
   builderChrome?: { View: React.ComponentType<BuilderQueryChrome & P>; props: P };
@@ -445,8 +485,8 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
     if (scope !== getScopeGeneration() || isScopeTransitioning() || (!automatic && busy.current)) return;
     const props = copyQuery(input);
     const selection_str = toSelAndModifierString(props.selection);
-    const columns = [...props.columns.keys()];
-    if (!props.type || !selection_str?.trim() || !columns.length) {
+    const columns = tableProjection(props);
+    if (!props.type || !selection_str?.trim() || !props.columns.size) {
       setError("Choose a selection and at least one column.");
       return;
     }
@@ -457,7 +497,7 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
     setPending(true);
     setError(null);
     const params = { type: props.type, selection_str, columns };
-    const options = automatic ? bulkQueryOptions(TABLE.endpoint, params, undefined, 10) : singleQueryOptions(TABLE.endpoint, params, 0);
+    const options = props.publicTable ? {...publicTableQueryOptions(TABLE.endpoint, params), staleTime: 0} : automatic ? bulkQueryOptions(TABLE.endpoint, params, undefined, 10) : singleQueryOptions(TABLE.endpoint, params, 0);
     void queryClient.fetchQuery(options).then(({ data, error: responseError }) => {
       if (!current()) return;
       if (responseError) throw new Error(responseError);
@@ -491,10 +531,10 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
   const activeQuery = useMemo(() => ({
     type: appliedDefinition?.type ?? "",
     selection_str: appliedDefinition ? toSelAndModifierString(appliedDefinition.selection) ?? "" : "",
-    columns: appliedDefinition ? [...appliedDefinition.columns.keys()] : [],
+    columns: appliedDefinition ? tableProjection(appliedDefinition) : [],
   }), [appliedDefinition]);
   const refresh = useQuery({
-    ...bulkQueryOptions(TABLE.endpoint, activeQuery, undefined, 10),
+    ...(appliedDefinition?.publicTable ? publicTableQueryOptions(TABLE.endpoint, activeQuery) : bulkQueryOptions(TABLE.endpoint, activeQuery, undefined, 10)),
     enabled: load && Boolean(result),
     refetchOnMount: false,
     refetchOnWindowFocus: false,
@@ -502,11 +542,11 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
   const baseQuery = useMemo(() => ({
     type: liveProps.type,
     selection_str: toSelAndModifierString(liveProps.selection) ?? "",
-    columns: [...liveProps.columns.keys()],
-  }), [liveProps.type, liveProps.selection, liveProps.columns]);
-  const extended = load && contextual && Boolean(result) && activeQuery.columns.length !== baseQuery.columns.length;
+    columns: tableProjection(liveProps),
+  }), [liveProps.type, liveProps.selection, liveProps.columns, liveProps.presentation]);
+  const extended = load && contextual && !liveProps.presentation?.fixedVisibleColumns && Boolean(result) && activeQuery.columns.length !== baseQuery.columns.length;
   const baseRefresh = useQuery({
-    ...bulkQueryOptions(TABLE.endpoint, baseQuery, undefined, 10),
+    ...(liveProps.publicTable ? publicTableQueryOptions(TABLE.endpoint, baseQuery) : bulkQueryOptions(TABLE.endpoint, baseQuery, undefined, 10)),
     enabled: extended,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
@@ -553,7 +593,8 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
   }, [onEditApplied, result]);
 
   const generateDefinition = useCallback((definition: TableProps, stageOnFailure = false) => {
-    fetchTable(definition, undefined, false, next => {
+    const input = definition.type === liveProps.type ? { ...definition, presentation: liveProps.presentation } : definition;
+    fetchTable(input, undefined, false, next => {
       if (load) {
         setEditorSeed(null);
         setInlineDraft(null);
@@ -563,7 +604,7 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
       setInlineDraft(failed);
       setEditorSeed(previous => ({ draft: failed, revision: (previous?.revision ?? 0) + 1 }));
     } : undefined);
-  }, [fetchTable, load, onGenerated]);
+  }, [fetchTable, load, onGenerated, liveProps.type, liveProps.presentation]);
 
   const submit = useCallback(() => {
     generateDefinition(load && inlineDraft ? inlineDraft : getTableProps());
@@ -581,20 +622,32 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
     fetchTable(attempted.current?.props ?? liveProps, attempted.current?.order);
   }, [fetchTable, liveProps]);
 
+  const currentDraft = load ? inlineDraft : draft;
+  const changed = Boolean(result && currentDraft && querySignature(currentDraft) !== querySignature(appliedQueryForShare(result)));
+  const directEdits = !editorSeed && (load || (allowAppliedEdits && !changed));
   const setSortState = useCallback((sort: TableProps["sort"]) => {
-    setApplied(current => current ? { ...current, props: { ...current.props, sort } } : current);
-  }, []);
+    if (!result) return;
+    const next = { ...result, props: { ...result.props, sort } };
+    setApplied(current => current === result ? next : current);
+    if (directEdits && !contextual) onGenerated?.(asDraft(appliedQueryForShare(next)));
+  }, [result, directEdits, contextual, onGenerated]);
 
   const applyCustomization = useCallback((columns: Map<string, string | null>, sort: TableProps["sort"], order: string[], structureChanged: boolean) => {
     if (!result || busy.current) return;
     const props = { ...result.props, columns, sort, columnRenderers: retainColumnRenderers(result.props.columnRenderers, result.props.columns, columns) };
-    if (structureChanged) fetchTable(props, order);
-    else setApplied(current => current ? { ...current, props, columnOrder: order } : current);
-  }, [contextual, fetchTable, result]);
+    const notify = () => {
+      if (!contextual) onGenerated?.(asDraft(appliedQueryForShare({ ...result, props, columnOrder: order })));
+    };
+    if (structureChanged) fetchTable(props, order, false, notify);
+    else {
+      setApplied(current => current ? { ...current, props, columnOrder: order } : current);
+      notify();
+    }
+  }, [contextual, fetchTable, result, onGenerated]);
 
   const copy = useCallback(() => {
     if (!result) return;
-    const url = `${window.location.protocol}//${window.location.host}${process.env.BASE_PATH}#/view_table?${encodeURIComponent(querySignature(appliedQueryForShare(result)))}`;
+    const url = `${window.location.protocol}//${window.location.host}${process.env.BASE_PATH}#/view_table?${encodeURIComponent(querySignature(appliedQueryForShare(result)) + (result.props.presentation?.shareParams ?? ""))}`;
     void navigator.clipboard.writeText(url).then(() => showDialog("URL copied to clipboard", url, true))
       .catch((failure) => showDialog("Failed to copy URL to clipboard", String(failure), true));
   }, [result, showDialog]);
@@ -608,8 +661,6 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
     const definition = { ...asDraft(shareDefinition), ...next };
     generateDefinition(definition, true);
   }, [shareDefinition, generateDefinition]);
-  const currentDraft = load ? inlineDraft : draft;
-  const changed = Boolean(result && currentDraft && querySignature(currentDraft) !== querySignature(result.props));
   const canGenerate = !load || editorSeed != null;
   const comparisonHref = load && !contextual && result?.props.type === "DBNation" && Object.keys(result.props.selection).length === 1
     ? rosterHref(result.props.selection[""]) : null;
@@ -619,7 +670,7 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
       {editorSeed && <div className="rounded-md border border-border bg-card px-2 py-1.5">
         <Suspense fallback={<Loading size={3} variant="ripple" />}><LazyPlaceholderTabs key={editorSeed.revision} defType={editorSeed.draft.type} defSelection={editorSeed.draft.selection}
           defColumns={editorSeed.draft.columns} defSort={editorSeed.draft.sort} defColumnRenderers={editorSeed.draft.columnRenderers}
-          onDraftChange={setInlineDraft} syncUrl={false} /></Suspense>
+          onDraftChange={setInlineDraft} syncUrl={false} lockType={Boolean(liveProps.presentation?.editSelection)} /></Suspense>
       </div>}
       {BuilderView && builderChrome ? <BuilderView {...builderChrome.props} applied={shareDefinition ? asDraft(shareDefinition) : null}
         pending={pending} changed={changed} generate={submit} generateDefinition={generateDefinition} restoreApplied={editApplied} refreshApplied={refreshApplied} /> :
@@ -639,18 +690,19 @@ export function AbstractTableWithButtons<P extends object = Record<string, never
         applied={result}
         tableProps={resultProps}
         comparisonPeriod={appliedPeriod}
-        load={load && !editorSeed}
-        showFilters={!contextual}
+        load={directEdits}
+        showFilters={!contextual || !!liveProps.presentation?.fixedVisibleColumns}
         pending={pending}
-        fixedColumns={contextual ? liveProps.columns : undefined}
+        fixedColumns={liveProps.presentation?.fixedVisibleColumns ? new Map(liveProps.presentation.fixedVisibleColumns.map(key => [key, liveProps.columns.get(key) ?? null])) : contextual ? liveProps.columns : undefined}
         applyCustomization={applyCustomization}
         setSortState={setSortState}
         leadingActions={<>
-          {!builderChrome && (load && contextual ? <Button variant="outline" size="sm" asChild><Link to={`${process.env.BASE_PATH}custom_table?${querySignature(appliedQueryForShare(result))}`}>Edit Table</Link></Button>
-            : <Button variant="outline" size="sm" onClick={editApplied}>Edit Table</Button>)}
+          {!builderChrome && !liveProps.presentation?.fixedSelection && (load && contextual ? <Button variant="outline" size="sm" asChild><Link to={`${process.env.BASE_PATH}custom_table?${querySignature(appliedQueryForShare(result))}`}>Edit Table</Link></Button>
+            : <Button variant="outline" size="sm" onClick={editApplied}>{liveProps.presentation?.editSelection ? "Edit selection" : "Edit Table"}</Button>)}
+          {load && !builderChrome && <Button variant="ghost" size="sm" disabled={pending} onClick={refreshApplied} aria-label="Refresh" title="Refresh"><RefreshCw size={14}/><span className="hidden sm:inline">Refresh</span></Button>}
           {comparisonHref && <Button asChild size="sm" variant="ghost"><Link to={comparisonHref}>Compare nations</Link></Button>}
           <Suspense fallback={null}><LazyGoogleSheets type={result.props.type} selection={result.props.selection} columns={shareDefinition.columns} /></Suspense>
-          <Button variant="outline" size="sm" onClick={copy}>Share</Button>
+          <Button variant="outline" size="sm" onClick={copy} aria-label="Share" title="Share"><Share2 size={14}/><span className="hidden sm:inline">Share</span></Button>
         </>}
       />}
     </div>

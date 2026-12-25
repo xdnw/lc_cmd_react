@@ -1,11 +1,13 @@
-import React, { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, Minus } from "lucide-react";
+import React, { type CSSProperties, type ReactNode, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, Minus, Pencil, Filter, X } from "lucide-react";
 import { TableVirtuoso } from "react-virtuoso";
 
 import { GridCell, alignmentClass, cellAlignment, gridColumnWidth } from "./GridCell";
 import { WINDOW_DYNAMIC_VIRTUOSO_OVERSCAN, WINDOW_DYNAMIC_VIRTUOSO_VIEWPORT } from "@/components/ui/virtuosoTuning";
 import type { JSONValue } from "@/lib/internaltypes";
 import { cn } from "@/lib/utils";
+import { AnchoredInspection } from "@/components/ui/anchored-inspection";
+import { Input } from "@/components/ui/input";
 
 import SelectionCellButton from "./actions/SelectionCellButton";
 import {
@@ -29,6 +31,9 @@ import type {
   TableRowId,
   TableSortOrder,
 } from "./grid/types";
+
+import type { TableColumnCustomization } from "./TableToolbar";
+const LazyTableColumnEditDialog = lazy(() => import("./TableColumnCustomizationDialog").then(module => ({ default: module.TableColumnEditDialog })));
 
 export type OrderIdx = {
   idx: number;
@@ -350,6 +355,11 @@ function TableHeaderColumnCell({
   onHeaderDragEnd,
   onHeaderDrop,
   onSortToggle,
+  onEditColumn,
+  onMoveColumn,
+  allowColumnReorder,
+  filterValue,
+  onColumnFilter,
 }: {
   column: ConfigColumns;
   columnKey: string;
@@ -364,7 +374,13 @@ function TableHeaderColumnCell({
   onHeaderDragEnd: () => void;
   onHeaderDrop: (targetColumnKey: string) => void;
   onSortToggle: (columnKey: string) => void;
+  onEditColumn?: (columnKey: string) => void;
+  onMoveColumn?: (columnKey: string, direction: number) => void;
+  allowColumnReorder: boolean;
+  filterValue?: string;
+  onColumnFilter?: (key: string, value: string) => void;
 }) {
+  const filterInput = useRef<HTMLInputElement>(null);
   const handleDragStart = useCallback(() => {
     onHeaderDragStart(columnKey);
   }, [columnKey, onHeaderDragStart]);
@@ -375,6 +391,7 @@ function TableHeaderColumnCell({
     event.preventDefault();
     onHeaderDrop(columnKey);
   }, [columnKey, onHeaderDrop]);
+  const handleEditClick = useCallback(() => onEditColumn?.(columnKey), [onEditColumn, columnKey]);
   const handleSortClick = useCallback(() => {
     onSortToggle(columnKey);
   }, [columnKey, onSortToggle]);
@@ -382,8 +399,9 @@ function TableHeaderColumnCell({
   return (
     <th
       scope="col"
+      aria-label={column.title}
       aria-sort={sortIndicator === "↑" || sortIndicator === "↑1" ? "ascending" : sortIndicator === "↓" || sortIndicator === "↓1" ? "descending" : undefined}
-      draggable={column.draggable !== false}
+      draggable={allowColumnReorder && column.draggable !== false}
       onDragStart={handleDragStart}
       onDragEnd={onHeaderDragEnd}
       onDragOver={handleDragOver}
@@ -398,17 +416,33 @@ function TableHeaderColumnCell({
       )}
       style={{ width, ...(stickyLeft != null ? { left: stickyLeft } : {}) }}
     >
+      <div className="flex min-w-0 items-center gap-0.5">
       <button
         type="button"
         title={column.headerTitle ?? column.title}
+        onKeyDown={event => { if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight") && onMoveColumn) { event.preventDefault(); onMoveColumn(columnKey, event.key === "ArrowLeft" ? -1 : 1); } }}
         aria-label={narrow && column.narrowTitle ? column.title : undefined}
-        className={cn("flex w-full items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-8", align === "end" ? "justify-end" : align === "center" ? "justify-center" : "justify-start", isCompact ? "gap-1" : "gap-1.5")}
+        className={cn("flex min-w-0 flex-1 items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-8", align === "end" ? "justify-end" : align === "center" ? "justify-center" : "justify-start", isCompact ? "gap-1" : "gap-1.5")}
         onClick={handleSortClick}
         disabled={column.sortable === false}
       >
         <span className="truncate" aria-label={column.title}>{narrow && column.narrowTitle ? column.narrowTitle : column.title}</span>
         {sortIndicator && <span className={cn("shrink-0 text-primary", isCompact ? "text-[9px]" : "text-[10px]")}>{sortIndicator}</span>}
       </button>
+      {onEditColumn && <button type="button" className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 pointer-coarse:p-1.5"
+        aria-label={`Edit column ${column.title}`} title={`Edit ${column.title}`} onClick={handleEditClick}><Pencil size={12} aria-hidden /></button>}
+      {onColumnFilter && <AnchoredInspection subjectKey={columnKey} label={`Filter ${column.title}`} initialFocusRef={filterInput} trigger={
+        <button type="button" className={cn("shrink-0 rounded p-0.5 hover:bg-accent focus-visible:outline-2 pointer-coarse:p-1.5",
+          filterValue ? "text-primary bg-primary/10" : "text-muted-foreground")} aria-label={`Filter ${column.title}`} title={`Filter ${column.title}`}>
+          <Filter size={12} aria-hidden />
+        </button>}>
+        <div className="flex items-center gap-1">
+          <Input ref={filterInput} aria-label={`Filter value for ${column.title}`} placeholder="Contains or > value" className="w-40"
+            value={filterValue ?? ""} onChange={event => onColumnFilter(columnKey, event.target.value)} />
+          <button type="button" aria-label={`Clear ${column.title} filter`} className="rounded p-1 hover:bg-accent" onClick={() => onColumnFilter(columnKey, "")}><X size={14} /></button>
+        </div>
+      </AnchoredInspection>}
+      </div>
     </th>
   );
 }
@@ -608,8 +642,12 @@ export function DataTable({
   setColumns,
   setSort,
   onColumnsReorderCommitted,
+  columnCustomization,
+  allowColumnReorder = true,
   onSnapshotChange,
   filters,
+  filterValues,
+  onFiltersChange,
   matchingRowIds,
   matchingSelectionIds,
 }: {
@@ -639,8 +677,12 @@ export function DataTable({
   setColumns: (columns: ConfigColumns[]) => void;
   setSort: (sort: OrderIdx | OrderIdx[] | undefined) => void;
   onColumnsReorderCommitted?: (sourceColumnId: string, targetColumnId: string, nextColumns: ConfigColumns[]) => void;
+  columnCustomization?: TableColumnCustomization;
+  allowColumnReorder?: boolean;
   onSnapshotChange?: (snapshot: DataTableStateSnapshot) => void;
   filters?: Record<string, string>;
+  filterValues?: Record<string, string>;
+  onFiltersChange?: (filters: Record<string, string>) => void;
   matchingRowIds?: readonly TableRowId[];
   /** Present only when selection of the complete applied match is available. */
   matchingSelectionIds?: readonly TableRowId[];
@@ -673,6 +715,8 @@ export function DataTable({
   const filteredRowIds = resolvedFrame?.filteredRowIds ?? EMPTY_FILTERED_ROW_IDS;
   const [bootstrapStatus, setBootstrapStatus] = useState<AsyncStatus>("idle");
   const [queryStatus, setQueryStatus] = useState<AsyncStatus>("idle");
+  const [editedColumnId, setEditedColumnId] = useState<string | null>(null);
+  const editableColumnIds = useMemo(() => new Set(columnCustomization?.composer && !columnCustomization.disabled ? columnCustomization.items.filter(item => item.valueEditable).map(item => item.id) : []), [columnCustomization]);
   const [draggedColumnKey, setDraggedColumnKey] = useState<string | null>(null);
   const [lastSelectedRowId, setLastSelectedRowId] = useState<TableRowSelectionId | null>(null);
   const [rowDetailsById, setRowDetailsById] = useState<Map<TableRowId, LoadedRowDetailsEntry>>(() => new Map());
@@ -1149,17 +1193,28 @@ export function DataTable({
   const handleColumnReorder = useCallback((sourceColumnKey: string, targetColumnKey: string) => {
     const sourceIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === sourceColumnKey);
     const targetIndex = model.columnsInfo.findIndex((column) => model.getColumnKey(column) === targetColumnKey);
-    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
+    if (!allowColumnReorder || sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex || model.columnsInfo[sourceIndex].draggable === false) {
       return;
     }
 
     const nextColumns = [...model.columnsInfo];
     const [movedColumn] = nextColumns.splice(sourceIndex, 1);
-    const adjustedTargetIndex = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
-    nextColumns.splice(adjustedTargetIndex, 0, movedColumn);
+    nextColumns.splice(targetIndex, 0, movedColumn);
     setColumns(nextColumns);
     onColumnsReorderCommitted?.(sourceColumnKey, targetColumnKey, nextColumns);
-  }, [model, onColumnsReorderCommitted, setColumns]);
+  }, [model, onColumnsReorderCommitted, setColumns, allowColumnReorder]);
+
+  const handleColumnFilter = useCallback((key: string, value: string) => {
+    const next = {...(filterValues ?? filters)};
+    if (value) next[key] = value; else delete next[key];
+    onFiltersChange?.(next);
+  }, [filters, filterValues, onFiltersChange]);
+
+  const handleHeaderMove = useCallback((columnKey: string, direction: number) => {
+    const index = model.columnsInfo.findIndex(column => model.getColumnKey(column) === columnKey);
+    const target = model.columnsInfo[index + direction];
+    if (index >= 0 && target) handleColumnReorder(columnKey, model.getColumnKey(target));
+  }, [model, handleColumnReorder]);
 
   const handleHeaderDragStart = useCallback((columnKey: string) => {
     setDraggedColumnKey(columnKey);
@@ -1206,9 +1261,15 @@ export function DataTable({
       const cell = sample.map(row => row.cells[key]).find(cell => cell && cell.view.kind !== "empty");
       const align = cellAlignment(cell, column);
       const naturalWidth = gridColumnWidth(column, column.type === "mixed" ? "start" : align);
-      return {column, width: narrowComparison && column.narrowWidth ? Math.min(naturalWidth, column.narrowWidth) : naturalWidth, align};
+      const baseWidth = narrowComparison && column.narrowWidth ? Math.min(naturalWidth, column.narrowWidth) : naturalWidth;
+      const controls = Number(editableColumnIds.has(key)) + Number(!!onFiltersChange);
+      // Header action targets must not consume the readable heading space.
+      // Width is still bounded; the ordinary horizontal grid handles wider projections.
+      const heading = narrowComparison && column.narrowTitle ? column.narrowTitle : column.title;
+      const headerWidth = controls ? Math.min(240, 24 + Math.min(120, heading.length * 6) + controls * (coarsePointer ? 24 : 17)) : 0;
+      return {column, width: Math.max(baseWidth, headerWidth), align};
     });
-  }, [loadedRowsByIndex, model, visibleColumnsInfo, narrowComparison]);
+  }, [loadedRowsByIndex, model, visibleColumnsInfo, narrowComparison, editableColumnIds, onFiltersChange, coarsePointer]);
   // Keep a readable identity and a useful adjacent comparison; unpin rather
   // than clipping names down to an arbitrary fraction of a small container.
   const firstWidth = naturalColumns[0]?.width ?? 0;
@@ -1273,11 +1334,16 @@ export function DataTable({
             onHeaderDragEnd={handleHeaderDragEnd}
             onHeaderDrop={handleHeaderDrop}
             onSortToggle={handleSortToggle}
+            onEditColumn={editableColumnIds.has(columnKey) ? setEditedColumnId : undefined}
+            onMoveColumn={allowColumnReorder && column.draggable !== false ? handleHeaderMove : undefined}
+            allowColumnReorder={allowColumnReorder}
+            filterValue={filterValues?.[columnKey] ?? filters?.[columnKey]}
+            onColumnFilter={onFiltersChange ? handleColumnFilter : undefined}
           />
         );
       })}
     </tr>
-  ), [narrowComparison, matchingSelectionIds, matchingLabel, anyMatchingSelected, allMatchingSelected, toggleMatching, resolvedFrame?.sort, defaultIndexColumnWidth, draggedColumnKey, handleHeaderDragEnd, handleHeaderDragStart, handleHeaderDrop, handleSortToggle, columnLayout, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, pinPrefix, model, rowDetailsEnabled, rowDetailsToggleWidth, showIndexColumn]);
+  ), [editableColumnIds, allowColumnReorder, filters, filterValues, onFiltersChange, handleColumnFilter, narrowComparison, matchingSelectionIds, matchingLabel, anyMatchingSelected, allMatchingSelected, toggleMatching, resolvedFrame?.sort, defaultIndexColumnWidth, draggedColumnKey, handleHeaderDragEnd, handleHeaderDragStart, handleHeaderDrop, handleHeaderMove, handleSortToggle, columnLayout, indexColumnWidth, isCheckboxOnlyIndexColumn, isCompact, pinPrefix, model, rowDetailsEnabled, rowDetailsToggleWidth, showIndexColumn]);
 
   const renderRowCells = useCallback((absoluteIndex: number, providedRow?: TablePageRow) => {
     const row = providedRow ?? loadedRowsByIndex.get(absoluteIndex);
@@ -1457,7 +1523,7 @@ export function DataTable({
     );
   }
 
-  if (filteredRowCount === 0) {
+  if (filteredRowCount === 0 && !onFiltersChange) {
     return (
       <div ref={rootRef} className="flex min-h-32 items-center justify-center rounded-md border border-border bg-background text-xl text-foreground" style={tableWrapperStyle}>
         No data to display
@@ -1479,7 +1545,8 @@ export function DataTable({
       tabIndex={canRenderFullTable ? 0 : undefined}
       aria-label={canRenderFullTable ? "Table scroll area" : undefined}
     >
-      {canRenderFullTable ? (
+      {editedColumnId && columnCustomization && <Suspense fallback={null}><LazyTableColumnEditDialog customization={columnCustomization} columnId={editedColumnId} onClose={() => setEditedColumnId(null)} /></Suspense>}
+      {filteredRowCount === 0 ? <VirtuosoTable><thead>{renderHeader()}</thead><tbody><tr><td colSpan={columnLayout.length + (showIndexColumn ? 1 : 0)} className="p-4 text-center text-sm text-muted-foreground">No data to display</td></tr></tbody></VirtuosoTable> : canRenderFullTable ? (
         <VirtuosoTable>
           <thead className="sticky top-0 z-10 bg-background">{renderHeader()}</thead>
           <tbody>

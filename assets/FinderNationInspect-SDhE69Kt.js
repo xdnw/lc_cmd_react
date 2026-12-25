@@ -1,0 +1,1 @@
+import{c as a,j as p}from"./index-CHXxasfk.js";import{E as c}from"./EntityReportInspect-ZUEd7tBS.js";function x(s){const t=a.c(4),{id:e,nation:i,triggerLabel:r}=s,o=r===void 0?i:r;let n;return t[0]!==e||t[1]!==i||t[2]!==o?(n=p.jsx(c,{id:e,name:i,displayName:o},e),t[0]=e,t[1]=i,t[2]=o,t[3]=n):n=t[3],n}export{x as F};

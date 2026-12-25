@@ -1,1 +1,0 @@
-import{c as e}from"./createLucideIcon-DdJMO8Zs.js";import"./index-zGW54uJ0.js";import"./command-utils-DPh5mlKe.js";import"./command-meta-BsFCswDZ.js";const t=[["rect",{x:"14",y:"3",width:"5",height:"18",rx:"1",key:"kaeet6"}],["rect",{x:"5",y:"3",width:"5",height:"18",rx:"1",key:"1wsw3u"}]],a=e("pause",t);export{t as __iconNode,a as default};

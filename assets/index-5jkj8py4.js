@@ -1,1 +1,0 @@
-import{c as o,j as r,N as s}from"./index-CTtqNjxI.js";import"./command-utils-DPh5mlKe.js";import"./command-meta-BsFCswDZ.js";function c(){const t=o.c(1);let e;return t[0]===Symbol.for("react.memo_cache_sentinel")?(e=r.jsx(s,{to:"/home",replace:!0}),t[0]=e):e=t[0],e}export{c as default};

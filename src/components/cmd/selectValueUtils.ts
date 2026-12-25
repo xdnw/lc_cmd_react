@@ -90,7 +90,9 @@ function resolveByNumericToken(token: string, options: SelectOption[]): SelectOp
     });
     if (byNumericValue) return byNumericValue;
 
-    if (!Number.isInteger(numericToken)) return null;
+    // Numeric-keyed options are identities, not array positions. In particular,
+    // an unknown nation ID must never resolve to an unrelated option by index.
+    if (!Number.isInteger(numericToken) || options.some(option => toFiniteNumber(option.value) != null)) return null;
 
     // Fallback: some prefills are enum indices rather than actual option values.
     const zeroBasedIdx = numericToken;

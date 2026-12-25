@@ -241,6 +241,9 @@ function options(type: string | undefined): WebOptions {
     if (type === 'DBAlliance') return settingsAllianceOptions();
     throw new Error(`Lab fixture: input_options type ${type ?? '(empty)'} not implemented`);
 }
+// The DBNation option binding is public in Locutus; guest lookups must use
+// the same synthetic identities as signed-in command inputs.
+export const publicNationOptions = () => options('DBNation');
 const isRead = (state: LabState, id: number) => state.read.has(`${state.guild}:${id}`);
 const mark = (state: LabState, id: number, read: boolean) => {
     const key = `${state.guild}:${id}`;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pack } from 'msgpackr';
 import type { Plugin } from 'vite';
-import { endpoint, publicRosterTable, seed, type Args, type LabState, type Profile, eligibleGuilds } from './fixtures';
+import { endpoint, publicRosterTable, publicNationOptions, seed, type Args, type LabState, type Profile, eligibleGuilds } from './fixtures';
 import { command, resetDepositsCommand } from './commands';
 import { currentTreatiesFixture } from './treaties';
 import { publicAllianceAnalysisFixture } from './data03Analytics';
@@ -65,6 +65,7 @@ export function labPlugin(): Plugin {
             const analysis = publicAllianceAnalysisFixture(name, args);
             if (analysis !== undefined) return analysis;
             if (name === 'current_treaties') return currentTreatiesFixture(undefined, args);
+            if (name === 'input_options' && args.type === 'DBNation') return publicNationOptions();
             if (name === 'table') {
                 const roster = publicRosterTable(args);
                 if (roster !== undefined) return roster;

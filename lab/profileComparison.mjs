@@ -51,8 +51,8 @@ try {
             if (!await entry.isVisible()) await page.getByRole('button',{name:'Stats',exact:true}).first().click();
         }
         await entry.click();
-        await page.getByRole('textbox',{name:'Nation ID or P&W link'}).fill('92001');
-        await page.getByRole('button',{name:'Open',exact:true}).click();
+        await page.getByRole('group',{name:'Choose nation'}).getByRole('combobox').fill('92001');
+        await page.getByRole('option').filter({hasText:'Alder Reach'}).first().click();
         await visible(page.getByRole('heading',{name:'Alder Reach',exact:true}));
         await shot('nation-profile');
         await page.getByRole('button',{name:'Compare',exact:true}).click();
@@ -203,8 +203,8 @@ try {
     const officerLookup = page.getByRole('link',{name:'Nation lookup',exact:true}).first();
     if (!await officerLookup.isVisible()) await page.getByRole('button',{name:'Stats',exact:true}).first().click();
     await officerLookup.click();
-    await page.getByRole('textbox',{name:'Nation ID or P&W link'}).fill('92001');
-    await page.getByRole('button',{name:'Open',exact:true}).click();
+    await page.getByRole('group',{name:'Choose nation'}).getByRole('combobox').fill('92001');
+    await page.getByRole('option').filter({hasText:'Alder Reach'}).first().click();
     await page.getByRole('heading',{name:'Alder Reach',exact:true}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'Compare',exact:true}).click();
     const dialog = page.getByRole('dialog');

@@ -29,11 +29,13 @@ export async function checkNation({ page, context, origin, visible, shot }) {
     await visible(page.getByRole('heading', { name: 'Active wars / slots' }));
     await shot('nation-own-desktop');
 
-    const lookup = page.getByRole('textbox', { name: 'Nation ID or P&W link' });
-    await page.getByRole('button', { name: 'Find by name', exact: true }).click();
-    const nameSearch = page.getByPlaceholder('Search...').first();
-    await nameSearch.fill('Hearth Key');
-    await page.getByRole('option').filter({ hasText: 'Hearth Key' }).first().click();
+    const lookup = page.getByRole('group', { name: 'Choose nation' }).getByRole('combobox');
+    const choose = async (token, name) => {
+        await lookup.fill(token);
+        await page.getByRole('option').filter({ hasText: name }).first().click();
+        await visible(page.getByRole('heading', { name, exact: true }));
+    };
+    await choose('Hearth Key', 'Hearth Key');
     await visible(page.getByRole('heading', { name: 'Hearth Key', exact: true }));
     await visible(page.getByText('Unaffiliated', { exact: true }));
     await visible(page.getByText('Beige', { exact: true }));
@@ -66,8 +68,7 @@ export async function checkNation({ page, context, origin, visible, shot }) {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await lookup.fill('https://politicsandwar.com/nation/id=92010');
-    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await choose('https://politicsandwar.com/nation/id=92010', 'Hearth Key');
     await visible(page.getByRole('heading', { name: 'Hearth Key', exact: true }));
     await shot('nation-narrow');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -80,14 +81,12 @@ export async function checkNation({ page, context, origin, visible, shot }) {
     assert.equal(await page.getByRole('option', { name: /View nation report/ }).count(), 0);
     await shot('nation-public-narrow');
     await lookup.fill('AA:91001');
-    await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await visible(page.getByRole('alert').filter({ hasText: 'Enter a nation ID or nation link.' }));
-    await lookup.fill('999999999');
-    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await visible(page.getByText('No matching options.', { exact: true }));
+    await choose('Northglass', 'Northglass');
+    await page.goto(origin + '/#/nation/999999999');
     await visible(page.getByText('No nation found for #999999999.', { exact: true }));
     // Sign in for tools without replacing the inspected subject with the acting nation.
-    await lookup.fill('92001');
-    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await choose('nation:92001', 'Alder Reach');
     await visible(page.getByRole('heading', { name: 'Alder Reach', exact: true }));
     await page.getByRole('link', { name: 'Sign in for nation tools', exact: true }).tap();
     await visible(page.getByText('Continue to Nation lookup', { exact: true }));

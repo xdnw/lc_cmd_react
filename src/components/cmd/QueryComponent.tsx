@@ -666,6 +666,7 @@ function DeferredQueryOptionsList({
     const containerRef = useRef<HTMLDivElement | null>(null);
     const requestVersionRef = useRef(0);
     const [searchValue, setSearchValue] = useState("");
+    const searchValueRef = useRef("");
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [options, setOptions] = useState<SelectOption[]>(EMPTY_OPTIONS);
@@ -722,8 +723,16 @@ function DeferredQueryOptionsList({
 
     const handleSearchValueChange = useCallback((nextValue: string) => {
         setHasInteracted(true);
+        if (searchValueRef.current === nextValue) return;
+        searchValueRef.current = nextValue;
+        // A previous prefix's matches must not be selectable while a new ID,
+        // name or link is being resolved by the worker.
+        requestVersionRef.current++;
+        setOptions(EMPTY_OPTIONS);
+        setLoading(shouldSearchDeferredQueryOptions(nextValue, optionCount));
+        setError(null);
         setSearchValue(nextValue);
-    }, []);
+    }, [optionCount]);
 
     const handleFocusCapture = useCallback(() => {
         setHasInteracted(true);

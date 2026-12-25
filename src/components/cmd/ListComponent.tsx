@@ -783,6 +783,10 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
         const pastedText = e.clipboardData.getData('text');
         if (!pastedText) return;
 
+        // Deferred lists only hold matches for the last search. Let paste
+        // populate the search field so the full shared dataset can resolve it.
+        if (optionsArePrefiltered && !allowCustomOption) return;
+
         const match = resolveOptionMatch(pastedText.trim(), options);
         const resolvedOption = match.option ?? (allowCustomOption ? resolveOptionForToken(pastedText, options) : null);
         if (resolvedOption?.value) {
@@ -801,7 +805,7 @@ function SingleSelectListComponent({ argName, options, initialValue, setOutputVa
                 <div className="mt-2 text-xs text-muted-foreground">Available options: {summarizeOptions(options)}</div>
             </>,
         );
-    }, [allowCustomOption, inputRef, options, setIsOpen, setValue, showDialog, syncOutput]);
+    }, [allowCustomOption, inputRef, options, optionsArePrefiltered, setIsOpen, setValue, showDialog, syncOutput]);
 
     const handleInputCopy = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
         if (inputRef.current && inputRef.current.selectionStart !== inputRef.current.selectionEnd) {

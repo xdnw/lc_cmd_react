@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronRight, ExternalLink, RefreshCw, Search, Shield, Swords } from "lucide-react";
+import { ArrowLeft, ChevronRight, ExternalLink, RefreshCw, Shield, Swords } from "lucide-react";
 import { useSession } from "@/components/api/SessionContext";
 import { activityEntryPath } from "@/components/layout/contextPreservingNavigation";
 import CommandLauncherButton from "@/components/cmd/CommandLauncherButton";
@@ -11,7 +11,6 @@ import { ContextualNationActionsButton } from "@/components/cmd/NationContextAct
 import { ProfileCompareButton } from "../ProfileComparison";
 import QueryComponent from "@/components/cmd/QueryComponent";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { MilitaryQuantity, MilitaryUnitIcon } from "@/components/ui/military-presentation";
 import { TABLE } from "@/lib/endpoints";
 import { bulkQueryOptions } from "@/lib/queries";
@@ -20,52 +19,20 @@ import { decodeNation, nationPath, nationTableArgs, parseNationId, type NationSu
 
 function NationLookup({ selected, own }: { selected: number | null; own: number | null }) {
     const navigate = useNavigate();
-    const [value, setValue] = useState("");
-    const [searchNames, setSearchNames] = useState(false);
-    const [invalid, setInvalid] = useState(false);
-    const { session } = useSession();
-
-    const open = useCallback((id: number) => {
-        setValue("");
-        setInvalid(false);
-        setSearchNames(false);
-        if (id !== selected) navigate(nationPath(id), { state: { nationBack: true } });
-    }, [navigate, selected]);
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        const id = parseNationId(value);
-        if (id === null) setInvalid(true);
-        else open(id);
-    };
     const chooseNation = useCallback((_key: string, chosen: string) => {
+        // The shared DBNation option returns the authoritative numeric identity.
+        // Only canonical IDs become profile routes; the picker owns input resolution.
         const id = parseNationId(chosen);
-        if (id !== null) open(id);
-    }, [open]);
+        if (id !== null && id !== selected) navigate(nationPath(id), { state: { nationBack: true } });
+    }, [navigate, selected]);
 
-    return <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <form onSubmit={submit} className="flex min-w-0 flex-1 basis-full items-center gap-1.5 sm:max-w-lg sm:basis-auto">
-                <label className="min-w-0 flex-1">
-                    <span className="sr-only">Nation ID or P&amp;W link</span>
-                    <Input value={value} onChange={event => { setValue(event.target.value); setInvalid(false); }}
-                        placeholder="Nation ID or P&W link" aria-invalid={invalid} className="w-full [@media(pointer:coarse)]:min-h-10" />
-                </label>
-                <Button type="submit" variant="outline" size="sm" className="[@media(pointer:coarse)]:min-h-10">
-                    <Search className="size-3.5" aria-hidden="true" /> Open
-                </Button>
-            </form>
-            {session && <Button variant="ghost" size="sm" onClick={() => setSearchNames(current => !current)}
-                aria-expanded={searchNames} className="[@media(pointer:coarse)]:min-h-10">
-                {searchNames ? "Close name search" : "Find by name"}
-            </Button>}
-            {own !== null && own !== selected && <Button variant="ghost" size="sm" asChild>
-                <Link to={nationPath(own)} state={{ nationBack: true }} className="[@media(pointer:coarse)]:min-h-10">Your nation <ChevronRight className="size-4" /></Link>
-            </Button>}
+    return <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="min-w-0 flex-1 basis-full sm:max-w-lg sm:basis-auto" role="group" aria-label="Choose nation">
+            <QueryComponent key={selected ?? "lookup"} element="DBNation" multi={false} argName="nation" initialValue="" setOutputValue={chooseNation} />
         </div>
-        {invalid && <p role="alert" className="text-sm text-destructive">Enter a nation ID or nation link.</p>}
-        {searchNames && session && <div className="max-w-lg" role="group" aria-label="Find nation by name">
-            <QueryComponent element="DBNation" multi={false} argName="nation" initialValue="" setOutputValue={chooseNation} />
-        </div>}
+        {own !== null && own !== selected && <Button variant="ghost" size="sm" asChild>
+            <Link to={nationPath(own)} state={{ nationBack: true }} className="[@media(pointer:coarse)]:min-h-10">Your nation <ChevronRight className="size-4" /></Link>
+        </Button>}
     </div>;
 }
 

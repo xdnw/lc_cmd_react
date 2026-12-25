@@ -89,6 +89,18 @@ describe("queryOptionDataset", () => {
         });
     });
 
+    it("prioritizes exact nation identities over numeric prefix matches and never guesses an unknown ID", () => {
+        const dataset = buildQueryOptionDataset("DBNation", {
+            text: ["Longer ID", "Exact ID"], key_numeric: [712, 7], size: 2,
+        });
+        for (const token of ["7", "nation:7", "nation/id=7", "https://politicsandwar.com/nation/id=7"]) {
+            expect(searchQueryOptionDataset(token, dataset, 1)).toMatchObject({
+                hasExactMatch: true, options: [{ value: "7", label: "Exact ID" }],
+            });
+        }
+        expect(searchQueryOptionDataset("1", dataset)).toMatchObject({ hasExactMatch: false, options: [] });
+    });
+
     it("preserves mention aliases for discord-backed option types", () => {
         const options = buildQuerySelectOptions("Role", {
             text: ["drone"],

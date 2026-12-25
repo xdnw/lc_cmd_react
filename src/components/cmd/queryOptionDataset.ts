@@ -348,11 +348,16 @@ export function searchQueryOptionDataset(
 ): QueryOptionSearchResult {
     const options = dataset.options;
     const filtered = filterSelectOptions(token, options);
+    const exact = resolveOptionMatch(token, options).option;
+    // Keyboard activation on an exact ID/name/link should prefer that identity
+    // over a prefix match regardless of dataset ordering or result limit.
+    const exactIndex = exact ? filtered.indexOf(exact) : -1;
+    if (exactIndex > 0) filtered.unshift(...filtered.splice(exactIndex, 1));
     const boundedOptions = limit == null ? filtered : filtered.slice(0, Math.max(1, limit));
 
     return {
         options: boundedOptions,
         hasAnyMatch: filtered.length > 0,
-        hasExactMatch: resolveOptionMatch(token, options).option != null,
+        hasExactMatch: exactIndex >= 0,
     };
 }

@@ -40,6 +40,20 @@ describe("ListComponent keyboard contract", () => {
     expect(setOutputValue).toHaveBeenCalledWith("nation", "borg");
   });
 
+  it("lets a pasted value reach the worker-backed search instead of resolving against stale matches", () => {
+    const setOutputValue = vi.fn();
+    const onSearchValueChange = vi.fn();
+    render(<ListComponent argName="nation" options={[{ label: "Previous", value: "92001" }]}
+      isMulti={false} initialValue="" setOutputValue={setOutputValue}
+      onSearchValueChange={onSearchValueChange} optionsArePrefiltered />);
+    const input = screen.getByRole("combobox");
+    const token = "https://politicsandwar.com/nation/id=92010";
+    expect(fireEvent.paste(input, { clipboardData: { getData: () => token } })).toBe(true);
+    fireEvent.change(input, { target: { value: token } });
+    expect(onSearchValueChange).toHaveBeenCalledWith(token);
+    expect(setOutputValue).not.toHaveBeenCalled();
+  });
+
   it("syncs a canonical multi-select initial value order back to the owner", () => {
     const setOutputValue = vi.fn();
 

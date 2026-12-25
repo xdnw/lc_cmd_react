@@ -1,0 +1,1 @@
+[role=dialog]:has([data-growth-project-workspace]){grid-template-columns:minmax(0,1fr)}[role=dialog]:has([data-growth-project-workspace])>*{min-width:0}@media (min-width:640px){[role=dialog]:has([data-growth-project-workspace]:not([data-state=inactive] *)){max-width:min(600px,100vw - 2rem)}}

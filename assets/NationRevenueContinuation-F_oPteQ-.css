@@ -1,0 +1,1 @@
+@media (min-width:640px){[role=dialog]:has([data-nation-revenue]:not([data-state=inactive] *)){max-width:min(840px,100vw - 2rem)}}
